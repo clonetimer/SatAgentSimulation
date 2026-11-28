@@ -1,3 +1,6 @@
+# 用途：Change each RF threshold in the workbench and compare native archive rows.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Change each RF threshold in the workbench and compare native archive rows."""
 import argparse
 import csv

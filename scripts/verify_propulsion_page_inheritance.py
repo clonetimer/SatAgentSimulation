@@ -1,3 +1,6 @@
+# 用途：Compare propulsion trials using validated drafts from all three browser pages.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare propulsion trials using validated drafts from all three browser pages."""
 import argparse
 import csv

@@ -4,7 +4,7 @@
     "antenna": {
       "name": "天线",
       "classification": "physical",
-      "source_blob": "110b114f600fcad74e319b63526837dc6eb6e01c",
+      "source_blob": "d7e4adb1c0ae171173a2189217fb7a717fdd645c",
       "parameters": [
         ["operating_direction", "收发方式", "none"],
         ["operating_frequency_hz", "工作频率", "Hz"],
@@ -239,7 +239,7 @@
     "fuel_tank": {
       "name": "燃料贮箱",
       "classification": "physical",
-      "source_blob": "1f9b16d1427402ef91cf6cb78acab79a20bb283c",
+      "source_blob": "b0492ea31fc146c65d3ab3dc81bc1ee08db21e89",
       "parameters": [
         ["unusable_residual_kg", "不可用残余量", "kg"],
         [
@@ -359,7 +359,7 @@
     "ground_station": {
       "name": "地面站",
       "classification": "external",
-      "source_blob": "8b3dc1929b6510ecab308da157d7c0a9402f7512",
+      "source_blob": "f8b2364a9028a81ae9a4a3dd8a420565a0dccf04",
       "parameters": [
         ["station_network", "地面站配置", "none"],
         ["rf_station_windows", "逐站可用窗口", "none"],
@@ -479,7 +479,7 @@
     "link_budget": {
       "name": "链路预算",
       "classification": "logical",
-      "source_blob": "43587e2f63693b5d712609972499d0b82339f163",
+      "source_blob": "bcd86029cf957bf9bd6576b99c5606c66018fff3",
       "parameters": [
         ["required_ebn0_db","所需 Eb/N₀","dB"],
         ["required_margin_db","最低链路余量","dB"],
@@ -592,7 +592,7 @@
     "onboard_storage": {
       "name": "星上存储",
       "classification": "physical",
-      "source_blob": "48d030dd8f0cf7e73cea622ef2af9ec8c682d360",
+      "source_blob": "4a6a9087b963a607a5ab5bcac5a8768faff118ff",
       "parameters": [
         ["storage_partitions", "存储分区", "none"],
         ["full_disk_policy", "满盘策略", "none"],
@@ -888,7 +888,7 @@
     "payload_sensor": {
       "name": "载荷传感器",
       "classification": "physical",
-      "source_blob": "248062ebb3eb229381f3386285193e46fa7d695f",
+      "source_blob": "ac7f53463cf8cf0ede718ea83ecbf1b67c724d6b",
       "parameters": [
         ["boresight_b", "星体系视轴", "unit_vector"],
         ["target_direction_b", "星体系目标方向", "unit_vector"],
@@ -983,7 +983,7 @@
     "thruster": {
       "name": "推力器",
       "classification": "physical",
-      "source_blob": "d2138d4ed26d84f4e7890d9ab2377fb28516f11e",
+      "source_blob": "2230d154e21520c2121a277917f8d0b9944fab33",
       "parameters": [
         ["valve_open_delay_s", "阀门开启延迟", "s"],
         ["valve_close_delay_s", "阀门关闭延迟", "s"],
@@ -1077,7 +1077,7 @@
     "transmitter": {
       "name": "发射机",
       "classification": "physical",
-      "source_blob": "e6c178e0d0a41f20cd488575255d5c9da3c65950",
+      "source_blob": "713cc553aab118bba59f2ab7a170bbbcdd5c78ad",
       "parameters": [
         [
           "max_tx_power_w",

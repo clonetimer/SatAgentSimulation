@@ -1,3 +1,6 @@
+# 用途：Exercise charging and discharging limits from the actual configuration pages.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Exercise charging and discharging limits from the actual configuration pages."""
 import argparse
 import csv

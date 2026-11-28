@@ -1,3 +1,6 @@
+# 用途：Compare single-page ground-station settings and installed replays.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare single-page ground-station settings and installed replays."""
 import argparse
 import csv

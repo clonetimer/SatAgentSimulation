@@ -1,7 +1,15 @@
 """Terminated rate-1/2 convolutional code with optional rate-3/4 puncturing."""
 
 import numpy as np
-from numba import njit
+
+try:
+    from numba import njit
+except ModuleNotFoundError as exc:
+    if exc.name != "numba":
+        raise
+
+    def njit(*, cache=False):
+        return lambda function: function
 
 
 TAIL_BITS = 6

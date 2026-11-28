@@ -1,3 +1,6 @@
+# 用途：Exercise total storage rate limits from the component page and installed models.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Exercise total storage rate limits from the component page and installed models."""
 import argparse
 import csv

@@ -1,3 +1,6 @@
+# 用途：Compare configured IMU acquisition clocks with the delivered fusion input.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare configured IMU acquisition clocks with the delivered fusion input."""
 import argparse
 import csv

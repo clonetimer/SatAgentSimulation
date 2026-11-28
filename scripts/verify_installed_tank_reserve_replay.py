@@ -1,3 +1,6 @@
+# 用途：Compare a tank reserve set from the workbench across all model levels.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare a tank reserve set from the workbench across all model levels."""
 import argparse
 import csv

@@ -119,7 +119,7 @@
     "imu": {
       "name": "惯性测量单元",
       "classification": "physical",
-      "source_blob": "f6538eac3108249ecaa15e484cae79818d900511",
+      "source_blob": "1267942eac6e8cb0101c3193c237d28463a1929c",
       "parameters": [
         ["measurement_period_s", "测量周期", "s"],
         ["measurement_delay_s", "测量输出延迟", "s"],
@@ -271,7 +271,7 @@
     "magnetometer": {
       "name": "磁强计",
       "classification": "physical",
-      "source_blob": "5ad42ed2f83cc36a18162e1ee9acb87e12542038",
+      "source_blob": "ed042bb50efcc18efd628bcc2b802fb1be7e4ffb",
       "parameters": [
         ["measurement_range_t", "单轴量程", "T"],
         ["resolution_t", "测量分辨率", "T"],
@@ -852,7 +852,7 @@
     "star_tracker": {
       "name": "星敏感器",
       "classification": "physical",
-      "source_blob": "7475b6a2233d8d3a64600c2ae0d31ccf96ef38a4",
+      "source_blob": "d6dfe7613e64ad2b6299bc2944a4535c0bd307c9",
       "parameters": [
         ["frame_period_s", "曝光周期", "s"],
         ["exposure_time_s", "单帧曝光时间", "s"],

@@ -1,3 +1,6 @@
+# 用途：Compare downlink antenna changes entered once on the component page.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare downlink antenna changes entered once on the component page."""
 import argparse
 import csv

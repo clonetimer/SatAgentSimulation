@@ -1,3 +1,6 @@
+# 用途：Compare archived storage and ground-station runs entered on their actual workbench pages.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare archived storage and ground-station runs entered on their actual workbench pages."""
 import argparse
 import csv

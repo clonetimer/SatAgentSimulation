@@ -1,3 +1,6 @@
+# 用途：Compare sealed telemetry from data-queue settings entered in the workbench.
+# 参数：--chrome、--csv、--port
+# 输出：对照结果及指定的验证记录
 """Compare sealed telemetry from data-queue settings entered in the workbench."""
 import argparse
 import csv

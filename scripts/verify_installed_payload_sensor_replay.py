@@ -1,3 +1,6 @@
+# 用途：Verify payload sensor geometry and framing from the workbench to storage.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify payload sensor geometry and framing from the workbench to storage."""
 import argparse
 import csv

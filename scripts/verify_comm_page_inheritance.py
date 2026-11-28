@@ -1,3 +1,6 @@
+# 用途：Measure four installed radio components using browser drafts and sealed archive rows.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Measure four installed radio components using browser drafts and sealed archive rows."""
 import argparse
 import csv

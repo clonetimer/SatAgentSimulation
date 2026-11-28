@@ -1,3 +1,6 @@
+# 用途：Exercise browser edits, then compare sealed CMG and MTB replay curves.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Exercise browser edits, then compare sealed CMG and MTB replay curves."""
 import argparse
 import csv

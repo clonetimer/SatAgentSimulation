@@ -111,6 +111,7 @@ def test_finite_run_chart_renders_ten_thousand_actual_samples(tmp_path, whole_sc
             page.locator('#chartWindowStatus').filter(has_text="10000 / 10000").wait_for(timeout=30_000)
             chart_s = time.perf_counter() - start
             assert overview_queries and overview_queries[-1]["max_points"] == ["10000"]
+            page.locator("#chartLegend details summary").first.click()
             assert "min=-42" in page.locator("#chartLegend").inner_text()
             assert errors == [], errors
             measurement = {
@@ -208,16 +209,19 @@ def test_chart_window_refetches_local_extreme_from_original_run(tmp_path):
             page.locator(f'#runList [data-run-id="{run_id}"]').click()
             page.locator('[data-result-tab="charts"]').click()
             page.locator('#chartWindowStatus').filter(has_text="原始 30000 条").wait_for(timeout=30_000)
+            page.locator("#chartLegend details summary").first.click()
             assert "min=-100" in page.locator("#chartLegend").inner_text()
             page.locator("details.compact-chart-options summary").click()
             page.locator("#chartTimeStart").fill("15000")
             page.locator("#chartTimeEnd").fill("15002")
             page.locator("#chartApplyWindowBtn").click()
             page.locator('#chartWindowStatus').filter(has_text="原始 3 条已完整加载").wait_for(timeout=30_000)
+            page.locator("#chartLegend details summary").first.click()
             assert "min=-40" in page.locator("#chartLegend").inner_text()
             assert queries[-1]["start_s"] == ["15000"] and queries[-1]["end_s"] == ["15002"]
             page.locator("#chartResetWindowBtn").click()
             page.locator('#chartWindowStatus').filter(has_text="原始 30000 条").wait_for(timeout=30_000)
+            page.locator("#chartLegend details summary").first.click()
             assert "min=-100" in page.locator("#chartLegend").inner_text()
             assert errors == [], errors
         finally:

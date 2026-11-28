@@ -1,3 +1,6 @@
+# 用途：Compare full-partition handling and downlinked data origin from workbench forms.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare full-partition handling and downlinked data origin from workbench forms."""
 import argparse
 import csv

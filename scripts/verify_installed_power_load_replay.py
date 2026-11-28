@@ -1,3 +1,6 @@
+# 用途：Verify a component power profile on a real branch and in the battery balance.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify a component power profile on a real branch and in the battery balance."""
 import argparse
 import csv

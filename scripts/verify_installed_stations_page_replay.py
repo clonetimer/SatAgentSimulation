@@ -1,3 +1,6 @@
+# 用途：Verify receiver selection and downlink on the two installed-model pages.
+# 参数：--chrome、--csv、--partitions
+# 输出：对照结果及指定的验证记录
 """Verify receiver selection and downlink on the two installed-model pages."""
 import argparse
 import csv

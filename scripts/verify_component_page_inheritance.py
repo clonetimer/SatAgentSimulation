@@ -1,3 +1,6 @@
+# 用途：Verify component-page edits against sealed standalone, ADCS and spacecraft replay rows.
+# 参数：--port、--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify component-page edits against sealed standalone, ADCS and spacecraft replay rows."""
 import argparse
 import csv

@@ -1,3 +1,6 @@
+# 用途：Compare archived sensor measurements after editing hardware and numbered installations.
+# 参数：--chrome、--csv、--port
+# 输出：对照结果及指定的验证记录
 """Compare archived sensor measurements after editing hardware and numbered installations."""
 import argparse
 import csv

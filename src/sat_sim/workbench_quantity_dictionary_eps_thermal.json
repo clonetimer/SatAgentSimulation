@@ -4,7 +4,7 @@
     "battery": {
       "name": "蓄电池",
       "classification": "physical",
-      "source_blob": "a003e71e9a6615f034f93a125367ac571f6c2d78",
+      "source_blob": "037197526cc88c151613c6663e3ccced640028e1",
       "parameters": [
         ["max_charge_power_w", "最大充电功率", "W"],
         ["max_discharge_power_w", "最大放电功率", "W"],
@@ -279,7 +279,7 @@
     "pdu": {
       "name": "配电单元",
       "classification": "physical",
-      "source_blob": "cd134cb23ec0de768245f5fc4cbef8aa8819b829",
+      "source_blob": "1dc8a96a68b648a968530102471e2d5896c5d6bc",
       "parameters": [
         ["pdu_initial_off_branches", "初始断开的支路", "none"],
         ["pdu_restore_order", "支路恢复顺序", "none"],

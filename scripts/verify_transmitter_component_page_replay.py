@@ -1,3 +1,6 @@
+# 用途：Verify transmitter settings from the single-device page and their installed inheritance.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify transmitter settings from the single-device page and their installed inheritance."""
 import argparse
 import csv

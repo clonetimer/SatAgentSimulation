@@ -1,3 +1,6 @@
+# 用途：Verify a single partition's limits with the adjacent partition left unchanged.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify a single partition's limits with the adjacent partition left unchanged."""
 import argparse
 import csv

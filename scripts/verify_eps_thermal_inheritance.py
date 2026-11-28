@@ -1,3 +1,6 @@
+# 用途：Check physical changes from browser-edited equipment forms against sealed run telemetry.
+# 参数：--chrome、--csv、--device
+# 输出：对照结果及指定的验证记录
 """Check physical changes from browser-edited equipment forms against sealed run telemetry."""
 import argparse
 import csv

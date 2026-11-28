@@ -316,6 +316,9 @@ operator:
     - eps.battery.storage_wh
     - eps.battery.capacity_wh
     - eps.battery.effective_capacity_wh
+    - eps.battery.terminal_power_w
+    - eps.battery.rejected_charge_w
+    - eps.battery.unserved_demand_w
     - eps.battery.net_power_w
     - eps.battery.applied_power_w
     - eps.battery.shunt_dissipated_wh

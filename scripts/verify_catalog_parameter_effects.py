@@ -1,3 +1,6 @@
+# 用途：Run paired, one-parameter perturbations against satellite-browser model adapters.
+# 参数：scope、output、--keys、--model、--backend、--sealed
+# 输出：对照结果及指定的验证记录
 """Run paired, one-parameter perturbations against satellite-browser model adapters.
 
 A changed trace is a candidate witness. Identical traces and invalid fixtures are

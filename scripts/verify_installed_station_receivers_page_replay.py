@@ -1,3 +1,6 @@
+# 用途：Verify independent receiver changes at station 2 through both workbench forms.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify independent receiver changes at station 2 through both workbench forms."""
 import argparse
 import csv

@@ -1,3 +1,6 @@
+# 用途：Compare zero delay, delayed transmission and a missed contact on both forms.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare zero delay, delayed transmission and a missed contact on both forms."""
 import argparse
 import csv

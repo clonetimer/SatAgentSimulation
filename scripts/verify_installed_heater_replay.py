@@ -1,3 +1,6 @@
+# 用途：Verify heater wiring and thermal conversion from the actual workbench.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify heater wiring and thermal conversion from the actual workbench."""
 import argparse
 import csv

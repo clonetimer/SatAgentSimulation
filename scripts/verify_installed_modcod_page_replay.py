@@ -1,3 +1,6 @@
+# 用途：Prove fixed and adaptive MODCOD through the installed-model forms and archive.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Prove fixed and adaptive MODCOD through the installed-model forms and archive."""
 import argparse
 import csv

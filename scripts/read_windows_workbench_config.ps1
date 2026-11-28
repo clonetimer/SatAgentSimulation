@@ -1,3 +1,8 @@
+<#
+用途：解析 Windows 工作台的服务启动配置
+参数：Root、HostName、Port
+输出：运行目录、制品目录和交互服务开关
+#>
 param(
     [string]$Root,
     [string]$HostName,

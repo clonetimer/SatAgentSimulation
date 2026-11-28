@@ -1,3 +1,6 @@
+# 用途：Verify scheduled station handover and storage balance through the workbench.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify scheduled station handover and storage balance through the workbench."""
 import argparse
 import csv

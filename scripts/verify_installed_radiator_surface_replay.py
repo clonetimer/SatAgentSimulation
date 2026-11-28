@@ -1,3 +1,6 @@
+# 用途：Verify installed radiator controls using actual workbench configuration.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify installed radiator controls using actual workbench configuration."""
 import argparse
 import csv

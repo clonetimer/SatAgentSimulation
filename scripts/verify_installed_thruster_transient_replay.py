@@ -1,3 +1,6 @@
+# 用途：Edit thruster timing in the workbench and compare sealed thrust and fuel curves.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Edit thruster timing in the workbench and compare sealed thrust and fuel curves."""
 import argparse
 import csv

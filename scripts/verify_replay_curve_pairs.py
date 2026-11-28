@@ -1,3 +1,6 @@
+# 用途：Compare sealed physical telemetry at common timestamps for weak catalog witnesses.
+# 参数：scope、--keys
+# 输出：对照结果及指定的验证记录
 """Compare sealed physical telemetry at common timestamps for weak catalog witnesses."""
 
 import argparse

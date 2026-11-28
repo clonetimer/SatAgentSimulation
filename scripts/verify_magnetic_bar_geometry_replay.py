@@ -1,3 +1,6 @@
+# 用途：Check the three model levels with settings edited in the workbench.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Check the three model levels with settings edited in the workbench."""
 import argparse
 import csv

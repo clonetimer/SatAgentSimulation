@@ -1,3 +1,6 @@
+# 用途：Compare independently changed PDU recovery settings across workbench levels.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare independently changed PDU recovery settings across workbench levels."""
 import argparse
 import csv

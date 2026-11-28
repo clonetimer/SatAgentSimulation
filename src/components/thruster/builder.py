@@ -25,24 +25,6 @@ from .schemas import (
 )
 
 
-_messaging = None
-_sysModel = None
-
-try:
-    from Basilisk.architecture import messaging, sysModel
-
-    _messaging = messaging
-    _sysModel = sysModel
-except ImportError as exc:
-    record_runtime_diagnostic(
-        code='OPTIONAL_DEPENDENCY_IMPORT_UNAVAILABLE',
-        category=DiagnosticCategory.OPTIONAL_DEPENDENCY_PROBE,
-        location='src/components/thruster/builder.py:<module>:01',
-        exception=exc,
-        strict=False,
-    )
-
-
 @dataclass(frozen=True)
 class ThrusterDynamicEffectorBuild:
     effector: Any
@@ -51,7 +33,18 @@ class ThrusterDynamicEffectorBuild:
 
 
 def basilisk_available() -> bool:
-    return _messaging is not None and _sysModel is not None
+    try:
+        from Basilisk.architecture import messaging, sysModel  # noqa: F401
+    except ImportError as exc:
+        record_runtime_diagnostic(
+            code='OPTIONAL_DEPENDENCY_IMPORT_UNAVAILABLE',
+            category=DiagnosticCategory.OPTIONAL_DEPENDENCY_PROBE,
+            location='src/components/thruster/builder.py:basilisk_available',
+            exception=exc,
+            strict=False,
+        )
+        return False
+    return True
 
 
 def require_basilisk_thruster() -> None:

@@ -1,3 +1,6 @@
+# 用途：Verify individual CMG drive limits through both installed-model pages.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify individual CMG drive limits through both installed-model pages."""
 import argparse
 import csv

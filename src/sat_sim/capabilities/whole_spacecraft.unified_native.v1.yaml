@@ -2298,8 +2298,6 @@ operator:
     evidence_fields:
     - adcs.star_tracker.valid
     - adcs.fusion.source_mode
-    - adcs.fusion.css_used_mask
-    - adcs.fusion.css_sun_direction_b_*
     verification: declared
   - effect_id: gyro_bias_step
     kind: fault

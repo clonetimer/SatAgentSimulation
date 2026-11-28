@@ -1,3 +1,6 @@
+# 用途：Compare configured star-tracker capture, output delay, and Sun exclusion.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare configured star-tracker capture, output delay, and Sun exclusion."""
 import argparse
 import csv

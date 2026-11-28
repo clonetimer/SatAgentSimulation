@@ -205,6 +205,7 @@ def test_continuous_factory_reports_no_session_deadline() -> None:
 
 
 def test_comm_data_live_downlink_command_cannot_exceed_storage_read_limit() -> None:
+    pytest.importorskip("Basilisk")
     model = "subsystem.comm_data.unified_native.v1"
     spec = _spec().model_copy(update={
         "capability_id": model,

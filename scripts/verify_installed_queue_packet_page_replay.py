@@ -1,3 +1,6 @@
+# 用途：Compare complete packet delivery using fixed lengths entered on the device page.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Compare complete packet delivery using fixed lengths entered on the device page."""
 import argparse
 import csv

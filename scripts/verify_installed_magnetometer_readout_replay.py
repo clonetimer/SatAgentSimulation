@@ -1,3 +1,6 @@
+# 用途：Verify magnetometer readout limits, digitization and noise from workbench forms.
+# 参数：--chrome、--csv
+# 输出：对照结果及指定的验证记录
 """Verify magnetometer readout limits, digitization and noise from workbench forms."""
 import argparse
 import csv
