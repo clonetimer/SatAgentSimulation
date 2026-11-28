@@ -8807,37 +8807,37 @@
     'component.star_tracker': {
       templateId: 'component_star_tracker_basilisk_native',
       label: 'Basilisk 原生星敏感器模板',
-      prompt: '已加载官方 Basilisk StarTracker。结果为四元数测量换算的 MRP；有效标记仅表示样本存在且四元数归一化，不代表星表识别、光学成像或视场可见性。',
+      prompt: '已加载官方 Basilisk 星敏感器模型（StarTracker）。结果为四元数测量换算的 MRP；有效标记仅表示样本存在且四元数归一化，不代表星表识别、光学成像或视场可见性。',
     },
     'component.magnetometer': {
       templateId: 'component_magnetometer_basilisk_native',
       label: 'Basilisk 原生磁强计模板',
-      prompt: '已加载官方 Basilisk Magnetometer。输入为显式均匀磁场真值，输出为传感器坐标系三轴磁场；当前不包含地球磁场环境模型，仅支持统一三轴标度。',
+      prompt: '已加载官方 Basilisk 磁强计模型（Magnetometer）。输入为显式均匀磁场真值，输出为传感器坐标系三轴磁场；当前不包含地球磁场环境模型，仅支持统一三轴标度。',
     },
     'component.battery': {
       templateId: 'component_battery_basilisk_native',
       label: 'Basilisk 原生电池模板',
-      prompt: '已加载官方 Basilisk SimpleBattery 与 SimplePowerSink。当前采用恒定净功率和单位充放电效率，输出 SOC、储能和功率记录；不包含电芯等效电路、温度、故障或退化模型。',
+      prompt: '已加载官方 Basilisk 蓄电池模型（SimpleBattery）与负载模型（SimplePowerSink）。当前采用恒定净功率和单位充放电效率，输出 SOC、储能和功率记录；不包含电芯等效电路、温度、故障或退化模型。',
     },
     'component.solar_panel': {
       templateId: 'component_solar_panel_basilisk_native',
       label: 'Basilisk 原生太阳翼模板',
-      prompt: '已加载官方 Basilisk SimpleSolarPanel。当前为单块完全展开的固定太阳翼，采用显式静态太阳方向与阴影输入；不包含太阳翼跟踪、姿态闭环或地球轨道光照环境。',
+      prompt: '已加载官方 Basilisk 太阳电池阵模型（SimpleSolarPanel）。当前为单块完全展开的固定太阳翼，采用显式静态太阳方向与阴影输入；不包含太阳翼跟踪、姿态闭环或地球轨道光照环境。',
     },
     'component.thruster': {
       templateId: 'component_thruster_basilisk_native',
       label: 'Basilisk 原生推力器模板',
-      prompt: '已加载官方 Basilisk ThrusterDynamicEffector 与 FuelTank。当前使用自由载体、固定推进剂贮箱和单个连续标称点火脉冲；推力来自 THROutputMsg recorder，冲量与推进剂消耗来自记录积分/质量差。该夹具不是已安装整星推进系统，不包含姿轨耦合或故障退化。',
+      prompt: '已加载官方 Basilisk 推力器模型（ThrusterDynamicEffector）与燃料贮箱模型（FuelTank）。当前使用自由载体、固定推进剂贮箱和单个连续标称点火脉冲；推力来自 THROutputMsg recorder，冲量与推进剂消耗来自记录积分/质量差。该夹具不是已安装整星推进系统，不包含姿轨耦合或故障退化。',
     },
     'component.fuel_tank': {
       templateId: 'component_fuel_tank_basilisk_native',
       label: 'Basilisk 原生燃料贮箱模板',
-      prompt: '已加载官方 Basilisk FuelTank。当前在 10 kg 自由载体夹具中按恒定质量流量排出推进剂，输出原生质量、质量变化率和容量记录；不包含压力、热力学状态或推力器闭环耦合。',
+      prompt: '已加载官方 Basilisk 燃料贮箱模型（FuelTank）。当前在 10 kg 自由载体夹具中按恒定质量流量排出推进剂，输出原生质量、质量变化率和容量记录；不包含压力、热力学状态或推力器闭环耦合。',
     },
     'component.thermal_node': {
       templateId: 'component_thermal_node_basilisk_native',
       label: 'Basilisk 原生热节点模板',
-      prompt: '已加载官方 Basilisk SensorThermal。当前为固定辐射板、恒定电功率和显式太阳/日食输入，输出原生温度（K/°C）；不包含轨道传播、环境导热网络或地球红外/反照闭环。',
+      prompt: '已加载官方 Basilisk 热节点模型（SensorThermal）。当前为固定辐射板、恒定电功率和显式太阳/日食输入，输出原生温度（K/°C）；不包含轨道传播、环境导热网络或地球红外/反照闭环。',
     },
   });
 
