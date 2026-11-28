@@ -743,11 +743,13 @@ class PowerSinkAdapter(_BaseComponentAdapter):
         faults = _normalized_events(spec, "faults", "fault_type")
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         enabled_since = None
+        previous_time = None
         for i, t in enumerate(times):
+            interval_start = t if previous_time is None else previous_time
+            previous_time = t
             idx = min(max(i - 1, 0), n_steps - 1)
             state = PowerSinkState(power_w=float(cfg.base_w), mode=str(modes[idx]))
             nominal_power = float(demand_w(cfg, mode=state.mode, enabled=enabled[idx]))
-            interval_start = times[max(i - 1, 0)]
             if not enabled[idx]:
                 enabled_since = None
             elif enabled_since is None:
@@ -1119,7 +1121,10 @@ class PayloadAdapter(_BaseComponentAdapter):
         faults = _normalized_events(spec, "faults", "fault_type")
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         state = PayloadInstrumentState()
+        previous_time = None
         for i, t in enumerate(times):
+            interval_start = previous_time
+            previous_time = t
             idx = min(max(i - 1, 0), n_steps - 1)
             effective_requested = requested[idx]
             effective_pointing = pointing[idx]
@@ -1144,8 +1149,7 @@ class PayloadAdapter(_BaseComponentAdapter):
                     continue
                 degradation_active = True
                 rate_factor *= 1.0 - (0.8 if _event_name(event, "degradation") == "sensitivity_decay" else 0.5) * fraction
-            if i:
-                interval_start = times[i - 1]
+            if interval_start is not None:
                 interval_duration = t - interval_start
                 instrument_mode = str(mode_values[idx])
                 if previous_mode is not None and instrument_mode != previous_mode:

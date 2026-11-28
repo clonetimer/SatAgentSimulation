@@ -126,9 +126,8 @@ def test_agent_experiment_api_is_idempotent_and_budgeted(tmp_path, monkeypatch):
 
     from sat_sim.api import create_app
 
-    monkeypatch.setenv("SAT_SIM_ARTIFACT_ROOT", str(tmp_path / "artifacts"))
     monkeypatch.setenv("SAT_SIM_AGENT_MAX_CREATE_VARIANTS", "2")
-    client = TestClient(create_app())
+    client = TestClient(create_app(artifacts_root=tmp_path / "artifacts"))
     spec = _spec()
 
     tools = client.get("/agent/tools")
