@@ -44,7 +44,7 @@ parameters:
   rw_command_deadband_nm: {type: number, default: 0.0, min: 0.0, max: 0.2, unit: N*m}
   rw_motor_response_time_constant_s: {type: number, default: 0.0, min: 0.0, max: 5.0, unit: s}
   rw_motor_current_limit_a: {type: number, default: 10.0, min: 0, max: 20, unit: A}
-  rw_motor_torque_constant_nm_per_a: {type: number, default: 0.02, min: 1e-06, max: 0.2, unit: N*m/A}
+  rw_motor_torque_constant_nm_per_a: {type: number, default: 0.02, min: 1.0e-06, max: 0.2, unit: N*m/A}
   physics_backend:
     type: string
     enum: [project_reference, basilisk_native]

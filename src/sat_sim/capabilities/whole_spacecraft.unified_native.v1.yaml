@@ -86,7 +86,7 @@ parameters:
   pdu_restore_order: {type: "array[string]", label: 支路恢复顺序, required: false}
   pdu_restore_delay_s: {type: number, label: 逐支路恢复延时, unit: s, min: 0, required: false}
   rf_peak_gain_dbi: {type: number, unit: dBi, min: 0.0, required: false, label: 峰值增益}
-  rf_half_power_beamwidth_deg: {type: number, unit: deg, min: 1e-06, required: false, label: 半功率波束宽度}
+  rf_half_power_beamwidth_deg: {type: number, unit: deg, min: 1.0e-06, required: false, label: 半功率波束宽度}
   rf_max_pointing_loss_db: {type: number, unit: dB, min: 0.0, required: false, label: 最大指向损失}
   rf_max_tx_power_w: {type: number, unit: W, min: 0.0, required: false, label: 最大发射功率}
   rf_max_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 最大发射码率}
@@ -146,7 +146,7 @@ parameters:
   rf_raw_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 链路原始码率}
   rf_rx_gain_dbi: {type: number, unit: dBi, required: false, label: 接收增益}
   rf_misc_loss_db: {type: number, unit: dB, required: false, label: 链路杂项损耗}
-  rf_noise_temp_k: {type: number, unit: K, min: 1e-06, required: false, label: 系统噪声温度}
+  rf_noise_temp_k: {type: number, unit: K, min: 1.0e-06, required: false, label: 系统噪声温度}
   rf_downlink_eff: {type: number, unit: ratio, min: 0, max: 1, required: false, label: 下行效率}
   battery_charge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
   battery_discharge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
@@ -304,23 +304,23 @@ parameters:
   cmg_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
   cmg_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
   cmg_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
-  cmg_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false, default: 0.01}
+  cmg_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1.0e-06, required: false, default: 0.01}
   cmg_0_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
   cmg_0_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
   cmg_0_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
-  cmg_0_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_0_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1.0e-06, required: false}
   cmg_1_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
   cmg_1_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
   cmg_1_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
-  cmg_1_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_1_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1.0e-06, required: false}
   cmg_2_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
   cmg_2_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
   cmg_2_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
-  cmg_2_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_2_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1.0e-06, required: false}
   cmg_3_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
   cmg_3_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
   cmg_3_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
-  cmg_3_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_3_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1.0e-06, required: false}
   cmg_0_wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", min: 0.000001}
   cmg_0_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
   cmg_0_wheel_speed_rad_s: {type: number, unit: rad/s}

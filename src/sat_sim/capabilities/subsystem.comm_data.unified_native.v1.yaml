@@ -39,7 +39,7 @@ modes:
     degradation_types: [transmitter_rate_degradation]
 parameters:
   rf_peak_gain_dbi: {type: number, unit: dBi, min: 0.0, required: false, label: 峰值增益}
-  rf_half_power_beamwidth_deg: {type: number, unit: deg, min: 1e-06, required: false, label: 半功率波束宽度}
+  rf_half_power_beamwidth_deg: {type: number, unit: deg, min: 1.0e-06, required: false, label: 半功率波束宽度}
   rf_max_pointing_loss_db: {type: number, unit: dB, min: 0.0, required: false, label: 最大指向损失}
   rf_max_tx_power_w: {type: number, unit: W, min: 0.0, required: false, label: 最大发射功率}
   rf_max_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 最大发射码率}
@@ -101,7 +101,7 @@ parameters:
   rf_raw_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 链路原始码率}
   rf_rx_gain_dbi: {type: number, unit: dBi, required: false, label: 接收增益}
   rf_misc_loss_db: {type: number, unit: dB, required: false, label: 链路杂项损耗}
-  rf_noise_temp_k: {type: number, unit: K, min: 1e-06, required: false, label: 系统噪声温度}
+  rf_noise_temp_k: {type: number, unit: K, min: 1.0e-06, required: false, label: 系统噪声温度}
   rf_downlink_eff: {type: number, unit: ratio, min: 0, max: 1, required: false, label: 下行效率}
   downlink_requested: {type: boolean, required: false, default: true}
   data_name: {type: string, default: payload_science}

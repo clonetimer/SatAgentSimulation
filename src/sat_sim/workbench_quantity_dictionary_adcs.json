@@ -572,7 +572,7 @@
     "reaction_wheel": {
       "name": "反作用轮组",
       "classification": "physical",
-      "source_blob": "aa9ee23b6728c067e3be7d157061d2b896ae5dcb",
+      "source_blob": "4889c42c00762dd66651e2a5c03ccc28a8d6b2c6",
       "parameters": [
         [
           "physics_backend",
