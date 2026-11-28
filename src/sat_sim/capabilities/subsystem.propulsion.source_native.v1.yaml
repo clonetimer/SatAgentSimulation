@@ -24,6 +24,7 @@ modes:
   nominal:
     supported: true
 parameters:
+  require_eps_permission: {type: boolean, label: 点火需要供电许可}
   fuel_capacity_kg:
     type: number
     required: false

@@ -12,16 +12,17 @@ from typing import Any, Mapping
 _DEFAULT = (0.0, 0.0, -1.0)
 
 
-def resolve_sun_sensor_boresight(values: Mapping[str, Any]) -> tuple[float, float, float]:
+def resolve_sun_sensor_boresight(values: Mapping[str, Any], *, second: bool = False) -> tuple[float, float, float]:
     """Require all three components when overriding, reject invalid geometry.
 
     The zero-config legacy model is exactly (0, 0, -1). An explicit partial
     override is rejected, never silently mixed with legacy components.
     """
-    keys = tuple(f"sun_sensor_normal_b_{axis}" for axis in "xyz")
+    prefix = "second_" if second else ""
+    keys = tuple(f"{prefix}sun_sensor_normal_b_{axis}" for axis in "xyz")
     present = tuple(key in values and values[key] is not None for key in keys)
     if not any(present):
-        return _DEFAULT
+        return tuple(-v for v in resolve_sun_sensor_boresight(values)) if second else _DEFAULT
     if not all(present):
         raise ValueError("NATIVE_SUN_SENSOR_NORMAL_TRIPLE_REQUIRED")
     components = []

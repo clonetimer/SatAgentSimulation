@@ -17,7 +17,7 @@ def _switch(outputs):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node is required to exercise the Workbench controller")
-    source = Path("src/sat_sim/web/app.js").read_text()
+    source = Path("src/sat_sim/web/app.js").read_text(encoding="utf-8")
     start = source.find("  function matchesOutputSelection(")
     if start == -1:
         start = source.index("  async function selectPhysicsBackend(")

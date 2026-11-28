@@ -1,6 +1,8 @@
 """Propulsion subsystem builder entry points."""
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Sequence
 
@@ -201,20 +203,66 @@ def summary_to_dict(summary: BasiliskPropulsionSummary | dict[str, object]) -> d
     }
 
 
-def build_nominal_propulsion_config(degradation: Optional[PropulsionDegradation] = None) -> PropulsionConfig:
+def installed_thruster_geometry(values: Mapping[str, Any]) -> ThrusterPhysicalConfig:
+    thruster_count = values.get("propulsion_thruster_count", 2)
+    physical = build_nominal_propulsion_config(thruster_count=thruster_count).thruster_physical
+    nominal_directions = physical.directions_b
+    nominal_positions = physical.lever_arms_b_m
+    thruster_directions = []
+    thruster_positions = []
+    for thr_index in range(thruster_count):
+        direction = tuple(float(values.get(
+            f"propulsion_thruster_{thr_index}_direction_b_{axis}",
+            nominal_directions[thr_index][axis_index],
+        )) for axis_index, axis in enumerate("xyz"))
+        position = tuple(float(values.get(
+            f"propulsion_thruster_{thr_index}_location_b_{axis}_m",
+            nominal_positions[thr_index][axis_index],
+        )) for axis_index, axis in enumerate("xyz"))
+        norm_sq = sum(x * x for x in direction)
+        if not all(math.isfinite(x) for x in (*direction, *position)):
+            raise ValueError("NATIVE_PROPULSION_GEOMETRY_NOT_FINITE")
+        if not 0.999 <= norm_sq <= 1.001 or any(abs(x) > 2 for x in position):
+            raise ValueError("NATIVE_PROPULSION_GEOMETRY_OUT_OF_RANGE：推力方向须为单位向量，位置各分量须在 ±2 m 内")
+        thruster_directions.append(direction)
+        thruster_positions.append(position)
+    def installed_values(key, defaults, minimum, label):
+        result = []
+        for index, default in enumerate(defaults):
+            shared = values.get(f"propulsion_{key}", default)
+            value = values.get(f"propulsion_thruster_{index}_{key}", shared)
+            if type(value) not in (float, int) or not math.isfinite(value) or value < minimum:
+                raise ValueError(f"{index+1} 号推力器{label}须为不小于 {minimum} 的有限数值")
+            result.append(value)
+        return tuple(result)
+
+    from components.thruster.schemas import TRANSIENT_FIELDS
+
+    timing_columns = [installed_values(key, (0.,) * thruster_count, 0., label) for key, label in zip(
+        TRANSIENT_FIELDS, ("阀门开启延迟", "阀门关闭延迟", "推力上升时间", "推力关断时间"), strict=True
+    )]
+    return replace(physical, directions_b=tuple(thruster_directions), lever_arms_b_m=tuple(thruster_positions),
+                   thrust_n=installed_values("thrust_n", physical.thrust_n, 0., "额定推力"),
+                   isp_s=installed_values("isp_s", physical.isp_s, .001, "比冲"),
+                   valve_transients=tuple(zip(*timing_columns, strict=True)))
+
+
+def build_nominal_propulsion_config(degradation: Optional[PropulsionDegradation] = None, *, thruster_count: int = 2) -> PropulsionConfig:
     """Build the default propulsion configuration."""
+    if type(thruster_count) is not int or thruster_count not in (1, 2):
+        raise ValueError("PROPULSION_THRUSTER_COUNT_INVALID")
     cfg = PropulsionConfig(
         thruster_command=ThrusterCommandConfig(
-            num_thrusters=2,
-            active_ids=(0, 1),
+            num_thrusters=thruster_count,
+            active_ids=tuple(range(thruster_count)),
             nominal_on_time_s=0.2,
             min_pulse_s=0.05,
         ),
         thruster_physical=ThrusterPhysicalConfig(
-            thrust_n=(1.0, 1.0),
-            isp_s=(200.0, 200.0),
-            directions_b=((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
-            lever_arms_b_m=((0.0, 0.5, 0.0), (0.0, -0.5, 0.0)),
+            thrust_n=(1.0,) * thruster_count,
+            isp_s=(200.0,) * thruster_count,
+            directions_b=((1.0, 0.0, 0.0),) * thruster_count,
+            lever_arms_b_m=((0.0, 0.5, 0.0), (0.0, -0.5, 0.0))[:thruster_count],
         ),
         fuel_tank=FuelTankConfig(
             capacity_kg=2.0,
@@ -322,10 +370,13 @@ _DelayedBurnBase = _bsk_sys_model.SysModel if _bsk_sys_model is not None else ob
 class _DelayedBurnController(_DelayedBurnBase):
     """Basilisk SysModel that publishes a delayed thruster command in-task."""
 
-    def __init__(self, burn_start_ns, on_times, cmd_msg):
+    def __init__(self, burn_start_ns, on_times, cmd_msg, schedule=()):
         if _bsk_sys_model is None or _bsk_messaging is None:
             raise RuntimeError("Basilisk is required for the delayed burn controller")
         super().__init__()
+        self.schedule = schedule or ((burn_start_ns * 1e-9, *on_times),)
+        self.index = 0
+        self.ends = [0.] * len(on_times)
         self.burn_start_ns = int(burn_start_ns)
         self.on_times = tuple(float(value) for value in on_times)
         self.cmd_msg = cmd_msg
@@ -334,14 +385,20 @@ class _DelayedBurnController(_DelayedBurnBase):
 
     def Reset(self, currentTime):  # noqa: N802
         self.burn_started = False
+        self.index = 0
+        self.ends = [0.] * len(self.on_times)
 
     def UpdateState(self, currentTime):  # noqa: N802
-        if self.burn_started or int(currentTime) < self.burn_start_ns:
+        now = currentTime * 1e-9
+        if self.index >= len(self.schedule) or now + 1e-10 < self.schedule[self.index][0]:
             return
         payload = _bsk_messaging.THRArrayOnTimeCmdMsgPayload()
         values = list(payload.OnTimeRequest)
-        for idx, value in enumerate(self.on_times[: len(values)]):
-            values[idx] = max(float(value), 0.0)
+        for idx, width in enumerate(self.schedule[self.index][1:]):
+            if width:
+                self.ends[idx] = now + width
+            values[idx] = max(0., self.ends[idx] - now)
+        self.index += 1
         payload.OnTimeRequest = values
         self.cmd_msg.write(payload, int(currentTime), self.moduleID)
         self.burn_started = True
@@ -354,8 +411,12 @@ def build_propulsion_basilisk_sim(
     """Build the propulsion Basilisk simulation context without executing it."""
 
     _require_propulsion_basilisk()
-    pcfg = propulsion_config or build_nominal_propulsion_config()
     ncfg = native_config or PropulsionBasiliskConfig()
+    pcfg = propulsion_config or build_nominal_propulsion_config(thruster_count=ncfg.thruster_count)
+    if ncfg.min_pulse_s is not None:
+        pcfg = replace(pcfg, thruster_command=replace(pcfg.thruster_command, min_pulse_s=ncfg.min_pulse_s))
+    if ncfg.installed_geometry is not None:
+        pcfg = replace(pcfg, thruster_physical=ncfg.installed_geometry)
     if ncfg.step_s <= 0 or ncfg.duration_s <= 0:
         raise ValueError("duration_s and step_s must be positive")
 
@@ -389,7 +450,7 @@ def build_propulsion_basilisk_sim(
     thruster_effector = thruster_bundle.effector
 
     on_times = ncfg.on_time_s or _nominal_basilisk_on_times(pcfg)
-    if ncfg.burn_start_s > 0 and ncfg.burn_start_s < ncfg.duration_s:
+    if ncfg.burn_start_s > 0 or ncfg.pulse_schedule:
         initial_on_times = tuple(0.0 for _ in on_times)
         cmd_msg = write_thruster_on_time_message(initial_on_times)
     else:
@@ -405,28 +466,48 @@ def build_propulsion_basilisk_sim(
     attach_thruster_to_spacecraft(thruster_bundle, sc)
     attach_fuel_tank_to_spacecraft(tank, sc, thruster_effector)
 
+    feed = restore_feed = None
+    if ncfg.unusable_residual_kg:
+        from components.fuel_tank.native_feed import TankFeedLimit, TankFeedRestore
+
+        feed = TankFeedLimit(sc, tank, thruster_effector, ncfg.unusable_residual_kg)
+        restore_feed = TankFeedRestore(feed)
+        sim.AddModelToTask(task_name, feed, None, 115)
     sim.AddModelToTask(task_name, sc)
+    if restore_feed is not None:
+        sim.AddModelToTask(task_name, restore_feed)
     sim.AddModelToTask(task_name, thruster_effector)
     sim.AddModelToTask(task_name, tank)
 
+    timing = pcfg.thruster_physical.valve_transients
+    use_valve = any(open_s or close_s for open_s, close_s, _, _ in timing)
     controller = None
-    if ncfg.burn_start_s > 0 and ncfg.burn_start_s < ncfg.duration_s:
+    if ncfg.burn_start_s > 0 or ncfg.pulse_schedule:
         controller = _DelayedBurnController(
             macros.sec2nano(float(ncfg.burn_start_s)),
             on_times,
-            cmd_msg,
+            cmd_msg, ncfg.pulse_schedule,
         )
-        sim.AddModelToTask(task_name, controller)
+        sim.AddModelToTask(task_name, controller, None, 110 if ncfg.pulse_schedule or use_valve else 0)
+
+    valve = None
+    if use_valve:
+        from components.thruster.native_valve import ThrusterValveDelays
+
+        valve = ThrusterValveDelays(cmd_msg, timing, pcfg.thruster_command.min_pulse_s)
+        thruster_effector.cmdsInMsg.subscribeTo(valve.output)
+        sim.AddModelToTask(task_name, valve, None, 105)
 
     period = macros.sec2nano(float(ncfg.step_s))
     sc_rec = sc.scStateOutMsg.recorder(period)
     tank_rec = tank.fuelTankOutMsg.recorder(period)
     sim.AddModelToTask(task_name, sc_rec)
     sim.AddModelToTask(task_name, tank_rec)
-    thr_rec = None
-    if len(thruster_effector.thrusterOutMsgs) > 0:
-        thr_rec = thruster_effector.thrusterOutMsgs[0].recorder(period)
-        sim.AddModelToTask(task_name, thr_rec)
+    recorders = {"spacecraft": sc_rec, "fuel_tank": tank_rec}
+    for index, message in enumerate(thruster_effector.thrusterOutMsgs):
+        recorder = message.recorder(period)
+        sim.AddModelToTask(task_name, recorder)
+        recorders[f"thruster_{index}"] = recorder
 
     modules = {
         "spacecraft": sc,
@@ -437,10 +518,11 @@ def build_propulsion_basilisk_sim(
     }
     if controller is not None:
         modules["delayed_burn_controller"] = controller
-
-    recorders = {"spacecraft": sc_rec, "fuel_tank": tank_rec}
-    if thr_rec is not None:
-        recorders["thruster_0"] = thr_rec
+    if valve is not None:
+        modules["thruster_valve_delays"] = valve
+    if feed is not None:
+        modules["tank_feed_limit"] = feed
+        modules["tank_feed_restore"] = restore_feed
 
     return PropulsionBasiliskSimContext(
         subsystem="propulsion",

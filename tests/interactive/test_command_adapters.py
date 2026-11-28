@@ -67,6 +67,95 @@ def test_data_generation_command_is_a_single_segment_request() -> None:
     runtime.finalize()
 
 
+def test_payload_observation_and_persistent_rate_commands() -> None:
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(3.0), values={"mission_mode": "standby"}))
+    runtime.prepare()
+    try:
+        assert runtime.advance_to(0.5)[-1]["payload.generated_bps"] == 0
+        runtime.apply_command(_command("payload.data_rate.set", "whole_spacecraft", {"rate_bps": 350000}))
+        runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": True}, "observe"))
+        observed = runtime.advance_to(1.5)[-1]
+        assert observed["mission.payload_requested"] == observed["payload.active"] == 1
+        assert observed["payload.generated_bps"] == pytest.approx(350000)
+        runtime.apply_command(_command("comm_data.generate", "subsystem.comm_data", {"bits": 1000}, "one-shot"))
+        runtime.advance_to(2.0)
+        assert runtime.advance_to(2.5)[-1]["payload.generated_bps"] == pytest.approx(350000)
+        runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": False}, "stop"))
+        stopped = runtime.advance_to(3.0)[-1]
+        assert stopped["mission.payload_requested"] == stopped["payload.active"] == stopped["payload.generated_bps"] == 0
+    finally:
+        runtime.finalize()
+
+
+@pytest.mark.parametrize("initial,alternate", [("wheels", "cmg_pyramid"), ("cmg_pyramid", "wheels")])
+def test_coinstalled_attitude_actuators_handover_without_reset(initial, alternate) -> None:
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(3.0), values={
+        "adcs_actuator_installation": "wheels_and_cmg",
+        "active_attitude_actuator": initial,
+    }))
+    try:
+        runtime.prepare()
+        before = runtime.advance_to(0.5)[-1]
+        runtime.apply_command(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": alternate}))
+        after = runtime.advance_to(2.0)[-1]
+        codes = {"wheels": 1, "cmg_pyramid": 2}
+        assert before["adcs.actuator.cmg_installed"] and after["adcs.actuator.cmg_installed"]
+        assert before["adcs.actuator.primary_code"] == codes[initial]
+        assert after["adcs.actuator.primary_code"] == codes[alternate]
+        assert after["adcs.pointing_error_deg"] != pytest.approx(before["adcs.pointing_error_deg"])
+        wheel_torque = after["adcs.rw.body_motor_torque_norm_nm"]
+        cmg_torque = after["adcs.cmg.body_torque_norm_nm"]
+        if alternate == "cmg_pyramid":
+            assert cmg_torque > 1e-5
+            assert wheel_torque == pytest.approx(0.0, abs=1e-10)
+        else:
+            assert wheel_torque > 1e-5
+            settled_angle = after["adcs.cmg.gimbal_angle_rad_0"]
+            assert abs(settled_angle) > 1e-5
+            settled = runtime.advance_to(2.5)[-1]
+            assert settled["adcs.cmg.gimbal_angle_rad_0"] == pytest.approx(settled_angle)
+    finally:
+        runtime.finalize()
+
+
+def test_actuator_policy_hysteresis_hold_and_manual_override() -> None:
+    import math
+
+    from Basilisk.architecture import messaging
+    from sat_sim.bsk_engine.project_native_modules import PrimaryActuatorRouter
+
+    guidance = messaging.AttGuidMsg()
+    request = messaging.CmdTorqueBodyMsg().write(messaging.CmdTorqueBodyMsgPayload())
+    router = PrimaryActuatorRouter(request, "wheels", guidance, (25, 5, 5_000_000_000))
+
+    def update(time_s, error_deg, primary, reason, automatic=True):
+        payload = messaging.AttGuidMsgPayload()
+        payload.sigma_BR = [math.tan(math.radians(error_deg) / 4), 0, 0]
+        guidance.write(payload)
+        router.UpdateState(round(time_s * 1e9))
+        assert router.primary == primary
+        assert router.reason.read().deviceStatus == reason
+        assert router.automatic is automatic
+
+    update(0, 30, "wheels", 0)
+    update(4.9, 30, "wheels", 0)
+    update(5, 30, "cmg_pyramid", 2)
+    update(9.9, 4, "cmg_pyramid", 2)
+    update(10, 15, "cmg_pyramid", 2)
+    update(11, 4, "wheels", 3)
+    update(16, 15, "wheels", 3)
+    router.pending_selection = "cmg_pyramid"
+    update(17, 3, "cmg_pyramid", 1, automatic=False)
+    update(24, 3, "cmg_pyramid", 1, automatic=False)
+    router.pending_selection = "auto"
+    update(25, 3, "cmg_pyramid", 1)
+    update(25.1, 3, "wheels", 3)
+
+
 def test_session_ack_is_emitted_after_real_effect_quantum() -> None:
     runtime = UnifiedPersistentRuntime(_config(1.0))
     spec = InteractiveSessionSpec(
@@ -116,10 +205,37 @@ def test_whole_mode_and_adcs_control_commands_use_registered_model_inputs() -> N
     safe = runtime.advance_to(1.0)[-1]
     assert safe["eps.pdu.payload_enabled"] == 0
     assert safe["eps.pdu.comm_enabled"] == 0
-    assert safe["eps.pdu.heater_enabled"] == 0
+    assert safe["eps.pdu.heater_enabled"] == 1
+    assert safe["mission.mode_code"] == 3
+    assert safe["label.power_safe_mode_engaged"]
     runtime.apply_command(_command("adcs.control.set", "subsystem.adcs", {"enabled": False}, "adcs-off"))
     disabled = runtime.advance_to(1.5)[-1]
     assert disabled["adcs.rw.command_torque_nm_0"] == pytest.approx(0.0, abs=1e-12)
+    runtime.finalize()
+
+
+def test_safe_mode_blocks_due_burn_and_does_not_replay_it_on_exit() -> None:
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(4), values={
+        "mission_mode": "observation", "mission_downlink_request": "on_request",
+        "initial_soc": .9, "propulsion_enabled": True, "propulsion_burn_start_s": 1.0,
+    }))
+    runtime.prepare()
+    first = runtime.advance_to(.5)[-1]
+    assert first["mission.mode_code"] == 1
+    assert first["mission.payload_requested"] == first["mission.downlink_requested"] == 1
+    runtime.apply_command(_command("session.mode.set", "whole_spacecraft", {"mode": "safe"}))
+    runtime.apply_command(_command("eps.load.set", "subsystem.eps", {"load_id": "payload", "enabled": True}))
+    safe = runtime.advance_to(2)
+    assert all(row["mission.mode_code"] == 3 and not row["mission.payload_requested"]
+               and not row["propulsion.burn_permitted"] and not row["propulsion.total_thrust_n"] for row in safe)
+    runtime.apply_command(_command("session.mode.set", "whole_spacecraft", {"mode": "downlink"}))
+    resumed = runtime.advance_to(4)
+    assert resumed[-1]["mission.downlink_requested"] == 1
+    assert resumed[-1]["mission.payload_requested"] == 0
+    assert resumed[-1]["propulsion.burn_permitted"] == 1
+    assert all(row["propulsion.total_thrust_n"] == 0 for row in resumed)
     runtime.finalize()
 
 

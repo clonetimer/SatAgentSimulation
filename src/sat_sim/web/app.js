@@ -6494,6 +6494,7 @@
       state.chartSeriesQuery = '';
       state.chartSelectedOnly = false;
       el('metricGrid').replaceChildren();
+      el('missionTrends')?.replaceChildren();
       el('validationCard').replaceChildren();
       el('chartControls').replaceChildren();
       el('chartLegend').textContent = '';
@@ -6629,6 +6630,10 @@
       syncChartWindowControls();
       const manifestSeries = (state.plotManifest?.series || []).map((item) => item.field);
       state.selectedSeries = manifestSeries.slice(0, 4);
+      window.MissionDisplay?.trends(el('missionTrends'), chartSamplesFromRows(state.telemetry), state.selectedSeries,
+        seriesDisplayLabel, field => state.metricMetadata?.[field]?.unit || seriesMetadata(field).unit || '',
+        field => { state.selectedSeries = [field]; switchResultTab('charts'); renderChartControls(); drawChart(); },
+        coverage?.textContent);
       renderActiveRun();
       renderMetrics();
       renderValidation();
@@ -7001,8 +7006,11 @@
     reset.disabled = !enabled || !state.chartTimeWindow;
     if (!enabled) { start.value = ''; end.value = ''; return; }
     const allTimes = points.map(p => p.time);
-    start.value = String(state.chartTimeWindow?.start ?? Math.min(...allTimes));
-    end.value = String(state.chartTimeWindow?.end ?? Math.max(...allTimes));
+    for (const [input, time] of [[start, state.chartTimeWindow?.start ?? Math.min(...allTimes)],
+                                 [end, state.chartTimeWindow?.end ?? Math.max(...allTimes)]]) {
+      input.dataset.rawTime = String(time);
+      input.value = input.dataset.displayTime = String(Number(time.toPrecision(15)));
+    }
   }
 
   async function applyChartTimeWindow() {
@@ -7010,8 +7018,9 @@
     if (!points.length) return;
     const startInput = el('chartTimeStart');
     const endInput = el('chartTimeEnd');
-    const start = Number(startInput.value);
-    const end = Number(endInput.value);
+    const readTime = input => Number(input.value === input.dataset.displayTime ? input.dataset.rawTime : input.value);
+    const start = readTime(startInput);
+    const end = readTime(endInput);
     const values = points.map(p => p.time);
     const low = Math.min(...values);
     const high = Math.max(...values);
@@ -7235,16 +7244,20 @@
     const legend = el('chartLegend');
     legend.replaceChildren();
     const note = document.createElement('div');
-    note.textContent = `${timeLabel}（${timeField}） · ` + (normalized
-      ? '每条参量按当前时间窗分别归一化至 0–100%；常量显示在 50%。仅比较变化趋势，不能比较绝对大小；真实范围见下方。'
-      : '纵轴为原始数值；多条参量仅在单位一致时可比较。');
+    note.textContent = normalized ? '各曲线独立归一化（0–100%）' : '原始数值 · 同单位比较';
+    note.title = `${timeLabel}（${timeField}）` + (normalized ? ' · 仅比较趋势，常量显示在 50%；展开图例查看真实范围。' : '');
     legend.appendChild(note);
     series.forEach((field, index) => {
       const range = ranges.get(field);
       const item = document.createElement('div');
       item.style.color = colors[index % colors.length];
       const unit = state.metricMetadata?.[field]?.unit || seriesMetadata(field).unit || '';
-      item.textContent = `${seriesDisplayLabel(field)}（${field}） · 真实 min=${Number(range.min).toPrecision(12)}，max=${Number(range.max).toPrecision(12)} ${unit}`;
+      const details = document.createElement('details');
+      const label = document.createElement('summary');
+      label.textContent = seriesDisplayLabel(field) + (unit ? ' · ' + unit : '');
+      const bounds = document.createElement('span');
+      bounds.textContent = `${field} · 真实 min=${Number(range.min).toPrecision(12)}，max=${Number(range.max).toPrecision(12)} ${unit}`;
+      details.append(label, bounds); item.appendChild(details);
       legend.appendChild(item);
     });
   }
@@ -7607,6 +7620,9 @@
   const INTERACTIVE_OPERATION_LABELS = {
     'session.mode.set': '设置整星工作模式',
     'adcs.target.set': '设置目标姿态',
+    'adcs.actuator.set': '切换主用执行机构',
+    'payload.observation.set': '请求或停止载荷观测',
+    'payload.data_rate.set': '设置载荷数据生成率',
     'adcs.control.set': '姿态控制开关',
     'adcs.fault.inject': '注入姿轨控故障',
     'eps.load.set': '负载开关',
@@ -7984,6 +8000,7 @@
 
   function renderInteractiveSnapshot() {
     const snapshot = state.interactiveSession;
+    window.MissionDisplay?.sessionPhases(el('boundedSessionPhases'), snapshot);
     el('interactiveOpenContinuousBtn')?.classList.toggle('hidden', !snapshot?.continuous);
     renderInteractiveSelectedSessionSummary();
     el('interactiveState').textContent = snapshot?.state || '未选择';
@@ -8667,6 +8684,7 @@
     const strong = document.createElement('strong'); strong.textContent = title;
     const small = document.createElement('small'); small.textContent = detail || '';
     button.append(strong, small);
+    window.MissionDisplay?.decorate(button, attributes);
     if (attributes?.disabled) button.disabled = true;
     button.addEventListener('click', onClick);
     host.appendChild(button);
@@ -9068,7 +9086,19 @@
       renderForm(); renderEvents(); renderOutputs(); updateSingleRunSummary();
       el('wizardNotice').textContent = '配置已更新，需要重新校验后才能运行。';
     });
-    wrapper.append(heading, input, help, recommended);
+    input.id = 'wizard-' + path.replaceAll('.', '-');
+    heading.htmlFor = input.id;
+    const hint = document.createElement('button');
+    hint.type = 'button'; hint.className = 'field-hint-trigger'; hint.textContent = '?';
+    hint.setAttribute('aria-label', label + '说明');
+    const tip = document.createElement('span');
+    tip.className = 'field-hint-text'; tip.id = input.id + '-help'; tip.setAttribute('role', 'tooltip');
+    tip.append(help, recommended);
+    hint.setAttribute('aria-describedby', tip.id);
+    input.setAttribute('aria-describedby', tip.id);
+    const caption = document.createElement('div'); caption.className = 'field-caption';
+    caption.append(heading, hint, tip);
+    wrapper.append(caption, input);
     const presets = wizardParameterPresetValues(path, field);
     if (presets.length) {
       const presetRow = document.createElement('div'); presetRow.className = 'wizard-parameter-presets';
@@ -9236,8 +9266,9 @@
           const technical = document.createElement('details'); technical.className = 'wizard-output-technical';
           const technicalSummary = document.createElement('summary'); technicalSummary.textContent = '技术字段';
           const code = document.createElement('code'); code.textContent = item.name;
-          technical.append(technicalSummary, code);
-          body.append(title, desc, meta, technical);
+          technical.append(technicalSummary, desc, code);
+          title.title = desc.textContent;
+          body.append(title, meta, technical);
           row.append(checkbox, body); qoiHost.appendChild(row);
         });
       }
@@ -9408,14 +9439,27 @@
     const conversation = el('wizardConversation'); const options = el('wizardOptions');
     if (!conversation || !options) return;
     conversation.replaceChildren(); options.replaceChildren();
+    options.dataset.step = state.wizard.step;
+    const shell = options.closest('.wizard-shell');
+    shell.dataset.step = state.wizard.step;
+    const stepTitles = { welcome: '选择创建工具', level: '选择模型层级', object: '选择仿真对象', mode: '选择运行模式',
+      configure: '配置运行参数', review: '检查并提交', running: '正在运行', results: '运行结果',
+      tasks: '已保存的任务', fault: '配置故障', natural_language: '描述仿真任务', taskspec: '编辑任务定义' };
+    el('missionCurrentStep').textContent = stepTitles[state.wizard.step] || '';
     renderWizardProgress();
-    state.wizard.messages.forEach((entry) => {
+    const previousMessages = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '步骤记录';
+    previousMessages.append(summary);
+    state.wizard.messages.forEach((entry, index) => {
       const bubble = document.createElement('div'); bubble.className = 'wizard-message ' + entry.role;
       const role = document.createElement('strong'); role.textContent = entry.role === 'user' ? '你的选择' : '仿真向导';
       const text = document.createElement('span'); text.textContent = entry.message;
-      bubble.append(role, text); conversation.appendChild(bubble);
+      bubble.append(role, text);
+      if (index === state.wizard.messages.length - 1) conversation.appendChild(bubble);
+      else previousMessages.appendChild(bubble);
     });
-    conversation.scrollTop = conversation.scrollHeight;
+    if (state.wizard.messages.length > 1) conversation.appendChild(previousMessages);
     const option = (title, detail, attrs, callback) => wizardOption(options, title, detail, attrs, callback);
     const config = el('wizardConfigSections');
     const showConfig = state.wizard.step === 'configure';
@@ -9538,6 +9582,7 @@
       const fields = document.createElement('div'); fields.className = 'wizard-runtime-fields';
       fields.append(wizardRuntimeField('simulation.duration_s', '仿真时长'), wizardRuntimeField('simulation.sample_s', '采样间隔'));
       options.appendChild(fields);
+      window.MissionDisplay?.sampling(fields);
       if (state.activeTaskCenterId) {
         option('保存为新版本', '将本次修改追加到当前任务，旧版本和历史运行保持不变', {}, async () => {
           try { showBusy('保存任务新版本', '写入任务中心'); const task = await saveCurrentTask('update'); wizardMessage('assistant', '已保存任务新版本：' + (task?.name || task?.task_id || state.activeTaskCenterId)); el('wizardNotice').textContent = '新版本已保存。'; renderSimulationWizard(); }
@@ -9742,6 +9787,11 @@
         showNotice('实时仿真当前不可用，请从快速仿真入口进入。', 'warning');
       }
       return;
+    }
+    if(requested==='interactive' && Object.hasOwn(INTERACTIVE_CAPABILITIES,params.get('capability'))){
+      el('interactiveCapability').value=params.get('capability');
+      el('interactiveContinuous').checked=false;
+      el('interactiveCapability').dispatchEvent(new Event('change'));
     }
     switchView(requested);
     if (requested === 'wizard' && params.get('step') === 'tasks') {
@@ -10312,6 +10362,10 @@
     const payload = await api(`/task-center/tasks?${params.toString()}`);
     if (request !== taskListRequest) return;
     state.tasks = payload.tasks || [];
+    if (!query && !status) window.MissionDisplay?.taskStates(el('missionTaskStates'), state.tasks, selected => {
+      el('wizardTaskStatus').value = selected;
+      el('wizardTaskStatus').dispatchEvent(new Event('change', { bubbles: true }));
+    });
     renderTaskCenter(payload);
     if (state.activeView === 'wizard' && state.wizard.step === 'tasks') renderWizardTasks();
   }

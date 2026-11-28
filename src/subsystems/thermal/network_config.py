@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+from components.radiator.surface import RadiatorSurface
 from sat_sim.exceptions import (
     ConfigRangeError, ConfigValueError, ConfigMissingError,
     validate_positive, validate_non_negative, validate_between_zero_one,
@@ -97,6 +98,9 @@ class HeaterParams:
     setpoint_k: float = 286.0
     hysteresis_k: float = 5.0
     efficiency: float = 0.95
+    initial_on: bool | None = None
+    sensor_node: str | None = None
+    target_node: str | None = None
 
     def __post_init__(self) -> None:
         validate_non_negative(self.power_w, "power_w")
@@ -131,6 +135,7 @@ class RadiatorParams:
     min_temp_k: float = 290.0
     max_temp_k: float = 360.0
     deployable: bool = True
+    surface: RadiatorSurface | None = None
 
     def __post_init__(self) -> None:
         validate_non_negative(self.area_m2, "area_m2")

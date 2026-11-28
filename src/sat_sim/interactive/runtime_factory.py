@@ -12,8 +12,9 @@ from sat_sim.bsk_engine.unified_native import (
     UnifiedRuntimeConfig,
 )
 
+from .sampled_component_runtime import SAMPLED_ADAPTERS, SampledComponentRuntime
 from .models import InteractiveSessionSpec
-from .subsystem_runtimes import CommDataPersistentRuntime, EpsPersistentRuntime
+from .subsystem_runtimes import CommDataPersistentRuntime, EpsPersistentRuntime, PropulsionPersistentRuntime
 from .unified_runtime import UnifiedPersistentRuntime
 
 EPS_CAPABILITY_ID = "subsystem.eps.unified_native.v1"
@@ -23,6 +24,9 @@ APPROVED_CAPABILITY_IDS = frozenset({
     ADCS_UNIFIED_CAPABILITY_ID,
     EPS_CAPABILITY_ID,
     COMM_DATA_CAPABILITY_ID,
+    "component.reaction_wheel.v1",
+    *SAMPLED_ADAPTERS,
+    PropulsionPersistentRuntime.capability_id,
 })
 
 
@@ -34,8 +38,6 @@ def runtime_support_reason(capability_id: str, continuous: bool, *, supervised: 
         return "SUPERVISED_NATIVE_ONLY_WHOLE_CONTINUOUS"
     if capability_id not in APPROVED_CAPABILITY_IDS:
         return "INTERACTIVE_CAPABILITY_NOT_APPROVED"
-    if continuous and capability_id != WHOLE_UNIFIED_CAPABILITY_ID:
-        return "CONTINUOUS_MODE_REQUIRES_WHOLE_UNIFIED_RUNTIME"
     return None
 
 
@@ -130,6 +132,22 @@ def build_persistent_runtime(
     if _has_preplanned_events(task_spec):
         raise ValueError("SUBSYSTEM_PREPLANNED_EVENTS_NOT_SUPPORTED_INTERACTIVELY")
 
+    end_time = None if spec.continuous else duration_s
+    if spec.capability_id == PropulsionPersistentRuntime.capability_id:
+        task = {**task_spec, "capability_id": spec.capability_id,
+                "simulation": {**_mapping(task_spec.get("simulation")), "duration_s": duration_s, "step_s": step_s}}
+        return PropulsionPersistentRuntime(task, spec.continuous), end_time
+    if spec.capability_id in SAMPLED_ADAPTERS:
+        period = _simulation_number(task_spec, "sample_s", spec.quantum_s)
+        if period < step_s:
+            raise ValueError("record period must not be shorter than the integration step")
+        return SampledComponentRuntime(spec.capability_id, task_spec, values, duration_s, period, spec.continuous), end_time
+    if spec.capability_id == "component.reaction_wheel.v1":
+        from .wheel_runtime import WheelPersistentRuntime
+
+        sample_s = _simulation_number(task_spec, "sample_s", spec.quantum_s)
+        return WheelPersistentRuntime(task_spec, values, duration_s, sample_s, spec.continuous), end_time
+
     if spec.capability_id == EPS_CAPABILITY_ID:
         from subsystems.eps.schemas import EPSBasiliskConfig
 
@@ -140,28 +158,24 @@ def build_persistent_runtime(
             initial_soc=float(values.get("initial_soc", 0.62)),
             solar_power_w=float(values.get("solar_power_w", 95.0)),
             solar_efficiency=float(values.get("solar_efficiency", 0.25)),
-            use_simple_solar_panel=bool(values.get("use_simple_solar_panel", False)),
+            use_simple_solar_panel=bool(values.get("use_simple_solar_panel", True)),
             bus_power_w=float(values.get("bus_power_w", 18.0)),
             payload_power_w=float(values.get("payload_power_w", 38.0)),
             adcs_power_w=float(values.get("adcs_power_w", 20.0)),
             comm_power_w=float(values.get("comm_power_w", 12.0)),
+            adcs_min_soc=float(values.get("adcs_min_soc", 0.2)),
+            heater_min_soc=float(values.get("heater_min_soc", 0.3)),
+            recovery_soc=float(values.get("recovery_soc", 0.65)),
+            comm_min_soc=float(values.get("comm_min_soc", 0.5)),
+            payload_min_soc=float(values.get("payload_min_soc", 0.55)),
             heater_power_w=float(values.get("heater_power_w", 0.0)),
         )
-        return EpsPersistentRuntime(config), duration_s
+        return EpsPersistentRuntime(config, continuous=spec.continuous), end_time
 
-    from subsystems.comm_data.schemas import CommDataBasiliskConfig
+    from sat_sim.adapters.subsystem_comm_data_unified_native import comm_data_configuration
 
-    config = CommDataBasiliskConfig(
-        duration_s=duration_s,
-        step_s=step_s,
-        instrument_baud_bps=float(values.get("instrument_baud_bps", 2.5e6)),
-        storage_capacity_bits=float(values.get("storage_capacity_bits", 6.0e9)),
-        transmitter_baud_bps=float(values.get("transmitter_baud_bps", 1.5e6)),
-        data_name=str(values.get("data_name", "payload_science")),
-        initial_storage_bits=float(values.get("initial_storage_bits", 0.0)),
-        native_storage_drain_enabled=bool(values.get("native_storage_drain_enabled", True)),
-    )
-    return CommDataPersistentRuntime(config), duration_s
+    config = comm_data_configuration(values, duration_s, step_s)
+    return CommDataPersistentRuntime(config, continuous=spec.continuous), end_time
 
 
 __all__ = [

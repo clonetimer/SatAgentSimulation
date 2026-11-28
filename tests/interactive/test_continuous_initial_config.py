@@ -23,7 +23,7 @@ def test_native_initial_catalog_has_exactly_supported_device_groups():
     assert catalog["graph_scope"] == "INTEGRATED_WHOLE_NATIVE_ONLY"
     assert catalog["standalone_subsystem_continuous_simulation_supported"] is False
     assert [row["group"] for row in catalog["groups"]] == [
-        "orbit", "adcs", "eps", "payload", "comm_data", "propulsion", "thermal",
+        "orbit", "adcs", "eps", "payload", "comm_data", "propulsion", "thermal", "mission",
     ]
     for row in catalog["groups"]:
         assert row["fields"]

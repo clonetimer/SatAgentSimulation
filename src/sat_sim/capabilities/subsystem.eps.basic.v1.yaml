@@ -150,6 +150,10 @@ operator:
     - environment.*
     - label.*
 parameters:
+  battery_charge_efficiency: {type: number, min: 0, max: 1, label: 充电效率}
+  battery_discharge_efficiency: {type: number, min: 0, max: 1, label: 放电效率}
+  min_soc: {type: number, min: 0, max: 1, label: 最低荷电状态}
+  max_soc: {type: number, min: 0, max: 1, label: 最高荷电状态}
   battery_capacity_wh:
     type: number
     unit: Wh
@@ -273,6 +277,11 @@ parameters:
     required: false
     min: 0.0
     default: 0.0
+  bus_dynamic_power_profile_w: {type: "array[number]", unit: W, label: 平台附加负载功率序列}
+  payload_dynamic_power_profile_w: {type: "array[number]", unit: W, label: 载荷附加负载功率序列}
+  adcs_dynamic_power_profile_w: {type: "array[number]", unit: W, label: 姿控附加负载功率序列}
+  comm_dynamic_power_profile_w: {type: "array[number]", unit: W, label: 通信附加负载功率序列}
+  heater_dynamic_power_profile_w: {type: "array[number]", unit: W, label: 加热器附加负载功率序列}
   load_profile_w:
     type: array[number]
     unit: W

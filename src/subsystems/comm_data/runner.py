@@ -26,6 +26,7 @@ from .schemas import (
 
 def _comm_public_row(row: CommDataBasiliskTraceRow) -> dict[str, Any]:
     return {
+        **row.radio,
         "time_s": row.time_s,
         "comm_data.instrument_baud_bps": row.instrument_baud_bps,
         "comm_data.storage_level_bits": row.storage_level_bits,
@@ -39,9 +40,18 @@ def _comm_public_row(row: CommDataBasiliskTraceRow) -> dict[str, Any]:
 def _comm_rows_from_recorders(rec: Mapping[str, Any], cfg: CommDataBasiliskConfig, transmitter_storage_node_baud: float) -> list[CommDataBasiliskTraceRow]:
     from Basilisk.utilities import macros
 
+    from .installed_radio import InstalledRadio, antenna_trace, station_trace
+    from .fec_delivery import delivery_trace
+    from .installed_queues import queue_counter_fields
+    from .installed_storage import STORAGE_TOTAL_FIELDS, storage_counter_fields
+    from components.link_budget.margin import margin_trace
+    from components.transmitter.modcod import modcod_trace
+    from components.transmitter.startup import startup_trace
     inst_rec = rec["instrument"]
     storage_rec = rec["storage"]
     tx_rec = rec["transmitter"]
+    ledger = rec.get("installed_queues", rec.get("installed_storage"))
+    packet_mode = cfg.queue_routing is not None and cfg.queue_routing.packet_bits is not None
     rows: list[CommDataBasiliskTraceRow] = []
     for i, t_ns in enumerate(list(storage_rec.times())):
         t_s = float(t_ns) * macros.NANO2SEC
@@ -49,9 +59,31 @@ def _comm_rows_from_recorders(rec: Mapping[str, Any], cfg: CommDataBasiliskConfi
         cap_bits = float(storage_rec.storageCapacity[i]) if hasattr(storage_rec, "storageCapacity") else float(cfg.storage_capacity_bits)
         inst_baud = float(inst_rec.baudRate[i]) if hasattr(inst_rec, "baudRate") else float(cfg.instrument_baud_bps)
         tx_node_baud = float(tx_rec.baudRate[i]) if hasattr(tx_rec, "baudRate") else float(transmitter_storage_node_baud)
+        if packet_mode:
+            tx_node_baud = -float(ledger.packet_delivered_bps[i])
         rows.append(CommDataBasiliskTraceRow(
             t_s, inst_baud, level_bits, cap_bits, abs(float(cfg.transmitter_baud_bps)),
             bool(cfg.native_storage_drain_enabled), tx_node_baud,
+            {
+                **({f"comm.radio.{key}": float(getattr(rec["installed_radio"], key)[i])
+                   for key in InstalledRadio.quantities} if "installed_radio" in rec else {}),
+                **({f"comm.link_budget.{key}": float(getattr(rec["installed_radio"], key)[i])
+                   for key in ("carrier_frequency_hz", "free_space_path_loss_db")} if "installed_radio" in rec else {}),
+                **(station_trace(rec["installed_radio"], i) if "installed_radio" in rec else {}),
+                **(antenna_trace(rec["installed_radio"], i) if "installed_radio" in rec else {}),
+                **(margin_trace(rec["installed_radio"], i) if "installed_radio" in rec else {}),
+                **(modcod_trace(rec["installed_radio"], i) if "installed_radio" in rec else {}),
+                **(startup_trace(rec["transmitter_startup"], i) if "transmitter_startup" in rec else {}),
+                **(delivery_trace(rec["fec_delivery"], i, level_bits) if "fec_delivery" in rec else {}),
+                **({f"comm.storage.partition_{n}.stored_bits": float(bits)
+                    for n, bits in enumerate(storage_rec.storedData[i], 1)} if cfg.partition_settings else {}),
+                **({field: float(getattr(ledger, attr)[i])
+                    for field, attr in (*storage_counter_fields(len(cfg.partition_settings[0])), *STORAGE_TOTAL_FIELDS)}
+                   if ledger is not None else {}),
+                **({field: float(getattr(rec["installed_queues"], attr)[i])
+                    for field, attr in queue_counter_fields(len(cfg.partition_settings[0]), packet_mode)}
+                   if "installed_queues" in rec else {}),
+            },
         ))
     return rows
 
@@ -82,6 +114,16 @@ def run_comm_data_basilisk_scenario(
         "storage": ctx.message_handles["storage_unit_data_out"],
         "transmitter": ctx.message_handles["transmitter_node_data_out"],
     }
+    if "installed_radio" in ctx.modules:
+        recorder_messages["installed_radio"] = ctx.modules["installed_radio"]
+    if "transmitter_startup" in ctx.modules:
+        recorder_messages["transmitter_startup"] = ctx.modules["transmitter_startup"]
+    if "fec_delivery" in ctx.modules:
+        recorder_messages["fec_delivery"] = ctx.modules["fec_delivery"]
+    if cfg.queue_routing:
+        recorder_messages["installed_queues"] = ctx.modules["storage"]
+    elif cfg.partition_settings:
+        recorder_messages["installed_storage"] = ctx.modules["storage"]
     recorder_groups = attach_grouped_message_recorders(
         sim=sim, task_name=ctx.task_name, message_handles=recorder_messages, streams=telemetry_streams
     )
@@ -116,6 +158,11 @@ def run_comm_data_basilisk_scenario(
         status = "PASS" if rows and rows[-1].storage_level_bits >= rows[0].storage_level_bits else "FAIL"
     generated_bits = max(0.0, float(cfg.instrument_baud_bps)) * float(cfg.duration_s)
     estimated_downlinked_bits = max(0.0, generated_bits + float(cfg.initial_storage_bits) - (rows[-1].storage_level_bits if rows else 0.0))
+    ledger = ctx.recorders.get("installed_queues", ctx.recorders.get("installed_storage"))
+    if ledger is not None and rows:
+        estimated_downlinked_bits = float(ledger.withdrawn_bits[-1])
+    if "fec_delivery" in ctx.recorders and rows:
+        estimated_downlinked_bits = float(rows[-1].radio["comm.fec.delivered_bits"])
     summary = CommDataBasiliskSummary(
         backend="basilisk_modules",
         subsystem="comm_data",
@@ -454,13 +501,14 @@ def run_comm_data_rf_native_scenario(config=None):
     sc_msg = messaging.SCStatesMsg().write(sc_state)
     ground_state = messaging.GroundStateMsgPayload()
     ground_state.r_LN_N = [float(cfg.ground_radius_m), 0.0, 0.0]
-    ground_state.r_LP_N = [0.0, 0.0, 0.0]
+    ground_state.r_LP_N = [float(cfg.ground_radius_m), 0.0, 0.0]
     ground_state.rHat_LP_N = [1.0, 0.0, 0.0]
     ground_msg = messaging.GroundStateMsg().write(ground_state)
     sc_ant.scStateInMsg.subscribeTo(sc_msg)
     ground_ant.groundStateInMsg.subscribeTo(ground_msg)
     seed_simple_antenna_environment(sc_ant, "space", operating_mode="tx", available=cfg.spacecraft_available)
-    seed_simple_antenna_environment(ground_ant, "ground", operating_mode="rx", available=cfg.ground_available)
+    seed_simple_antenna_environment(ground_ant, "ground", operating_mode="rx", available=cfg.ground_available,
+                                    frequency_hz=cfg.frequency_hz, position_from_planet_m=ground_state.r_LP_N)
 
     period = macros.sec2nano(float(cfg.step_s))
     link_rec = lb.linkBudgetOutPayload.recorder(period)

@@ -18,6 +18,7 @@ from sat_sim.task_validator import ValidationIssue
 class BatteryAdapter:
     """Production adapter for the battery component capability."""
 
+    target_name = "battery"
     capability_id = "component.battery.v1"
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> Sequence[ValidationIssue]:
@@ -48,12 +49,21 @@ class BatteryAdapter:
                 value = params.get(key)
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
                     issues.append(ValidationIssue("error", f"$.parameters.{key}", "must be within [0, 1]", "range"))
+                elif params.get("physics_backend") == "basilisk_native" and abs(value - (0.0 if key == "min_soc" else 1.0)) > 1e-12:
+                    issues.append(ValidationIssue("error", f"$.parameters.{key}", "原生蓄电池使用单位效率和完整荷电范围", "native_scope"))
+        for key in ("max_charge_power_w", "max_discharge_power_w"):
+            if key in params:
+                value = params[key]
+                if type(value) not in (float, int) or not math.isfinite(value) or value < 0.:
+                    issues.append(ValidationIssue("error", f"$.parameters.{key}", "功率上限须为有限非负数", "range"))
         if "power_profile_w" in params:
             profile = params.get("power_profile_w")
             if not isinstance(profile, list) or not profile:
                 issues.append(ValidationIssue("error", "$.parameters.power_profile_w", "must be a non-empty numeric list", "type"))
             elif any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in profile):
                 issues.append(ValidationIssue("error", "$.parameters.power_profile_w", "all values must be numeric", "type"))
+            elif params.get("physics_backend") == "basilisk_native" and max(profile) - min(profile) > 1e-12:
+                issues.append(ValidationIssue("error", "$.parameters.power_profile_w", "原生蓄电池要求全程恒定功率", "native_scope"))
         elif "net_power_w" in params:
             value = params.get("net_power_w")
             if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -92,8 +102,6 @@ class BatteryAdapter:
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from components.battery.model import build_nominal_battery_config, initialize_battery, step_battery
-        from components.battery.degradation import BatteryDegradation
 
         target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
         mode = str(target.get("mode") or "nominal")
@@ -127,14 +135,24 @@ class BatteryAdapter:
                 net_power_w = profile_values[0]
             else:
                 net_power_w = float(params.get("net_power_w", -20.0))
+            limits_w = []
+            for key in ("max_charge_power_w", "max_discharge_power_w"):
+                limit = params.get(key, math.inf)
+                if key in params and (type(limit) not in (float, int) or not math.isfinite(limit) or limit < 0):
+                    raise ValueError(f"NATIVE_BATTERY_INVALID_POWER_LIMIT: {key}")
+                limits_w.append(limit)
+            if not math.isfinite(net_power_w):
+                raise ValueError("NATIVE_BATTERY_PARAMETERS_MUST_BE_FINITE")
             from components.battery.builder import run_battery_native_case
+            from components.battery.model import limit_battery_power_w
             from components.battery.schemas import BatteryNativeConfig
+            applied_power_w = limit_battery_power_w(net_power_w, *limits_w)
             native_summary, native_trace = run_battery_native_case(BatteryNativeConfig(
                 duration_s=duration_s,
                 step_s=sample_s,
                 capacity_wh=float(params.get("capacity_wh", 160.0)),
                 initial_soc=float(params.get("initial_soc", 0.62)),
-                power_nodes_w=(net_power_w,),
+                power_nodes_w=(applied_power_w,),
                 charge_efficiency=1.0,
                 discharge_efficiency=1.0,
                 fault_capacity_ratio=None,
@@ -147,14 +165,16 @@ class BatteryAdapter:
             for index, item in enumerate(native_trace):
                 storage_wh = float(item.storage_j) / 3600.0
                 capacity_wh = float(item.capacity_j) / 3600.0
+                terminal_w = rejected_w = unserved_w = 0.0
                 if index:
                     previous = native_trace[index - 1]
                     interval_s = float(item.time_s) - float(previous.time_s)
                     node_energy_j = float(item.net_power_w) * interval_s
                     energy_throughput_wh += abs(node_energy_j) / 3600.0
-                    if node_energy_j > 0.0:
-                        stored_energy_j = float(item.storage_j) - float(previous.storage_j)
-                        clipped_charge_wh += max(0.0, node_energy_j - stored_energy_j) / 3600.0
+                    terminal_w = (float(item.storage_j) - float(previous.storage_j)) / interval_s
+                    rejected_w = max(0.0, net_power_w - terminal_w) if net_power_w > 0 else 0.0
+                    unserved_w = max(0.0, terminal_w - net_power_w) if net_power_w < 0 else 0.0
+                    clipped_charge_wh += rejected_w * interval_s / 3600.0
                 rows.append({
                     "task_id": task_id,
                     "case_id": case_id,
@@ -167,8 +187,11 @@ class BatteryAdapter:
                     "eps.battery.storage_wh": storage_wh,
                     "eps.battery.capacity_wh": float(params.get("capacity_wh", 160.0)),
                     "eps.battery.effective_capacity_wh": capacity_wh,
-                    "eps.battery.net_power_w": float(item.net_power_w),
+                    "eps.battery.net_power_w": net_power_w,
                     "eps.battery.applied_power_w": float(item.net_power_w),
+                    "eps.battery.terminal_power_w": terminal_w,
+                    "eps.battery.rejected_charge_w": rejected_w,
+                    "eps.battery.unserved_demand_w": unserved_w,
                     "eps.battery.shunt_dissipated_wh": clipped_charge_wh,
                     "eps.battery.nominal_charge_efficiency": 1.0,
                     "eps.battery.effective_charge_efficiency": 1.0,
@@ -214,93 +237,27 @@ class BatteryAdapter:
                     "physics_backend": "basilisk_native",
                     "basilisk_official_native": ["Basilisk.simulation.simpleBattery.SimpleBattery", "Basilisk.simulation.simplePowerSink.SimplePowerSink"],
                     "native_provenance": "components.battery.builder.run_battery_native_case",
-                    "native_claim_scope": "official SimpleBattery energy storage under constant net load, unity charge/discharge efficiency and nominal operation",
+                    "native_claim_scope": "official SimpleBattery energy storage under constant, optionally limited node power, unity charge/discharge efficiency and nominal operation",
                     "native_model_status": native_summary.status,
                     "output_field_sources": {
-                        "eps.battery.net_power_w": "PowerStorageStatusMsg.currentNetPower recorder",
-                        "eps.battery.applied_power_w": "recorded net power presented to storage before capacity clipping",
+                        "eps.battery.net_power_w": "constant configured battery power request before limits",
+                        "eps.battery.applied_power_w": "PowerStorageStatusMsg.currentNetPower after the configured power limit, before capacity clipping",
+                        "eps.battery.terminal_power_w": "interval change of recorded stored energy divided by interval duration (unity efficiency)",
+                        "eps.battery.rejected_charge_w": "positive charge request minus accepted terminal power",
+                        "eps.battery.unserved_demand_w": "discharge request magnitude minus delivered terminal power magnitude",
                         "eps.battery.energy_throughput_wh": "integral of absolute recorded node power over recorded intervals",
-                        "eps.battery.shunt_dissipated_wh": "derived positive node energy rejected by capacity clipping; not a modeled shunt circuit or heat measurement",
+                        "eps.battery.shunt_dissipated_wh": "integral of positive charge power rejected by the power limit or capacity clipping; not a modeled shunt circuit or heat measurement",
                     },
                     "limits": ["nominal only", "no faults/degradation/constraints", "constant net power", "unity efficiency", "full SOC interval [0,1]", "duration must contain complete sample intervals", "no shunt circuit or thermal model"],
                 },
             )
 
-        degradation_payload = self._battery_degradation_payload(spec)
-        degradation = BatteryDegradation(**degradation_payload) if degradation_payload else None
-        config = build_nominal_battery_config(
-            capacity_wh=float(params.get("capacity_wh", 160.0)),
-            initial_soc=float(params.get("initial_soc", 0.62)),
-            charge_efficiency=float(params.get("charge_efficiency", 0.98)),
-            discharge_efficiency=float(params.get("discharge_efficiency", 0.97)),
-            min_soc=float(params.get("min_soc", 0.0)),
-            max_soc=float(params.get("max_soc", 1.0)),
-            degradation=degradation,
-        )
-        state = initialize_battery(config)
-        nominal_capacity_wh = float(params.get("capacity_wh", 160.0))
+        n_steps = max(1, math.ceil(duration_s / sample_s))
+        times = (min(i * sample_s, duration_s) for i in range(n_steps + 1))
+        rows = list(self.iter_samples(spec, n_steps, times))
         faults = self._runtime_fault_payloads(spec)
-        profile = self._power_profile(params, duration_s, sample_s)
-
-        rows: list[dict[str, Any]] = []
-        energy_throughput_wh = 0.0
-        active_capacity_loss_ids: set[str] = set()
-
-        def row(time_s: float, sample_index: int, net_power_w: float, applied_power_w: float, fault_active: bool) -> dict[str, Any]:
-            return {
-                "task_id": task_id,
-                "case_id": case_id,
-                "time_s": round(float(time_s), 12),
-                "sample_index": sample_index,
-                "target_level": "component",
-                "target_name": "battery",
-                "mode": mode,
-                "eps.battery.soc": state.soc,
-                "eps.battery.storage_wh": state.storage_wh,
-                "eps.battery.capacity_wh": nominal_capacity_wh,
-                "eps.battery.effective_capacity_wh": state.capacity_wh,
-                "eps.battery.net_power_w": net_power_w,
-                "eps.battery.applied_power_w": applied_power_w,
-                "eps.battery.shunt_dissipated_wh": state.shunt_dissipated_wh,
-                "eps.battery.nominal_charge_efficiency": float(params.get("charge_efficiency", 0.98)),
-                "eps.battery.effective_charge_efficiency": config.charge_efficiency,
-                "eps.battery.nominal_discharge_efficiency": float(params.get("discharge_efficiency", 0.97)),
-                "eps.battery.effective_discharge_efficiency": config.discharge_efficiency,
-                "label.health_state": "fault_active" if fault_active else ("degraded" if degradation else "nominal"),
-                "label.fault_active": bool(fault_active),
-            }
-
-        rows.append(row(0.0, 0, profile[0] if profile else 0.0, profile[0] if profile else 0.0, self._faults_active(faults, 0.0)))
-        t = 0.0
-        sample_index = 0
-        while t < duration_s - 1e-12:
-            dt = min(sample_s, duration_s - t)
-            net_power_w = profile[min(sample_index, len(profile) - 1)] if profile else 0.0
-            active = self._active_faults(faults, t)
-            _fault_active = bool(active)
-            applied_power_w = net_power_w
-            for fault in active:
-                ftype = str(fault.get("fault_type", ""))
-                fid = str(fault.get("fault_id") or ftype)
-                mag = float(fault.get("magnitude", 0.0))
-                if ftype == "open_circuit":
-                    # Isolated battery: no charge or discharge can flow while active.
-                    applied_power_w = 0.0
-                elif ftype == "sudden_capacity_loss" and fid not in active_capacity_loss_ids:
-                    new_capacity = max(0.0, state.capacity_wh * (1.0 - mag))
-                    state = replace(
-                        state,
-                        capacity_wh=new_capacity,
-                        storage_wh=min(state.storage_wh, new_capacity),
-                        soc=(min(state.storage_wh, new_capacity) / new_capacity if new_capacity > 0 else 0.0),
-                    )
-                    active_capacity_loss_ids.add(fid)
-            state = step_battery(state, config, applied_power_w, dt)
-            energy_throughput_wh += abs(applied_power_w) * dt / 3600.0
-            t += dt
-            sample_index += 1
-            rows.append(row(t, sample_index, net_power_w, applied_power_w, self._faults_active(faults, t)))
-
+        degradation = self._battery_degradation_payload(spec)
+        energy_throughput_wh = sum(abs(b["eps.battery.applied_power_w"]) * (b["time_s"] - a["time_s"]) / 3600 for a, b in zip(rows, rows[1:]))
         soc_values = [float(r["eps.battery.soc"]) for r in rows]
         fault_count = len(faults)
         summary = {
@@ -334,6 +291,102 @@ class BatteryAdapter:
         }
         labels = {"fault_labels": self._fault_label_rows(task_id, case_id, faults), "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}]}
         return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+
+    def iter_samples(self, spec, n_steps, times):
+        from components.battery.model import build_nominal_battery_config, initialize_battery, step_battery
+        from components.battery.degradation import BatteryDegradation
+
+        target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
+        mode = str(target.get("mode") or "nominal")
+        sim = spec.get("simulation") if isinstance(spec.get("simulation"), Mapping) else {}
+        params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
+        sample_s = float(sim.get("sample_s", 10.0))
+        task_id = str(spec.get("task_id", "battery_task"))
+        case_id = str((spec.get("metadata") or {}).get("case_id", "case_000")) if isinstance(spec.get("metadata"), Mapping) else "case_000"
+
+        times = iter(times)
+        next(times)  # Initial state is emitted at zero.
+        degradation_payload = self._battery_degradation_payload(spec)
+        degradation = BatteryDegradation(**degradation_payload) if degradation_payload else None
+        config = build_nominal_battery_config(
+            capacity_wh=float(params.get("capacity_wh", 160.0)),
+            initial_soc=float(params.get("initial_soc", 0.62)),
+            charge_efficiency=float(params.get("charge_efficiency", 0.98)),
+            discharge_efficiency=float(params.get("discharge_efficiency", 0.97)),
+            min_soc=float(params.get("min_soc", 0.0)),
+            max_soc=float(params.get("max_soc", 1.0)),
+            degradation=degradation,
+        )
+        config = replace(config,
+                         max_charge_power_w=float(params.get("max_charge_power_w", math.inf)),
+                         max_discharge_power_w=float(params.get("max_discharge_power_w", math.inf)))
+        state = initialize_battery(config)
+        nominal_capacity_wh = float(params.get("capacity_wh", 160.0))
+        faults = self._runtime_fault_payloads(spec)
+        profile = self._power_profile(params, n_steps * sample_s, sample_s)
+
+        active_capacity_loss_ids: set[str] = set()
+
+        from components.battery.model import battery_terminal_power_w
+
+        def row(time_s: float, sample_index: int, net_power_w: float, applied_power_w: float,
+                fault_active: bool, terminal_power_w: float = 0.) -> dict[str, Any]:
+            return {
+                "task_id": task_id,
+                "case_id": case_id,
+                "time_s": round(float(time_s), 12),
+                "sample_index": sample_index,
+                "target_level": "component",
+                "target_name": "battery",
+                "mode": mode,
+                "eps.battery.soc": state.soc,
+                "eps.battery.storage_wh": state.storage_wh,
+                "eps.battery.capacity_wh": nominal_capacity_wh,
+                "eps.battery.effective_capacity_wh": state.capacity_wh,
+                "eps.battery.net_power_w": net_power_w,
+                "eps.battery.applied_power_w": applied_power_w,
+                "eps.battery.terminal_power_w": terminal_power_w,
+                "eps.battery.rejected_charge_w": max(0., net_power_w - terminal_power_w) if net_power_w > 0 and sample_index else 0.,
+                "eps.battery.unserved_demand_w": max(0., terminal_power_w - net_power_w) if net_power_w < 0 and sample_index else 0.,
+                "eps.battery.shunt_dissipated_wh": state.shunt_dissipated_wh,
+                "eps.battery.nominal_charge_efficiency": float(params.get("charge_efficiency", 0.98)),
+                "eps.battery.effective_charge_efficiency": config.charge_efficiency,
+                "eps.battery.nominal_discharge_efficiency": float(params.get("discharge_efficiency", 0.97)),
+                "eps.battery.effective_discharge_efficiency": config.discharge_efficiency,
+                "label.health_state": "fault_active" if fault_active else ("degraded" if degradation else "nominal"),
+                "label.fault_active": bool(fault_active),
+            }
+
+        yield row(0.0, 0, profile[0] if profile else 0.0, profile[0] if profile else 0.0, self._faults_active(faults, 0.0))
+        t = 0.0
+        sample_index = 0
+        for next_time in times:
+            dt = next_time - t
+            net_power_w = profile[min(sample_index, len(profile) - 1)] if profile else 0.0
+            active = self._active_faults(faults, t)
+            applied_power_w = net_power_w
+            for fault in active:
+                ftype = str(fault.get("fault_type", ""))
+                fid = str(fault.get("fault_id") or ftype)
+                mag = float(fault.get("magnitude", 0.0))
+                if ftype == "open_circuit":
+                    # Isolated battery: no charge or discharge can flow while active.
+                    applied_power_w = 0.0
+                elif ftype == "sudden_capacity_loss" and fid not in active_capacity_loss_ids:
+                    new_capacity = max(0.0, state.capacity_wh * (1.0 - mag))
+                    state = replace(
+                        state,
+                        capacity_wh=new_capacity,
+                        storage_wh=min(state.storage_wh, new_capacity),
+                        soc=(min(state.storage_wh, new_capacity) / new_capacity if new_capacity > 0 else 0.0),
+                    )
+                    active_capacity_loss_ids.add(fid)
+            before_wh = state.storage_wh
+            state = step_battery(state, config, applied_power_w, dt)
+            terminal_power = battery_terminal_power_w(config, before_wh, state.storage_wh, dt)
+            t += dt
+            sample_index += 1
+            yield row(t, sample_index, net_power_w, applied_power_w, self._faults_active(faults, t), terminal_power)
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)

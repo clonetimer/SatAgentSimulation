@@ -42,20 +42,26 @@ def step_wheel_speed(
     command_torque_nm: tuple | list,
     config: ReactionWheelDynamicsConfig,
     dt_s: float,
+    *, coulomb_nm: float = 0.0,
 ) -> ReactionWheelState:
     if dt_s < 0:
         raise ValueError("dt_s")
     normalized = norm_rw(config)
     torque = clamp_motor_torque(command_torque_nm, normalized)
     wheel_speeds = expand(state.wheel_speeds_rad_s, normalized.num_wheels, 0)
+    # Implicit dry friction stops a coasting wheel at zero without reversing it.
+    def next_speed(i):
+        speed = wheel_speeds[i] + dt_s * (torque[i] - normalized.damping_nms[i] * wheel_speeds[i]) / normalized.wheel_inertia_kg_m2[i]
+        loss = dt_s * coulomb_nm / normalized.wheel_inertia_kg_m2[i]
+        return max(0.0, speed - loss) if speed >= 0 else min(0.0, speed + loss)
+
     return ReactionWheelState(
         tuple(
             max(
                 -normalized.max_speed_rad_s[i],
                 min(
                     normalized.max_speed_rad_s[i],
-                    wheel_speeds[i]
-                    + dt_s * (torque[i] - normalized.damping_nms[i] * wheel_speeds[i]) / normalized.wheel_inertia_kg_m2[i],
+                    next_speed(i),
                 ),
             )
             for i in range(normalized.num_wheels)

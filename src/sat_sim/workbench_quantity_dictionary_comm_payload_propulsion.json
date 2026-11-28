@@ -1,1 +1,1331 @@
-{"schema_version":"workbench-quantity-dictionary.v2","components":{"antenna":{"name":"天线","classification":"physical","source_blob":"6c7b57fc561b2f9ececf40896002a4f0ecf10395","parameters":[["peak_gain_dbi","峰值增益","dBi"],["half_power_beamwidth_deg","半功率波束宽度","deg"],["max_pointing_loss_db","最大指向损耗","dB"],["off_boresight_deg","离轴角","deg"],["off_boresight_profile_deg","离轴角时序","deg"]],"outputs":[["comm.antenna.off_boresight_deg","离轴角","deg","number","trace"],["comm.antenna.effective_peak_gain_dbi","有效峰值增益","dBi","number","trace"],["comm.antenna.gain_dbi","天线增益","dBi","number","trace"],["comm.antenna.pointing_loss_db","指向损耗","dB","number","trace"]]},"data_queue":{"name":"数据队列","classification":"logical","source_blob":"4c8dff54cbb619e645f83d3697ed8dbfc0e792d2","parameters":[["capacity_bits","队列容量","bit"],["initial_queue_bits","初始排队数据量","bit"],["generated_bps","数据生成速率","bit/s"],["downlink_bps","数据下传速率","bit/s"],["generated_profile_bps","数据生成速率时序","bit/s"],["downlink_profile_bps","数据下传速率时序","bit/s"]],"outputs":[["comm.data_queue.queue_bits","排队数据量","bit","number","trace"],["comm.data_queue.capacity_bits","队列容量","bit","number","trace"],["comm.data_queue.fill_ratio","队列占用率","ratio","number","trace"],["comm.data_queue.dropped_bits","丢弃数据量","bit","number","trace"],["comm.data_queue.downlinked_bits","已下传数据量","bit","number","trace"],["comm.data_queue.generated_bps","数据生成速率","bit/s","number","trace"],["comm.data_queue.downlink_bps","数据下传速率","bit/s","number","trace"],["comm.data_queue.effective_capacity_bits","有效队列容量","bit","number","trace"],["qoi.comm.data_queue.final_queue_bits","末时排队数据量","bit",null,"summary"],["qoi.comm.data_queue.cumulative_dropped_bits","累计丢弃数据量","bit",null,"summary"],["qoi.comm.data_queue.cumulative_downlinked_bits","累计下传数据量","bit",null,"summary"],["qoi.comm.data_queue.initial_queue_bits","初始排队数据量","bit",null,"summary"],["qoi.comm.data_queue.max_queue_bits","全程最大排队数据量","bit",null,"summary"],["qoi.comm.data_queue.capacity_bits","队列容量","bit",null,"summary"]]},"fuel_tank":{"name":"燃料贮箱","classification":"physical","source_blob":"839118bed2bd52c5bfebc7ae51b72066cbad1ca3","parameters":[["physics_backend","物理计算后端","none"],["capacity_kg","额定推进剂容量","kg"],["initial_mass_kg","初始推进剂质量","kg"],["full_pressure_pa","满箱压力","Pa"],["dry_pressure_pa","干箱压力","Pa"],["mass_flow_kg_s","推进剂质量流量","kg/s"]],"outputs":[["propulsion.fuel_tank.propellant_mass_kg","推进剂剩余质量","kg","number","trace"],["propulsion.fuel_tank.pressure_pa","贮箱压力","Pa","number","trace"],["propulsion.fuel_tank.commanded_mass_flow_kg_s","质量流量指令","kg/s","number","trace"],["propulsion.fuel_tank.final_mass_kg","末时推进剂质量","kg",null,"summary"],["propulsion.fuel_tank.consumed_mass_kg","累计推进剂消耗质量","kg",null,"summary"],["propulsion.fuel_tank.initial_mass_kg","初始推进剂质量","kg",null,"summary"],["propulsion.fuel_tank.final_pressure_pa","末时贮箱压力","Pa",null,"summary"],["propulsion.fuel_tank.mass_rate_kg_s","推进剂质量变化率","kg/s","number","trace"],["propulsion.fuel_tank.max_mass_kg","原生报告推进剂容量","kg","number","trace"]]},"ground_station":{"name":"地面站","classification":"external","source_blob":"552a8b26df7840825334a02ece91e79b90562a51","parameters":[["min_elevation_deg","最低仰角","deg"],["max_range_m","最大测距范围","m"],["ground_lat_deg","地面站纬度","deg"],["ground_lon_deg","地面站经度","deg"],["ground_alt_m","地面站高度","m"],["spacecraft_radius_m","轨道半径","m"],["phase0_deg","初始相位","deg"]],"outputs":[["ground_station.elevation_deg","地面站仰角","deg","number","trace"],["ground_station.slant_range_m","星地斜距","m","number","trace"],["ground_station.min_elevation_deg","最低仰角门限","deg","number","trace"],["ground_station.max_range_m","最大测距范围","m","number","trace"]]},"link_budget":{"name":"链路预算","classification":"logical","source_blob":"76469aa4e1095cd8cea14bdca6e8ee8e00bc64a5","parameters":[["raw_rate_bps","原始数据速率","bit/s"],["tx_power_w","发射功率","W"],["tx_gain_dbi","发射天线增益","dBi"],["rx_gain_dbi","接收天线增益","dBi"],["misc_loss_db","其他链路损耗","dB"],["freq_hz","载波频率","Hz"],["noise_temp_k","接收系统噪声温度","K"],["downlink_eff","下行链路效率","ratio"],["slant_range_m","星地斜距","m"],["slant_range_profile_m","星地斜距时序","m"]],"outputs":[["comm.link_budget.slant_range_m","星地斜距","m","number","trace"],["comm.link_budget.effective_rate_bps","有效链路速率","bit/s","number","trace"],["comm.link_budget.ebn0_db","每比特能量噪声谱密度比","dB","number","trace"],["comm.link_budget.fspl_db","自由空间路径损耗","dB","number","trace"],["comm.link_budget.ber","误比特率",null,"number","trace"],["comm.link_budget.effective_misc_loss_db","有效其他链路损耗","dB","number","trace"],["comm.link_budget.effective_noise_temp_k","有效接收噪声温度","K","number","trace"]]},"onboard_storage":{"name":"星上存储","classification":"physical","source_blob":"357d50d88fc8e725535499e1e5e55c779f01bcda","parameters":[["capacity_bits","存储容量","bit"],["high_watermark","存储高水位阈值","ratio"],["initial_stored_bits","初始存储数据量","bit"],["generated_bps","数据生成速率","bit/s"],["downlink_bps","数据下传速率","bit/s"],["generated_profile_bps","数据生成速率时序","bit/s"],["downlink_profile_bps","数据下传速率时序","bit/s"]],"outputs":[["comm.storage.stored_bits","已存储数据量","bit","number","trace"],["comm.storage.capacity_bits","存储容量","bit","number","trace"],["comm.storage.fill_ratio","存储占用率","ratio","number","trace"],["comm.storage.overflow_bits","溢出数据量","bit","number","trace"],["comm.storage.downlinked_bits","已下传数据量","bit","number","trace"],["comm.storage.generated_bps","数据生成速率","bit/s","number","trace"],["comm.storage.downlink_bps","下传速率","bit/s","number","trace"],["comm.storage.high_watermark","存储高水位阈值","ratio","number","trace"],["comm.storage.effective_capacity_bits","有效存储容量","bit","number","trace"],["qoi.comm.storage.final_stored_bits","末时已存储数据量","bit",null,"summary"],["qoi.comm.storage.cumulative_overflow_bits","累计溢出数据量","bit",null,"summary"],["qoi.comm.storage.cumulative_downlinked_bits","累计下传数据量","bit",null,"summary"],["qoi.comm.storage.initial_stored_bits","初始已存储数据量","bit",null,"summary"],["qoi.comm.storage.max_stored_bits","全程最大已存储数据量","bit",null,"summary"],["qoi.comm.storage.capacity_bits","存储容量","bit",null,"summary"]]},"payload":{"name":"载荷仪器","classification":"physical","source_blob":"6dc47482bea2ce586d29471fe1ce95e1096f27ae","parameters":[["name","载荷名称","none"],["observation_power_w","观测功耗","W"],["standby_power_w","待机功耗","W"],["data_rate_bps","观测数据生成速率","bit/s"],["heat_fraction","功耗转热比例","ratio"],["max_pointing_error_deg","最大允许指向误差","deg"],["requested","观测请求状态","bool"],["pointing_error_deg","当前指向误差","deg"]],"outputs":[["payload.instrument.power_w","载荷功耗","W","number","trace"],["payload.instrument.heat_w","载荷发热功率","W","number","trace"],["payload.instrument.generated_bps","数据生成速率","bit/s","number","trace"],["payload.instrument.generated_bits","本次生成数据量","bit","number","trace"],["payload.instrument.cumulative_data_bits","累计生成数据量","bit","number","trace"],["payload.instrument.effective_rate_factor","有效数据率系数","1","number","trace"]]},"payload_sensor":{"name":"载荷传感器","classification":"physical","source_blob":"ca0aace3dd21ef3c42a97a255535b57051408f2a","parameters":[["nominal_data_rate_bps","标称数据生成速率","bit/s"],["max_pointing_error_deg","最大允许指向误差","deg"],["min_quality_score","最低观测质量评分","ratio"],["pointing_error_deg","当前指向误差","deg"],["cloud_fraction","云覆盖比例","ratio"]],"outputs":[["payload.sensor.pointing_error_deg","观测指向误差","deg","number","trace"],["payload.sensor.cloud_fraction","云覆盖比例","1","number","trace"],["payload.sensor.generated_bits","生成数据量","bit","number","trace"],["payload.sensor.quality_score","观测质量评分","1","number","trace"],["payload.sensor.effective_data_rate_bps","有效数据生成速率","bit/s","number","trace"],["payload.sensor.cumulative_generated_bits","累计生成数据量","bit","number","trace"]]},"thruster":{"name":"推力器","classification":"physical","source_blob":"e802c00d9fd393c6c76e4e1f482193fa1ec6eb54","parameters":[["physics_backend","物理计算后端","none"],["native_step_s","原生积分步长","s"],["thrust_n","额定推力","N"],["isp_s","比冲","s"],["on_time_s","每周期点火时间","s"],["on_time_profile_s","每周期点火时间序列","s"]],"outputs":[["propulsion.thruster.cumulative_impulse_ns","累计冲量","N*s","number","trace"],["propulsion.thruster.cumulative_propellant_kg","累计推进剂消耗质量","kg","number","trace"],["propulsion.thruster.on_time_s","每周期点火时间","s","number","trace"],["propulsion.thruster.effective_thrust_n","有效推力","N","number","trace"],["propulsion.thruster.effective_isp_s","有效比冲","s","number","trace"],["propulsion.thruster.total_impulse_ns","总冲量","N*s",null,"summary"],["propulsion.thruster.propellant_used_kg","推进剂消耗质量","kg",null,"summary"]]},"transmitter":{"name":"发射机","classification":"physical","source_blob":"91c32934de33f1334945848771adba97c118058f","parameters":[["max_tx_power_w","最大发射功率","W"],["standby_power_w","待机功耗","W"],["efficiency","功率转换效率","ratio"],["max_rate_bps","最大下行速率","bit/s"],["requested_rate_bps","请求下行速率","bit/s"],["available_power_w","可用供电功率","W"],["commanded_on","发射机开启指令","bool"]],"outputs":[["comm.transmitter.tx_power_w","射频发射功率","W","number","trace"],["comm.transmitter.power_draw_w","发射机电源功耗","W","number","trace"],["comm.transmitter.effective_rate_bps","有效下行速率","bit/s","number","trace"],["comm.transmitter.requested_rate_bps","请求下行速率","bit/s","number","trace"],["comm.transmitter.available_power_w","可用供电功率","W","number","trace"],["comm.transmitter.effective_max_tx_power_w","有效最大发射功率","W","number","trace"],["comm.transmitter.effective_max_rate_bps","有效最大下行速率","bit/s","number","trace"],["comm.transmitter.efficiency","功率转换效率",null,"number","trace"]]}}}
+{
+  "schema_version": "workbench-quantity-dictionary.v2",
+  "components": {
+    "antenna": {
+      "name": "天线",
+      "classification": "physical",
+      "source_blob": "110b114f600fcad74e319b63526837dc6eb6e01c",
+      "parameters": [
+        ["operating_direction", "收发方式", "none"],
+        ["operating_frequency_hz", "工作频率", "Hz"],
+        ["transmit_band_hz", "发射频段", "Hz"],
+        ["receive_band_hz", "接收频段", "Hz"],
+        ["polarization", "本端极化", "none"],
+        ["peer_polarization", "对端极化", "none"],
+        ["polarization_offset_deg", "线极化夹角", "deg"],
+        ["measured_pattern", "实测方向图切面", "none"],
+        [
+          "peak_gain_dbi",
+          "峰值增益",
+          "dBi"
+        ],
+        [
+          "half_power_beamwidth_deg",
+          "半功率波束宽度",
+          "deg"
+        ],
+        [
+          "max_pointing_loss_db",
+          "最大指向损耗",
+          "dB"
+        ],
+        [
+          "off_boresight_deg",
+          "离轴角",
+          "deg"
+        ],
+        [
+          "off_boresight_profile_deg",
+          "离轴角时序",
+          "deg"
+        ]
+      ],
+      "outputs": [
+        ["comm.antenna.in_band", "工作频率处于频段内", "bool", "bool", "trace"],
+        ["comm.antenna.pattern_covered", "离轴角处于方向图覆盖内", "bool", "bool", "trace"],
+        ["comm.antenna.rf_usable", "频段、方向图及极化有效", "bool", "bool", "trace"],
+        ["comm.antenna.polarization_loss_db", "极化失配损失", "dB", "number", "trace"],
+        ["comm.antenna.matched_gain_dbi", "计入极化失配的增益", "dBi", "number", "trace"],
+        [
+          "comm.antenna.off_boresight_deg",
+          "离轴角",
+          "deg",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.antenna.effective_peak_gain_dbi",
+          "有效峰值增益",
+          "dBi",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.antenna.gain_dbi",
+          "天线增益",
+          "dBi",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.antenna.pointing_loss_db",
+          "指向损耗",
+          "dB",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "data_queue": {
+      "name": "数据队列",
+      "classification": "logical",
+      "source_blob": "f4142e7b23f447f30d29125daadc22f6c4ab7f8c",
+      "parameters": [
+        ["queue_streams", "多队列配置", "none"],
+        ["queue_scheduler", "下传调度", "none"],
+        ["queue_overflow_policy", "溢出策略", "none"],
+        ["packet_size_bits", "固定包长", "bit"],
+        [
+          "capacity_bits",
+          "队列容量",
+          "bit"
+        ],
+        [
+          "initial_queue_bits",
+          "初始排队数据量",
+          "bit"
+        ],
+        [
+          "generated_bps",
+          "数据生成速率",
+          "bit/s"
+        ],
+        [
+          "downlink_bps",
+          "数据下传速率",
+          "bit/s"
+        ],
+        [
+          "generated_profile_bps",
+          "数据生成速率时序",
+          "bit/s"
+        ],
+        [
+          "downlink_profile_bps",
+          "数据下传速率时序",
+          "bit/s"
+        ]
+      ],
+      "outputs": [
+        ["comm.data_queue.slot_progress_bits", "共享链路包时隙进度", "bit", "number", "trace"],
+        ["comm.data_queue.stream_1.queue_bits", "队列 1 · 积压数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_1.downlinked_bits", "队列 1 · 累计下传数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_1.rejected_bits", "队列 1 · 累计拒收新数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_1.evicted_bits", "队列 1 · 累计淘汰旧数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_2.queue_bits", "队列 2 · 积压数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_2.downlinked_bits", "队列 2 · 累计下传数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_2.rejected_bits", "队列 2 · 累计拒收新数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_2.evicted_bits", "队列 2 · 累计淘汰旧数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_3.queue_bits", "队列 3 · 积压数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_3.downlinked_bits", "队列 3 · 累计下传数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_3.rejected_bits", "队列 3 · 累计拒收新数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_3.evicted_bits", "队列 3 · 累计淘汰旧数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_4.queue_bits", "队列 4 · 积压数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_4.downlinked_bits", "队列 4 · 累计下传数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_4.rejected_bits", "队列 4 · 累计拒收新数据量", "bit", "number", "trace"],
+        ["comm.data_queue.stream_4.evicted_bits", "队列 4 · 累计淘汰旧数据量", "bit", "number", "trace"],
+        ["comm.data_queue.assembly_bits", "待组成完整包的数据量", "bit", "number", "trace"],
+        ["comm.data_queue.transmit_progress_bits", "在途包已传比特数", "bit", "number", "trace"],
+        [
+          "comm.data_queue.queue_bits",
+          "排队数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.capacity_bits",
+          "队列容量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.fill_ratio",
+          "队列占用率",
+          "ratio",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.dropped_bits",
+          "丢弃数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.downlinked_bits",
+          "已下传数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.generated_bps",
+          "数据生成速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.downlink_bps",
+          "数据下传速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.data_queue.effective_capacity_bits",
+          "有效队列容量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "qoi.comm.data_queue.final_queue_bits",
+          "末时排队数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.data_queue.cumulative_dropped_bits",
+          "累计丢弃数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.data_queue.cumulative_downlinked_bits",
+          "累计下传数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.data_queue.initial_queue_bits",
+          "初始排队数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.data_queue.max_queue_bits",
+          "全程最大排队数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.data_queue.capacity_bits",
+          "队列容量",
+          "bit",
+          null,
+          "summary"
+        ]
+      ]
+    },
+    "fuel_tank": {
+      "name": "燃料贮箱",
+      "classification": "physical",
+      "source_blob": "1f9b16d1427402ef91cf6cb78acab79a20bb283c",
+      "parameters": [
+        ["unusable_residual_kg", "不可用残余量", "kg"],
+        [
+          "physics_backend",
+          "物理计算后端",
+          "none"
+        ],
+        [
+          "capacity_kg",
+          "额定推进剂容量",
+          "kg"
+        ],
+        [
+          "initial_mass_kg",
+          "初始推进剂质量",
+          "kg"
+        ],
+        [
+          "full_pressure_pa",
+          "满箱压力",
+          "Pa"
+        ],
+        [
+          "dry_pressure_pa",
+          "干箱压力",
+          "Pa"
+        ],
+        [
+          "mass_flow_kg_s",
+          "推进剂质量流量",
+          "kg/s"
+        ],
+        [
+          "leak_rate_kg_s",
+          "推进剂泄漏率",
+          "kg/s"
+        ],
+        [
+          "mass_flow_profile_kg_s",
+          "推进剂质量流率序列",
+          "kg/s"
+        ]
+      ],
+      "outputs": [
+        [
+          "propulsion.fuel_tank.propellant_mass_kg",
+          "推进剂剩余质量",
+          "kg",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.fuel_tank.usable_mass_kg",
+          "可用推进剂质量",
+          "kg",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.fuel_tank.pressure_pa",
+          "贮箱压力",
+          "Pa",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.fuel_tank.commanded_mass_flow_kg_s",
+          "质量流量指令",
+          "kg/s",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.fuel_tank.final_mass_kg",
+          "末时推进剂质量",
+          "kg",
+          null,
+          "summary"
+        ],
+        [
+          "propulsion.fuel_tank.consumed_mass_kg",
+          "累计推进剂消耗质量",
+          "kg",
+          null,
+          "summary"
+        ],
+        [
+          "propulsion.fuel_tank.initial_mass_kg",
+          "初始推进剂质量",
+          "kg",
+          null,
+          "summary"
+        ],
+        [
+          "propulsion.fuel_tank.final_pressure_pa",
+          "末时贮箱压力",
+          "Pa",
+          null,
+          "summary"
+        ],
+        [
+          "propulsion.fuel_tank.mass_rate_kg_s",
+          "推进剂质量变化率",
+          "kg/s",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.fuel_tank.max_mass_kg",
+          "原生报告推进剂容量",
+          "kg",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "ground_station": {
+      "name": "地面站",
+      "classification": "external",
+      "source_blob": "8b3dc1929b6510ecab308da157d7c0a9402f7512",
+      "parameters": [
+        ["station_network", "地面站配置", "none"],
+        ["rf_station_windows", "逐站可用窗口", "none"],
+        ["rf_station_receivers", "逐站接收设备", "none"],
+        [
+          "min_elevation_deg",
+          "最低仰角",
+          "deg"
+        ],
+        [
+          "max_range_m",
+          "最大测距范围",
+          "m"
+        ],
+        [
+          "ground_lat_deg",
+          "地面站纬度",
+          "deg"
+        ],
+        [
+          "ground_lon_deg",
+          "地面站经度",
+          "deg"
+        ],
+        [
+          "ground_alt_m",
+          "地面站高度",
+          "m"
+        ],
+        [
+          "spacecraft_radius_m",
+          "轨道半径",
+          "m"
+        ],
+        [
+          "phase0_deg",
+          "初始相位",
+          "deg"
+        ],
+        [
+          "planet_radius_m",
+          "中心天体半径",
+          "m"
+        ],
+        [
+          "angular_rate_rad_s",
+          "轨道角速度",
+          "rad/s"
+        ]
+      ],
+      "outputs": [
+        ["ground_station.selected_station", "选中站号（0 表示无站可用）", "count", "integer", "trace"],
+        ["ground_station.visible_station_count", "可见站数", "count", "integer", "trace"],
+        ["ground_station.station_1.has_access", "地面站 1 · 可见状态", "bool", "bool", "trace"],
+        ["ground_station.station_1.elevation_deg", "地面站 1 · 仰角", "deg", "number", "trace"],
+        ["ground_station.station_1.slant_range_m", "地面站 1 · 斜距", "m", "number", "trace"],
+        ["ground_station.station_2.has_access", "地面站 2 · 可见状态", "bool", "bool", "trace"],
+        ["ground_station.station_2.elevation_deg", "地面站 2 · 仰角", "deg", "number", "trace"],
+        ["ground_station.station_2.slant_range_m", "地面站 2 · 斜距", "m", "number", "trace"],
+        ["ground_station.station_3.has_access", "地面站 3 · 可见状态", "bool", "bool", "trace"],
+        ["ground_station.station_3.elevation_deg", "地面站 3 · 仰角", "deg", "number", "trace"],
+        ["ground_station.station_3.slant_range_m", "地面站 3 · 斜距", "m", "number", "trace"],
+        ["ground_station.station_4.has_access", "地面站 4 · 可见状态", "bool", "bool", "trace"],
+        ["ground_station.station_4.elevation_deg", "地面站 4 · 仰角", "deg", "number", "trace"],
+        ["ground_station.station_4.slant_range_m", "地面站 4 · 斜距", "m", "number", "trace"],
+        ["ground_station.eligible_station_count", "可见且计划可用的地面站数", "count", "integer", "trace"],
+        ["ground_station.station_1.available", "1 号地面站 · 计划可用", "bool", "bool", "trace"],
+        ["ground_station.station_1.captured_power_fraction", "1 号地面站 · 带内功率占比", "ratio", "number", "trace"],
+        ["ground_station.station_1.link_margin_db", "1 号地面站 · 链路余量", "dB", "number", "trace"],
+        ["ground_station.station_1.link_active", "1 号地面站 · 接收链路有效", "bool", "bool", "trace"],
+        ["ground_station.station_1.estimated_rate_bps", "1 号地面站 · 估算接收速率", "bit/s", "number", "trace"],
+        ["ground_station.station_2.available", "2 号地面站 · 计划可用", "bool", "bool", "trace"],
+        ["ground_station.station_2.captured_power_fraction", "2 号地面站 · 带内功率占比", "ratio", "number", "trace"],
+        ["ground_station.station_2.link_margin_db", "2 号地面站 · 链路余量", "dB", "number", "trace"],
+        ["ground_station.station_2.link_active", "2 号地面站 · 接收链路有效", "bool", "bool", "trace"],
+        ["ground_station.station_2.estimated_rate_bps", "2 号地面站 · 估算接收速率", "bit/s", "number", "trace"],
+        ["ground_station.station_3.available", "3 号地面站 · 计划可用", "bool", "bool", "trace"],
+        ["ground_station.station_3.captured_power_fraction", "3 号地面站 · 带内功率占比", "ratio", "number", "trace"],
+        ["ground_station.station_3.link_margin_db", "3 号地面站 · 链路余量", "dB", "number", "trace"],
+        ["ground_station.station_3.link_active", "3 号地面站 · 接收链路有效", "bool", "bool", "trace"],
+        ["ground_station.station_3.estimated_rate_bps", "3 号地面站 · 估算接收速率", "bit/s", "number", "trace"],
+        ["ground_station.station_4.available", "4 号地面站 · 计划可用", "bool", "bool", "trace"],
+        ["ground_station.station_4.captured_power_fraction", "4 号地面站 · 带内功率占比", "ratio", "number", "trace"],
+        ["ground_station.station_4.link_margin_db", "4 号地面站 · 链路余量", "dB", "number", "trace"],
+        ["ground_station.station_4.link_active", "4 号地面站 · 接收链路有效", "bool", "bool", "trace"],
+        ["ground_station.station_4.estimated_rate_bps", "4 号地面站 · 估算接收速率", "bit/s", "number", "trace"],
+        [
+          "ground_station.elevation_deg",
+          "地面站仰角",
+          "deg",
+          "number",
+          "trace"
+        ],
+        [
+          "ground_station.slant_range_m",
+          "星地斜距",
+          "m",
+          "number",
+          "trace"
+        ],
+        [
+          "ground_station.min_elevation_deg",
+          "最低仰角门限",
+          "deg",
+          "number",
+          "trace"
+        ],
+        [
+          "ground_station.max_range_m",
+          "最大测距范围",
+          "m",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "link_budget": {
+      "name": "链路预算",
+      "classification": "logical",
+      "source_blob": "43587e2f63693b5d712609972499d0b82339f163",
+      "parameters": [
+        ["required_ebn0_db","所需 Eb/N₀","dB"],
+        ["required_margin_db","最低链路余量","dB"],
+        [
+          "raw_rate_bps",
+          "原始数据速率",
+          "bit/s"
+        ],
+        [
+          "tx_power_w",
+          "发射功率",
+          "W"
+        ],
+        [
+          "tx_gain_dbi",
+          "发射天线增益",
+          "dBi"
+        ],
+        [
+          "rx_gain_dbi",
+          "接收天线增益",
+          "dBi"
+        ],
+        [
+          "misc_loss_db",
+          "其他链路损耗",
+          "dB"
+        ],
+        [
+          "freq_hz",
+          "载波频率",
+          "Hz"
+        ],
+        [
+          "noise_temp_k",
+          "接收系统噪声温度",
+          "K"
+        ],
+        [
+          "downlink_eff",
+          "下行链路效率",
+          "ratio"
+        ],
+        [
+          "slant_range_m",
+          "星地斜距",
+          "m"
+        ],
+        [
+          "slant_range_profile_m",
+          "星地斜距时序",
+          "m"
+        ]
+      ],
+      "outputs": [
+        ["comm.link_budget.margin_db","链路余量","dB","number","trace"],
+        ["comm.link_budget.margin_ok","满足余量门限","bool","bool","trace"],
+        ["comm.link_budget.link_active","链路有效","bool","bool","trace"],
+        [
+          "comm.link_budget.slant_range_m",
+          "星地斜距",
+          "m",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.effective_rate_bps",
+          "有效链路速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.ebn0_db",
+          "每比特能量噪声谱密度比",
+          "dB",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.fspl_db",
+          "自由空间路径损耗",
+          "dB",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.ber",
+          "误比特率",
+          null,
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.effective_misc_loss_db",
+          "有效其他链路损耗",
+          "dB",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.link_budget.effective_noise_temp_k",
+          "有效接收噪声温度",
+          "K",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "onboard_storage": {
+      "name": "星上存储",
+      "classification": "physical",
+      "source_blob": "48d030dd8f0cf7e73cea622ef2af9ec8c682d360",
+      "parameters": [
+        ["storage_partitions", "存储分区", "none"],
+        ["full_disk_policy", "满盘策略", "none"],
+        ["max_write_rate_bps", "最大写入速率", "bit/s"],
+        ["max_read_rate_bps", "最大读取速率", "bit/s"],
+        [
+          "capacity_bits",
+          "存储容量",
+          "bit"
+        ],
+        [
+          "high_watermark",
+          "存储高水位阈值",
+          "ratio"
+        ],
+        [
+          "initial_stored_bits",
+          "初始存储数据量",
+          "bit"
+        ],
+        [
+          "generated_bps",
+          "数据生成速率",
+          "bit/s"
+        ],
+        [
+          "downlink_bps",
+          "数据下传速率",
+          "bit/s"
+        ],
+        [
+          "generated_profile_bps",
+          "数据生成速率时序",
+          "bit/s"
+        ],
+        [
+          "downlink_profile_bps",
+          "数据下传速率时序",
+          "bit/s"
+        ]
+      ],
+      "outputs": [
+        ["comm.storage.partition_1.stored_bits", "分区 1 · 存储占用", "bit", "number", "trace"],
+        ["comm.storage.partition_1.written_bits", "分区 1 · 累计写入", "bit", "number", "trace"],
+        ["comm.storage.partition_1.read_bits", "分区 1 · 累计读取", "bit", "number", "trace"],
+        ["comm.storage.partition_1.rejected_bits", "分区 1 · 累计拒收新数据", "bit", "number", "trace"],
+        ["comm.storage.partition_1.overwritten_bits", "分区 1 · 累计覆盖旧数据", "bit", "number", "trace"],
+        ["comm.storage.partition_1.full", "分区 1 · 分区写满", "bool", "bool", "trace"],
+        ["comm.storage.partition_2.stored_bits", "分区 2 · 存储占用", "bit", "number", "trace"],
+        ["comm.storage.partition_2.written_bits", "分区 2 · 累计写入", "bit", "number", "trace"],
+        ["comm.storage.partition_2.read_bits", "分区 2 · 累计读取", "bit", "number", "trace"],
+        ["comm.storage.partition_2.rejected_bits", "分区 2 · 累计拒收新数据", "bit", "number", "trace"],
+        ["comm.storage.partition_2.overwritten_bits", "分区 2 · 累计覆盖旧数据", "bit", "number", "trace"],
+        ["comm.storage.partition_2.full", "分区 2 · 分区写满", "bool", "bool", "trace"],
+        ["comm.storage.partition_3.stored_bits", "分区 3 · 存储占用", "bit", "number", "trace"],
+        ["comm.storage.partition_3.written_bits", "分区 3 · 累计写入", "bit", "number", "trace"],
+        ["comm.storage.partition_3.read_bits", "分区 3 · 累计读取", "bit", "number", "trace"],
+        ["comm.storage.partition_3.rejected_bits", "分区 3 · 累计拒收新数据", "bit", "number", "trace"],
+        ["comm.storage.partition_3.overwritten_bits", "分区 3 · 累计覆盖旧数据", "bit", "number", "trace"],
+        ["comm.storage.partition_3.full", "分区 3 · 分区写满", "bool", "bool", "trace"],
+        ["comm.storage.partition_4.stored_bits", "分区 4 · 存储占用", "bit", "number", "trace"],
+        ["comm.storage.partition_4.written_bits", "分区 4 · 累计写入", "bit", "number", "trace"],
+        ["comm.storage.partition_4.read_bits", "分区 4 · 累计读取", "bit", "number", "trace"],
+        ["comm.storage.partition_4.rejected_bits", "分区 4 · 累计拒收新数据", "bit", "number", "trace"],
+        ["comm.storage.partition_4.overwritten_bits", "分区 4 · 累计覆盖旧数据", "bit", "number", "trace"],
+        ["comm.storage.partition_4.full", "分区 4 · 分区写满", "bool", "bool", "trace"],
+        ["comm.storage.overwritten_bits", "累计覆盖旧数据量", "bit", "number", "trace"],
+        ["comm.storage.rejected_bits", "累计拒收新数据量", "bit", "number", "trace"],
+        [
+          "comm.storage.stored_bits",
+          "已存储数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.capacity_bits",
+          "存储容量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.fill_ratio",
+          "存储占用率",
+          "ratio",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.overflow_bits",
+          "溢出数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        ["comm.storage.total_written_bits", "累计实际写入量", "bit", "number", "trace"],
+        ["comm.storage.total_read_bits", "累计实际读取量", "bit", "number", "trace"],
+        ["comm.storage.total_write_limited_bits", "累计总写入限速拦截量", "bit", "number", "trace"],
+        [
+          "comm.storage.downlinked_bits",
+          "已下传数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.generated_bps",
+          "数据生成速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.downlink_bps",
+          "下传速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.high_watermark",
+          "存储高水位阈值",
+          "ratio",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.storage.effective_capacity_bits",
+          "有效存储容量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "qoi.comm.storage.final_stored_bits",
+          "末时已存储数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.storage.cumulative_overflow_bits",
+          "累计溢出数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.storage.cumulative_downlinked_bits",
+          "累计下传数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.storage.initial_stored_bits",
+          "初始已存储数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.storage.max_stored_bits",
+          "全程最大已存储数据量",
+          "bit",
+          null,
+          "summary"
+        ],
+        [
+          "qoi.comm.storage.capacity_bits",
+          "存储容量",
+          "bit",
+          null,
+          "summary"
+        ]
+      ]
+    },
+    "payload": {
+      "name": "载荷仪器",
+      "classification": "physical",
+      "source_blob": "14a0634e42cc723fd0af01abc34dd8892c6e16a9",
+      "parameters": [
+        ["warmup_s","开机预热时间","s"],
+        ["mode_transition_s","模式切换时间","s"],
+        ["observation_limit_s","单次观测时长上限","s"],
+        [
+          "name",
+          "载荷名称",
+          "none"
+        ],
+        [
+          "observation_power_w",
+          "观测功耗",
+          "W"
+        ],
+        [
+          "standby_power_w",
+          "待机功耗",
+          "W"
+        ],
+        [
+          "data_rate_bps",
+          "观测数据生成速率",
+          "bit/s"
+        ],
+        [
+          "heat_fraction",
+          "功耗转热比例",
+          "ratio"
+        ],
+        [
+          "max_pointing_error_deg",
+          "最大允许指向误差",
+          "deg"
+        ],
+        [
+          "requested",
+          "观测请求状态",
+          "bool"
+        ],
+        [
+          "pointing_error_deg",
+          "当前指向误差",
+          "deg"
+        ],
+        [
+          "requested_profile",
+          "载荷工作请求序列",
+          "bool"
+        ],
+        [
+          "pointing_error_profile_deg",
+          "指向误差序列",
+          "deg"
+        ],
+        [
+          "mode",
+          "工作模式",
+          "none"
+        ],
+        [
+          "mode_profile",
+          "工作模式序列",
+          "none"
+        ]
+      ],
+      "outputs": [
+        [
+          "payload.instrument.power_w",
+          "载荷功耗",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.instrument.heat_w",
+          "载荷发热功率",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.instrument.generated_bps",
+          "数据生成速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.instrument.generated_bits",
+          "本次生成数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.instrument.cumulative_data_bits",
+          "累计生成数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.instrument.effective_rate_factor",
+          "有效数据率系数",
+          "1",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "payload_sensor": {
+      "name": "载荷传感器",
+      "classification": "physical",
+      "source_blob": "248062ebb3eb229381f3386285193e46fa7d695f",
+      "parameters": [
+        ["boresight_b", "星体系视轴", "unit_vector"],
+        ["target_direction_b", "星体系目标方向", "unit_vector"],
+        ["field_of_view_half_angle_deg", "视场半角", "deg"],
+        ["frame_rate_hz", "帧率", "Hz"],
+        ["bits_per_frame", "每帧数据量", "bit"],
+        ["integration_time_s", "积分时间", "s"],
+        [
+          "nominal_data_rate_bps",
+          "标称数据生成速率",
+          "bit/s"
+        ],
+        [
+          "max_pointing_error_deg",
+          "最大允许指向误差",
+          "deg"
+        ],
+        [
+          "min_quality_score",
+          "最低观测质量评分",
+          "ratio"
+        ],
+        [
+          "pointing_error_deg",
+          "当前指向误差",
+          "deg"
+        ],
+        [
+          "cloud_fraction",
+          "云覆盖比例",
+          "ratio"
+        ],
+        [
+          "pointing_error_profile_deg",
+          "指向误差序列",
+          "deg"
+        ],
+        [
+          "cloud_fraction_profile",
+          "云量序列",
+          "ratio"
+        ]
+      ],
+      "outputs": [
+        ["payload.sensor.target_in_fov", "目标位于视场内", "bool", "bool", "trace"],
+        ["payload.sensor.off_axis_deg", "目标离轴角", "deg", "number", "trace"],
+        ["payload.sensor.cumulative_frames", "累计成帧数", "count", "integer", "trace"],
+        [
+          "payload.sensor.pointing_error_deg",
+          "观测指向误差",
+          "deg",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.sensor.cloud_fraction",
+          "云覆盖比例",
+          "1",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.sensor.generated_bits",
+          "生成数据量",
+          "bit",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.sensor.quality_score",
+          "观测质量评分",
+          "1",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.sensor.effective_data_rate_bps",
+          "有效数据生成速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "payload.sensor.cumulative_generated_bits",
+          "累计生成数据量",
+          "bit",
+          "number",
+          "trace"
+        ]
+      ]
+    },
+    "thruster": {
+      "name": "推力器",
+      "classification": "physical",
+      "source_blob": "d2138d4ed26d84f4e7890d9ab2377fb28516f11e",
+      "parameters": [
+        ["valve_open_delay_s", "阀门开启延迟", "s"],
+        ["valve_close_delay_s", "阀门关闭延迟", "s"],
+        ["thrust_rise_time_s", "推力上升时间", "s"],
+        ["thrust_fall_time_s", "推力关断时间", "s"],
+        [
+          "physics_backend",
+          "物理计算后端",
+          "none"
+        ],
+        [
+          "native_step_s",
+          "原生积分步长",
+          "s"
+        ],
+        [
+          "thrust_n",
+          "额定推力",
+          "N"
+        ],
+        [
+          "isp_s",
+          "比冲",
+          "s"
+        ],
+        [
+          "on_time_s",
+          "每周期点火时间",
+          "s"
+        ],
+        [
+          "on_time_profile_s",
+          "每周期点火时间序列",
+          "s"
+        ]
+      ],
+      "outputs": [
+        ["propulsion.thruster.actual_thrust_n", "实际推力", "N", "number", "trace"],
+        ["propulsion.thruster.interval_mean_thrust_n", "区间平均推力", "N", "number", "trace"],
+        [
+          "propulsion.thruster.cumulative_impulse_ns",
+          "累计冲量",
+          "N*s",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.thruster.cumulative_propellant_kg",
+          "累计推进剂消耗质量",
+          "kg",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.thruster.on_time_s",
+          "每周期点火时间",
+          "s",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.thruster.effective_thrust_n",
+          "有效推力",
+          "N",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.thruster.effective_isp_s",
+          "有效比冲",
+          "s",
+          "number",
+          "trace"
+        ],
+        [
+          "propulsion.thruster.total_impulse_ns",
+          "总冲量",
+          "N*s",
+          null,
+          "summary"
+        ],
+        [
+          "propulsion.thruster.propellant_used_kg",
+          "推进剂消耗质量",
+          "kg",
+          null,
+          "summary"
+        ]
+      ]
+    },
+    "transmitter": {
+      "name": "发射机",
+      "classification": "physical",
+      "source_blob": "e6c178e0d0a41f20cd488575255d5c9da3c65950",
+      "parameters": [
+        [
+          "max_tx_power_w",
+          "最大发射功率",
+          "W"
+        ],
+        [
+          "standby_power_w",
+          "待机功耗",
+          "W"
+        ],
+        [
+          "efficiency",
+          "功率转换效率",
+          "ratio"
+        ],
+        [
+          "max_rate_bps",
+          "最大下行速率",
+          "bit/s"
+        ],
+        [
+          "requested_rate_bps",
+          "请求下行速率",
+          "bit/s"
+        ],
+        [
+          "available_power_w",
+          "可用供电功率",
+          "W"
+        ],
+        [
+          "commanded_on",
+          "发射机开启指令",
+          "bool"
+        ],
+        [
+          "amp_type",
+          "功放类型",
+          "none"
+        ],
+        [
+          "gain_db",
+          "功放增益",
+          "dB"
+        ],
+        [
+          "input_power_w",
+          "射频输入功率",
+          "W"
+        ],
+        [
+          "min_input_power_w",
+          "最小输入功率",
+          "W"
+        ],
+        [
+          "max_input_power_w",
+          "最大输入功率",
+          "W"
+        ],
+        [
+          "commanded_on_profile",
+          "发射使能序列",
+          "bool"
+        ],
+        [
+          "requested_rate_profile_bps",
+          "请求数据率序列",
+          "bit/s"
+        ],
+        [
+          "available_power_profile_w",
+          "可用功率序列",
+          "W"
+        ],
+        [
+          "receiver_cn0_db_hz",
+          "接收载噪密度比",
+          "dB-Hz"
+        ],
+        [
+          "receiver_cn0_profile_db_hz",
+          "接收载噪密度比序列",
+          "dB-Hz"
+        ],
+        [
+          "rf_transmitter_startup_delay_s",
+          "启动延时",
+          "s"
+        ],
+        [
+          "rf_modcod_mode",
+          "调制编码模式",
+          "none"
+        ],
+        [
+          "rf_modcod_profile",
+          "固定档位或自适应最高档",
+          "none"
+        ],
+        [
+          "rf_modcod_symbol_rate",
+          "符号率",
+          "Bd"
+        ],
+        [
+          "rf_modcod_bpsk_half_db",
+          "BPSK 1/2 所需 Eb/N₀",
+          "dB"
+        ],
+        [
+          "rf_modcod_qpsk_half_db",
+          "QPSK 1/2 所需 Eb/N₀",
+          "dB"
+        ],
+        [
+          "rf_modcod_qpsk_three_quarter_db",
+          "QPSK 3/4 所需 Eb/N₀",
+          "dB"
+        ],
+        [
+          "rf_modcod_upgrade_margin_db",
+          "升档附加余量",
+          "dB"
+        ]
+      ],
+      "outputs": [
+        [
+          "comm.transmitter.tx_power_w",
+          "射频发射功率",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.power_draw_w",
+          "发射机电源功耗",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.effective_rate_bps",
+          "有效下行速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.requested_rate_bps",
+          "请求下行速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.available_power_w",
+          "可用供电功率",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.effective_max_tx_power_w",
+          "有效最大发射功率",
+          "W",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.effective_max_rate_bps",
+          "有效最大下行速率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.efficiency",
+          "功率转换效率",
+          null,
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.startup_requested",
+          "开机请求",
+          "bool",
+          "bool",
+          "trace"
+        ],
+        [
+          "comm.transmitter.startup_powered",
+          "启动供电有效",
+          "bool",
+          "bool",
+          "trace"
+        ],
+        [
+          "comm.transmitter.startup_ready",
+          "启动就绪",
+          "bool",
+          "bool",
+          "trace"
+        ],
+        [
+          "comm.transmitter.startup_elapsed_s",
+          "持续启动供电时间",
+          "s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.receiver_cn0_db_hz",
+          "接收载噪密度比",
+          "dB-Hz",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.modcod_profile",
+          "当前调制编码档位",
+          "count",
+          "integer",
+          "trace"
+        ],
+        [
+          "comm.transmitter.modcod_rate_bps",
+          "档位净比特率",
+          "bit/s",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.modcod_ebn0_db",
+          "当前档位 Eb/N₀",
+          "dB",
+          "number",
+          "trace"
+        ],
+        [
+          "comm.transmitter.modcod_margin_db",
+          "当前档位余量",
+          "dB",
+          "number",
+          "trace"
+        ]
+      ]
+    }
+  }
+}

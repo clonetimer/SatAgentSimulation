@@ -27,6 +27,14 @@ modes:
     supported: true
     degradation_types: [surface_contamination, pointing_bias_drift]
 parameters:
+  operating_direction: {type: string, label: 收发方式, enum: [transmit, receive], enum_labels: {transmit: 发射, receive: 接收}, required: false, default: transmit}
+  operating_frequency_hz: {type: number, label: 工作频率, unit: Hz, required: false, min: 1, input_hint: "用于单机试验。装机下行使用链路的下行载波频率。"}
+  transmit_band_hz: {type: "array[number]", label: 发射频段, unit: Hz, required: false, input_hint: 按下限、上限填写两个频率。}
+  receive_band_hz: {type: "array[number]", label: 接收频段, unit: Hz, required: false, input_hint: "按下限、上限填写两个频率，用于单机接收试验。"}
+  polarization: {type: string, label: 本端极化, enum: [linear, rhcp, lhcp], enum_labels: {linear: 线极化, rhcp: 右旋圆极化, lhcp: 左旋圆极化}, required: false}
+  peer_polarization: {type: string, label: 对端极化, enum: [linear, rhcp, lhcp], enum_labels: {linear: 线极化, rhcp: 右旋圆极化, lhcp: 左旋圆极化}, required: false}
+  polarization_offset_deg: {type: number, label: 线极化夹角, unit: deg, required: false, min: 0, max: 180, default: 0}
+  measured_pattern: {type: "array[array[number]]", label: 实测方向图切面, required: false, input_hint: "每行为 [离轴角（°）, 增益（dBi）]，从 0° 起按角度递增。"}
   peak_gain_dbi:
     type: number
     unit: dBi
@@ -86,6 +94,11 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: comm.antenna.in_band, unit: bool, dtype: bool}
+  - {name: comm.antenna.pattern_covered, unit: bool, dtype: bool}
+  - {name: comm.antenna.rf_usable, unit: bool, dtype: bool}
+  - {name: comm.antenna.polarization_loss_db, unit: dB, dtype: number}
+  - {name: comm.antenna.matched_gain_dbi, unit: dBi, dtype: number}
   - name: time_s
     unit: s
     dtype: number

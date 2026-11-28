@@ -46,11 +46,20 @@ class _NativeCase:
     capacity_kg: float
     initial_mass_kg: float
     flow_kg_s: float
+    residual_kg: float
 
     @property
     def rounding_budget_kg(self) -> float:
         steps = self.duration_ns // self.step_ns
         return 2 * (steps + 2) * math.ulp(self.initial_mass_kg)
+
+    def outlet_flow_kg_s(self, mass_kg: float) -> float:
+        if not self.residual_kg:
+            return self.flow_kg_s
+        usable_kg = max(0.0, mass_kg - self.residual_kg)
+        if usable_kg <= math.ulp(mass_kg):
+            return 0.0
+        return min(self.flow_kg_s, usable_kg / (self.step_ns / _NS_PER_S))
 
 
 def _mapping(value: Any, path: str) -> Mapping[str, Any]:
@@ -144,18 +153,23 @@ def _compile_case(spec: Mapping[str, Any]) -> _NativeCase:
     capacity = quantity("capacity_kg")
     initial_mass = quantity("initial_mass_kg")
     flow = quantity("mass_flow_kg_s")
+    residual = quantity("unusable_residual_kg")
     if initial_mass > capacity:
         raise _InputError("$.parameters.initial_mass_kg", "initial mass must not exceed tank capacity")
-    case = _NativeCase(duration_ns, sample_ns, step_ns, capacity, initial_mass, flow)
-    if flow > 0.0:
+    if residual > capacity:
+        raise _InputError("$.parameters.unusable_residual_kg", "不可用残余量须在 0 与贮箱容量之间")
+    case = _NativeCase(duration_ns, sample_ns, step_ns, capacity, initial_mass, flow, residual)
+    initial_outlet_flow = case.outlet_flow_kg_s(initial_mass)
+    if initial_outlet_flow > 0.0:
         flow_path = "$.parameters.mass_flow_kg_s"
         withdrawal_with_reserve = flow * ((duration_ns + step_ns) / _NS_PER_S)
-        if withdrawal_with_reserve >= initial_mass:
+        if not residual and withdrawal_with_reserve >= initial_mass:
             raise _InputError(flow_path, "withdrawal requires at least one native step of mass reserve")
         # Basilisk 2.11.0 multiplies the remaining tank mass by the flow when
         # deriving the tank's share of withdrawal. Bound that intermediate at
         # the initial mass and at the lower mass including the stage reserve.
-        if not math.isfinite(initial_mass * flow) or (initial_mass - withdrawal_with_reserve) * flow < sys.float_info.min:
+        lower_mass = max(residual, initial_mass - withdrawal_with_reserve)
+        if not math.isfinite(initial_mass * initial_outlet_flow) or lower_mass * initial_outlet_flow < sys.float_info.min:
             raise _InputError(flow_path, "native tank mass-times-flow intermediate must stay finite and normal")
         if flow * (step_ns / _NS_PER_S) <= case.rounding_budget_kg:
             raise _InputError(flow_path, "withdrawal per native step must exceed the accumulated mass rounding budget")
@@ -214,7 +228,7 @@ def _execute(case: _NativeCase):
         FuelTankConfig(
             capacity_kg=case.capacity_kg,
             initial_mass_kg=case.initial_mass_kg,
-            leak_rate_kg_s=case.flow_kg_s,
+            leak_rate_kg_s=case.outlet_flow_kg_s(case.initial_mass_kg),
             tank_model="constant_volume",
             radius_tank_m=_TANK_RADIUS_M,
             r_tb_b_m=_ZERO_OFFSET_M,
@@ -223,6 +237,19 @@ def _execute(case: _NativeCase):
     )
     attach_fuel_tank_to_spacecraft(bundle.tank, carrier)
     recorder = bundle.tank.fuelTankOutMsg.recorder(case.step_ns)
+    if case.residual_kg:
+        from Basilisk.architecture import messaging, sysModel
+
+        class OutletLimit(sysModel.SysModel):
+            def UpdateState(self, now):
+                # The carrier integrates the interval ending at this tick.
+                mass = bundle.tank.fuelTankOutMsg.read().fuelMass if now else case.initial_mass_kg
+                payload = messaging.MassFlowRateMsgPayload()
+                payload.massFlowRate = case.outlet_flow_kg_s(mass)
+                bundle.leak_rate_msg.write(payload, now, self.moduleID)
+
+        outlet = OutletLimit()
+        sim.AddModelToTask(task_name, outlet, None, 10)
     sim.AddModelToTask(task_name, carrier)
     sim.AddModelToTask(task_name, bundle.tank)
     sim.AddModelToTask(task_name, recorder)
@@ -250,19 +277,33 @@ def _checked_recording(case: _NativeCase, recorder):
     mass = fields["propellant_mass_kg"]
     if mass[0] != case.initial_mass_kg or (mass < 0.0).any() or (mass > case.capacity_kg).any():
         raise RuntimeError("native fuel tank recorded unexpected initial mass or out-of-bounds mass")
-    if not (fields["mass_rate_kg_s"] == -case.flow_kg_s).all():
+    if case.residual_kg:
+        expected_rates = [-case.outlet_flow_kg_s(float(previous)) for previous in (mass[0], *mass[:-1])]
+    else:
+        expected_rates = -case.flow_kg_s
+    rates = fields["mass_rate_kg_s"]
+    if not (rates == expected_rates).all():
         raise RuntimeError("native fuel tank recorded an inconsistent signed mass derivative")
     if not (fields["max_mass_kg"] == case.capacity_kg).all():
         raise RuntimeError("native fuel tank recorded an inconsistent maximum mass")
-    if case.flow_kg_s > 0.0:
+    if case.flow_kg_s > 0.0 and not case.residual_kg:
         if mass[-1] <= 0.0 or (mass[1:] >= mass[:-1]).any():
             raise RuntimeError("native fuel tank requires positive mass and resolved withdrawal at every step")
-    elif not (mass == mass[0]).all():
+    elif not case.flow_kg_s and not (mass == mass[0]).all():
         raise RuntimeError("native fuel tank mass changed in a zero-withdrawal control")
 
     # The independent conservation oracle checks every recorded step, including
     # steps omitted from the exported trace.
-    residual = float(np.max(np.abs((mass[0] - mass) - case.flow_kg_s * (times / _NS_PER_S))))
+    elapsed_s = times / _NS_PER_S
+    if case.residual_kg:
+        if case.flow_kg_s:
+            time_to_residual_s = max(0.0, float(mass[0]) - case.residual_kg) / case.flow_kg_s
+            elapsed_s = np.minimum(elapsed_s, time_to_residual_s)
+        recorded_withdrawal = np.cumsum(-rates[1:] * (case.step_ns / _NS_PER_S))
+        if np.max(np.abs((mass[0] - mass[1:]) - recorded_withdrawal)) > case.rounding_budget_kg:
+            raise RuntimeError("native fuel tank withdrawal disagrees with the recorded outlet flow")
+    expected_withdrawal = case.flow_kg_s * elapsed_s
+    residual = float(np.max(np.abs((mass[0] - mass) - expected_withdrawal)))
     if residual > case.rounding_budget_kg:
         raise RuntimeError("native fuel tank exceeds the dense mass conservation rounding budget")
     return times, fields, residual
@@ -278,6 +319,7 @@ def run_native_fuel_tank(spec: Mapping[str, Any]) -> SimulationResult:
         row.update({_PREFIX + name: float(values[i]) for name, values in fields.items()})
         row.update({
             _PREFIX + "commanded_mass_flow_kg_s": case.flow_kg_s,
+            _PREFIX + "usable_mass_kg": max(0.0, row[_PREFIX + "propellant_mass_kg"] - case.residual_kg),
             "label.fault_active": False,
             "label.degradation_active": False,
             "label.health_state": "nominal",
@@ -319,7 +361,8 @@ def run_native_fuel_tank(spec: Mapping[str, Any]) -> SimulationResult:
         "max_fuel_conservation_residual_kg": residual,
         "field_sources": {
             **{_PREFIX + name: f"recorded fuelTankOutMsg.{field}" for name, field in _RECORDED_FIELDS.items()},
-            _PREFIX + "commanded_mass_flow_kg_s": "configured MassFlowRateMsg.massFlowRate input to FuelTank.fuelLeakRateInMsg",
+            _PREFIX + "commanded_mass_flow_kg_s": "configured withdrawal request before the residual limit; input to the outlet controller",
+            _PREFIX + "usable_mass_kg": "recorded fuelTankOutMsg.fuelMass above the configured unusable residual",
             _PREFIX + "initial_mass_kg": "first recorded fuelTankOutMsg.fuelMass",
             _PREFIX + "final_mass_kg": "last recorded fuelTankOutMsg.fuelMass",
             _PREFIX + "consumed_mass_kg": "first minus last recorded fuelTankOutMsg.fuelMass",

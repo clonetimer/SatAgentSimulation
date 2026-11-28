@@ -16,6 +16,7 @@ from .capability_registry import active_capability_ids, get_capability
 from .canonical_transport import task_spec_json
 from .task_models import CANONICAL_TASK_SPEC_VERSION, CanonicalTaskSpec, canonicalize_task_spec
 from .workbench_catalog import workbench_presentation_catalog
+from .subsystem_field_names import subsystem_field
 
 FORM_SCHEMA_VERSION = "sat-sim.capability-form-schema.v2"
 
@@ -359,7 +360,139 @@ def _strip_unit_suffix(parts: list[str]) -> list[str]:
     return core + axis_tail
 
 OUTPUT_LABEL_OVERRIDES: dict[str, str] = {
+    "comm.storage.total_written_bits": "累计实际写入量",
+    "comm.storage.total_read_bits": "累计实际读取量",
+    "comm.storage.total_write_limited_bits": "累计总写入限速拦截量",
+    **{f"comm.data_queue.stream_{index}.{field}": f"{index} 号队列{label}"
+       for index in range(1, 5)
+       for field, label in (("assembly_bits", "待组包数据量"), ("downlinked_packets", "累计下传包数"))},
+    "comm.data_queue.packet_delivered_bps": "整包实际下传速率",
+    "comm.data_queue.link_serviced_bps": "链路服务速率",
+    **{f"comm.storage.partition_{index}.{field}": f"{index} 号分区" + label
+       for index in range(1, 5)
+       for field, label in (("initial_remaining_bits", "剩余初始数据量"), ("initial_downlinked_bits", "已下传初始数据量"),
+                            ("rejected_bits", "拒收数据量"), ("overwritten_bits", "覆盖数据量"), ("read_bits", "累计读取量"))},
+    **{f"eps.pdu.{name}_{kind}_power_w": label + quantity
+       for name, label in {"bus": "平台支路", "adcs": "姿控支路", "payload": "载荷支路",
+                           "comm": "通信支路", "heater": "加热器支路"}.items()
+       for kind, quantity in (("requested", "需求功率"), ("delivered", "实际供电功率"), ("limited", "限额削减功率"))},
+    **{f"thermal.node_{field}_{node}_w": label + quantity
+       for node, label in {"bus": "母线", "battery": "蓄电池", "electronics": "电子设备",
+                           "payload": "载荷", "adcs": "姿控", "structure": "星体结构",
+                           "solar_panel": "太阳电池阵", "comm": "通信", "propulsion": "推进"}.items()
+       for field, quantity in (("heat_input", "设备输入热功率"), ("conduction_net", "净导热功率"))},
     "comm.downlinked_bits": "本记录间隔下行数据量",
+    "comm.cumulative_delivered_bits": "累计成功下传",
+    "comm.link_budget.predicted_ebn0_db": "下行估算 Eb/N₀",
+    "comm.radio.slant_range_m": "星地斜距",
+    "comm.radio.elevation_deg": "地面站仰角",
+    "comm.radio.off_boresight_deg": "发射天线离轴角",
+    "comm.radio.gain_dbi": "发射天线增益",
+    "comm.radio.tx_power_w": "射频发射功率",
+    "comm.radio.ebn0_db": "原始速率估算 Eb/N₀",
+    "comm.radio.effective_rate_bps": "链路可用速率",
+    "comm.radio.has_access": "地面站可见状态",
+    "comm.link_budget.carrier_frequency_hz": "载波频率",
+    "comm.link_budget.free_space_path_loss_db": "自由空间路径损耗",
+    "comm.waveform.ber": "译码前误码率",
+    "comm.waveform.packet_sequence": "波形记录包序号",
+    "comm.waveform.attempt": "波形记录发送次序",
+    "comm.waveform.packet_tx_end_s": "波形记录发送完成时刻",
+    "comm.fec.post_fec_ber": "译码后业务误码率",
+    "comm.fec.pre_fec_ber": "译码前业务误码率",
+    "comm.fec.pre_fec_bit_errors": "译码前业务累计错误比特数",
+    "comm.fec.pre_fec_bit_count": "译码前业务累计统计比特数",
+    "comm.fec.post_fec_bit_errors": "译码后业务累计错误比特数",
+    "comm.fec.post_fec_bit_count": "译码后业务累计统计比特数",
+    "comm.fec.attempted_packets": "累计分包发送次数",
+    "comm.fec.window_probe_count": "累计零窗口探测次数",
+    "comm.fec.window_probe_reply_count": "累计收到探测应答次数",
+    "comm.fec.window_probe_recovery_count": "累计探测恢复次数",
+    "comm.fec.window_reopen_loss_count": "累计恢复窗口通告丢失次数",
+    "comm.fec.first_window_probe_time_s": "首次零窗口探测时刻",
+    "comm.fec.last_window_probe_time_s": "最近零窗口探测时刻",
+    "comm.fec.first_window_probe_reply_time_s": "首次探测应答到达时刻",
+    "comm.fec.last_window_probe_reply_time_s": "最近探测应答到达时刻",
+    "comm.fec.first_window_reopen_loss_time_s": "首次恢复窗口通告丢失时刻",
+    "comm.fec.last_window_reopen_loss_time_s": "最近恢复窗口通告丢失时刻",
+    "comm.fec.flow_paused": "发新包流控状态",
+    "comm.fec.flow_pause_count": "累计流控暂停次数",
+    "comm.fec.flow_resume_count": "累计流控恢复次数",
+    "comm.fec.first_flow_pause_time_s": "首次流控暂停时刻",
+    "comm.fec.last_flow_pause_time_s": "最近流控暂停时刻",
+    "comm.fec.first_flow_resume_time_s": "首次流控恢复时刻",
+    "comm.fec.last_flow_resume_time_s": "最近流控恢复时刻",
+    "comm.fec.advertised_buffer_free_packets": "地面通告剩余缓存",
+    "comm.fec.advertised_window_right_sequence": "地面通告的窗口末序号",
+    "comm.ground_rx.buffered_packets": "乱序缓存占用",
+    "comm.ground_rx.overflow_packets": "累计缓存溢出包数",
+    "comm.ground_rx.gap_timeout_packets": "累计缺包等待超时数",
+    "comm.ground_rx.late_packets": "累计迟到丢弃包数",
+    "comm.ground_rx.first_overflow_time_s": "首次缓存溢出时刻",
+    "comm.ground_rx.first_skip_time_s": "首次跳过缺包时刻",
+    "comm.ground_rx.last_skip_time_s": "最近跳过缺包时刻",
+    "comm.ground_rx.last_skipped_sequence": "最近跳过的包序号",
+    "comm.ground_rx.first_late_time_s": "首次迟到丢弃时刻",
+    "comm.ground_rx.last_late_sequence": "最近迟到丢弃包序号",
+    "comm.ground_rx.peak_buffered_packets": "乱序缓存峰值",
+    "comm.ground_rx.duplicate_packets": "累计去重包数",
+    "comm.ground_rx.delivered_packets": "累计按序交付包数",
+    "comm.ground_rx.delivered_bits": "累计按序交付量",
+    "comm.ground_rx.skipped_packets": "累计跳过缺失包数",
+    "comm.ground_rx.lost_acks": "累计注入 ACK 丢失次数",
+    "comm.ground_rx.first_delivery_time_s": "首次按序交付时刻",
+    "comm.ground_rx.last_delivery_time_s": "最近按序交付时刻",
+    "comm.ground_rx.first_buffer_time_s": "首次乱序入缓存时刻",
+    "comm.ground_rx.first_duplicate_time_s": "首次去重时刻",
+    "comm.ground_rx.last_delivered_sequence": "最近按序交付包序号",
+    "comm.fec.window_slots_used": "发送窗口占用包数",
+    "comm.fec.waiting_feedback_packets": "等待反馈包数",
+    "comm.fec.peak_waiting_feedback_packets": "等待反馈峰值包数",
+    "comm.fec.last_ack_sequence": "最近 ACK 包序号",
+    "comm.fec.last_nack_sequence": "最近 NACK 包序号",
+    "comm.fec.last_timeout_sequence": "最近超时包序号",
+    "comm.fec.last_retransmission_sequence": "最近重传包序号",
+    "comm.fec.ack_count": "累计收到 ACK 次数",
+    "comm.fec.nack_count": "累计收到 NACK 次数",
+    "comm.fec.timeout_count": "累计重传超时次数",
+    "comm.fec.first_ack_time_s": "首次ACK时刻",
+    "comm.fec.last_ack_time_s": "最近ACK时刻",
+    "comm.fec.first_nack_time_s": "首次NACK时刻",
+    "comm.fec.last_nack_time_s": "最近NACK时刻",
+    "comm.fec.first_timeout_time_s": "首次重传超时时刻",
+    "comm.fec.last_timeout_time_s": "最近重传超时时刻",
+    "comm.fec.first_retransmission_time_s": "首次重传启动时刻",
+    "comm.fec.last_retransmission_time_s": "最近重传启动时刻",
+    "comm.fec.retransmitted_packets": "累计重传次数",
+    "comm.fec.failed_attempts": "累计译码失败次数",
+    "comm.fec.dropped_packets": "累计丢包次数",
+    "comm.fec.delivered_packets": "累计成功包数",
+    "comm.fec.delivered_bits": "累计成功下传量",
+    "comm.fec.backlog_bits": "业务下传队列积压",
+    "comm.waveform.bit_errors": "译码前错误比特数",
+    "comm.waveform.bit_count": "译码前统计比特数",
+    "comm.waveform.post_fec_ber": "译码后误码率",
+    "comm.waveform.post_fec_bit_errors": "译码后错误比特数",
+    "comm.waveform.post_fec_bit_count": "译码后统计比特数",
+    "comm.link_budget.margin_db": "下行链路余量",
+    "comm.link_budget.margin_ok": "链路余量许可",
+    "comm.link_budget.link_active": "下行链路许可",
+    "comm.transmitter.modcod_profile": "调制编码档位",
+    "comm.transmitter.modcod_rate_bps": "档位请求净比特率",
+    "comm.transmitter.startup_requested": "发射机开机请求",
+    "comm.transmitter.startup_powered": "发射机开机供电",
+    "comm.transmitter.startup_ready": "发射机启动就绪",
+    "comm.transmitter.startup_elapsed_s": "发射机连续上电时长",
+    "comm.radio.selected_station": "使用的地面站编号（0 表示无站）",
+    "comm.radio.selected_station_position_m_x": "选中地面站位置 X（惯性系）",
+    "comm.radio.selected_station_position_m_y": "选中地面站位置 Y（惯性系）",
+    "comm.radio.selected_station_position_m_z": "选中地面站位置 Z（惯性系）",
+    "comm.radio.visible_station_count": "可见地面站数",
+    "comm.radio.eligible_station_count": "可见且计划可用的地面站数",
+    **{f"ground_station.station_{number}.available": f"地面站 {number} · 计划可用"
+       for number in range(1, 5)},
+    **{f"ground_station.station_{number}.has_access": f"地面站 {number} · 几何可见"
+       for number in range(1, 5)},
     "payload.generated_data_bits": "本记录间隔载荷产数",
     "comm.geometric_access": "地面几何可见性",
     "time_s": "仿真时间", "t_s": "仿真时间", "times": "仿真时间", "utc": "UTC时间",
@@ -425,8 +558,41 @@ OUTPUT_LABEL_OVERRIDES: dict[str, str] = {
     "adcs.rw.speed_rad_s_1": "2号反作用轮转速",
     "adcs.rw.speed_rad_s_2": "3号反作用轮转速",
     "adcs.rw.speed_rad_s_3": "4号反作用轮转速",
+    **{f"adcs.cmg.gimbal_angle_rad_{i}": f"{i+1} 号 CMG 框架角" for i in range(4)},
+    **{f"adcs.cmg.gimbal_rate_rad_s_{i}": f"{i+1} 号 CMG 框架角速度" for i in range(4)},
+    **{f"adcs.imu_{i}.sample_time_s": f"{i} 号 IMU 当前测量采集时刻" for i in (1, 2)},
+    **{f"adcs.imu_{i}.sample_age_s": f"{i} 号 IMU 当前测量年龄" for i in (1, 2)},
+    **{f"adcs.star_tracker_{i}.{key}": f"{i} 号星敏 · {label}"
+       for i in (1, 2) for key, label in (
+           ("sample_time_s", "当前帧曝光完成时刻"), ("sample_age_s", "当前帧年龄"),
+           ("sun_separation_deg", "太阳离轴角"), ("valid", "输出帧有效"), ("sun_excluded", "太阳规避"),
+       )},
+    **{f"adcs.cmg.body_torque_nm_{axis}": f"CMG 组星体系力矩 {axis.upper()}" for axis in "xyz"},
+    **{f"propulsion.net_{key}_b_{axis}_{unit}": f"推力器组{label} {axis.upper()}（星体系）"
+       for key, unit, label in (("force","n","合力"),("torque","nm","合力矩")) for axis in "xyz"},
+    "adcs.sun_sensor_2.cosine_output": "2 号粗太阳敏感器光强读数",
+    **{f"adcs.imu_2.gyro_rad_s_{axis}": f"2 号 IMU 原始角速度 {axis.upper()}" for axis in "xyz"},
+    **{f"adcs.magnetometer_2.field_sensor_t_{axis}": f"2 号磁强计传感器系磁场 {axis.upper()}" for axis in "xyz"},
+    **{f"adcs.magnetic_bars.dipole_am2_{axis}": f"{unit} 号磁棒驱动磁矩"
+       for unit, axis in enumerate("xyz", 1)},
+    **{f"adcs.mtb.command_dipole_am2_{index}": f"{index + 1} 号磁棒指令磁矩" for index in range(3)},
+    **{f"adcs.mtb.actual_dipole_am2_{index}": f"{index + 1} 号磁棒实际磁矩" for index in range(3)},
+    **{f"adcs.magnetic_bars.torque_nm_{axis}": f"磁力矩器星体系实际力矩 {axis.upper()}" for axis in "xyz"},
     "adcs.rw.max_abs_momentum_nms": "反作用轮最大角动量",
-    "adcs.environment.total_torque_norm_nm": "环境扰动力矩合量",    "adcs.fusion.source_mode": "姿态估计来源模式（0无效/1向量TRIAD/2星敏/3融合）",
+    "adcs.environment.total_torque_norm_nm": "环境扰动力矩合量",    "adcs.fusion.source_mode": "当前定姿方式",
+    "propulsion.fuel_tank.usable_mass_kg": "可用推进剂质量",
+    "payload.observation_phase": "载荷观测阶段",
+    "eps.battery.terminal_power_w": "电池端实际充放电功率",
+    "eps.battery.rejected_charge_w": "未吸收充电功率",
+    "eps.battery.unserved_demand_w": "未满足净负载功率",
+    "payload.sensor.off_axis_deg": "目标离轴角",
+    "payload.sensor.target_in_fov": "目标在视场内",
+    "payload.sensor.cumulative_frames": "累计成帧数",
+    "payload.observation_duty": "载荷采集时间占比",
+    "payload.cumulative_observation_data_bits": "载荷累计生成数据量",
+    "adcs.fusion.css_used_mask": "光强辅助来源（0 未采用，1 或 2 为单台，3 为两台）",
+    **{f"adcs.fusion.css_sun_direction_b_{axis}": f"光强辅助太阳方向 {axis.upper()}（星体系）"
+       for axis in "xyz"},
     "adcs.fusion.magnetometer_used": "磁强计是否参与姿态融合",
     "adcs.fusion.body_rate_valid": "融合器陀螺角速度测量有效标记",
     "adcs.sensor.imu_sample_valid": "官方 IMU 输出样本有效标记",
@@ -438,14 +604,42 @@ OUTPUT_LABEL_OVERRIDES: dict[str, str] = {
     **{f"adcs.sensor.gyro_measured_body_rad_s_{axis}": f"本体系陀螺测量 {axis.upper()} 分量" for axis in "xyz"},
 }
 
+# These numeric suffixes identify physical devices, irrespective of mounting axis.
+for _index in range(4):
+    for _prefix, _label in {
+        "adcs.star_tracker.q": "星敏感器姿态四元数",
+        "adcs.star_tracker_2.q": "2 号星敏感器原始四元数",
+        "adcs.star_tracker.raw_q": "星敏感器原始四元数",
+        "attitude.truth.quaternion_BN_q": "星体姿态真值四元数",
+    }.items():
+        OUTPUT_LABEL_OVERRIDES[f"{_prefix}{_index}"] = f"{_label} q{_index}"
+    for _field, _quantity in {
+        "adcs.rw.speed_rad_s": "转速",
+        "adcs.rw.measured_speed_rad_s": "测量通道转速",
+        "adcs.rw.actual_speed_rad_s": "动力学轮速",
+        "adcs.rw.command_torque_nm": "分配力矩指令",
+        "adcs.rw.actual_applied_torque_nm": "电机施加力矩（动力学）",
+        "adcs.rw.effective_max_torque_nm": "可用力矩上限",
+        "adcs.rw.effective_torque_ratio": "可用力矩比例",
+        "adcs.rw.effective_max_speed_rad_s": "有效轮速上限",
+        "adcs.rw.effective_drag_nms": "故障附加黏性阻尼系数",
+        "adcs.rw.motor_current_a": "估算电机电流",
+        "adcs.rw.actual_mechanical_power_w": "轴机械功率",
+    }.items():
+        OUTPUT_LABEL_OVERRIDES[f"{_field}_{_index}"] = f"{_index + 1}号反作用轮{_quantity}"
+
 PLOT_METADATA_FIELDS = {
     "time_s", "t_s", "times", "utc", "sample_index", "task_id", "case_id", "domain", "target_level",
     "target_name", "mode", "status", "qoi", "mission_status", "physical_validation_status", "physics_status",
     "structural_status", "numerical_status", "basilisk_status", "mission_success_score_basis",
 }
 
-def output_label(name: str) -> str:
+def output_label(name: str, *, capability_id: str | None = None) -> str:
     raw = str(name).strip()
+    if capability_id in {"whole_spacecraft.unified_native.v1", "subsystem.adcs_unified_native.v1"}:
+        wheel_input = re.fullmatch(r"adcs\.control\.applied_torque_nm_(\d+)", raw)
+        if wheel_input:
+            return f"{int(wheel_input[1]) + 1}号反作用轮执行器输入力矩"
     try:
         from .workbench_quantity_names import output_display_name
         reviewed = output_display_name(raw)
@@ -467,11 +661,11 @@ def output_label(name: str) -> str:
     parts = [part for part in re.split(r"[_\-.]+", cleaned) if part]
     parts = _strip_unit_suffix(parts)
     labels: list[str] = []
-    axis = {"0": "X轴", "1": "Y轴", "2": "Z轴"}
+    # Numeric tokens can be wheel numbers, quaternion components or array indices.
     for part in parts:
         lower = part.lower()
-        if lower in axis:
-            labels.append(axis[lower])
+        if lower.isdecimal():
+            labels.append(f"[{lower}]")
             continue
         translated = TOKEN_LABELS.get(lower)
         if translated:
@@ -509,6 +703,95 @@ UNIT_HINTS = {
 }
 
 PARAMETER_LABELS = {
+    "mission_mode": "初始任务模式", "mission_payload_request": "观测请求", "mission_downlink_request": "数传请求",
+    "srp_model": "太阳光压模型", "srp_reference_area_m2": "光压参考面积",
+    "srp_coefficient_reflection": "光压反射系数", "earth_gravity_model": "地球引力模型",
+    "magnetic_field_model": "地磁场模型", "atmosphere_model": "大气密度模型",
+    "drag_area_m2": "迎风面积", "solar_panel_area_m2": "太阳电池阵面积",
+    "solar_tracking_enabled": "启用太阳跟踪", "solar_tracking_max_slew_rad_s": "最大跟踪角速度",
+    "adcs_drive_efficiency": "姿控驱动效率", "adcs_max_power_w": "姿控功率上限",
+    "downlink_power_w": "下传功耗", "min_operational_soc": "工作所需最低荷电状态",
+    "payload_max_pointing_error_deg": "载荷允许指向误差", "payload_data_rate_bps": "载荷数据生成速率",
+    "downlink_rate_bps": "下传速率", "initial_payload_temp_k": "载荷初始温度",
+    "initial_battery_temp_k": "蓄电池初始温度",
+    "payload_thermal_mass_kg": "载荷热节点质量", "payload_specific_heat_j_kg_k": "载荷比热容",
+    "payload_thermal_emissivity": "载荷表面发射率", "payload_radiator_area_m2": "载荷散热面积",
+    "battery_heater_power_w": "电池加热功率", "battery_heater_setpoint_k": "电池加热设定温度",
+    "propulsion_enabled": "启用推进分系统", "propulsion_power_w": "推进功耗",
+    "propulsion_burn_start_s": "点火开始时刻", "propulsion_burn_on_time_s": "点火持续时间",
+    "propulsion_thrust_n": "推力器推力", "propulsion_isp_s": "推力器比冲",
+    "propulsion_tank_capacity_kg": "推进剂贮箱容量", "propulsion_min_pulse_s": "最短点火脉宽",
+    "comm_max_pointing_error_deg": "通信允许指向误差", "spacecraft_antenna_orientation_b": "天线指向（星体系）",
+    "downlink_frequency_hz": "下行频率", "downlink_bandwidth_hz": "下行带宽",
+    "downlink_receiver_frequency_hz": "地面接收中心频率（留空跟随下行频率）",
+    "downlink_packet_size_bits": "下行数据包长度", "downlink_max_retransmissions": "最大重传次数",
+    **{f"spacecraft_inertia_{a}{a}_kg_m2": f"星体 {a.upper()} 轴转动惯量" for a in "xyz"},
+    **{f"solar_normal_b_{a}": f"太阳电池阵法向（星体系）{a.upper()}" for a in "xyz"},
+    **{f"propulsion_thruster_{i}_direction_b_{a}": f"{i+1} 号推力器推力方向（星体系）{a.upper()}"
+       for i in range(2) for a in "xyz"},
+    **{f"propulsion_thruster_{i}_location_b_{a}_m": f"{i+1} 号推力器安装位置（星体系）{a.upper()}"
+       for i in range(2) for a in "xyz"},
+    "mode": "工作模式",
+    "mode_profile": "工作模式序列",
+    "pointing_error_profile_deg": "指向误差序列",
+    "payload_requested": "载荷工作请求",
+    "battery_max_charge_power_w": "最大充电功率",
+    "battery_max_discharge_power_w": "最大放电功率",
+    "payload_sensor_boresight_b": "星体系视轴",
+    "payload_sensor_target_direction_b": "星体系目标方向",
+    "payload_sensor_field_of_view_half_angle_deg": "视场半角",
+    "payload_sensor_frame_rate_hz": "帧率",
+    "payload_sensor_bits_per_frame": "每帧数据量",
+    "payload_sensor_integration_time_s": "积分时间",
+    "payload_requested_profile": "载荷工作请求序列",
+    "eps_allows_payload_profile": "供电许可序列",
+    "thermal_allows_payload_profile": "热控许可序列",
+    "gimbal_rate_limit_rad_s": "框架角速度上限",
+    "wheel_speed_limit_rad_s": "飞轮角速度上限",
+    "leak_rate_kg_s": "推进剂泄漏率",
+    "min_temp_k": "最低温度",
+    "max_temp_k": "最高温度",
+    "planet_radius_m": "中心天体半径",
+    "angular_rate_rad_s": "轨道角速度",
+    "amp_type": "功放类型",
+    "gain_db": "功放增益",
+    "input_power_w": "射频输入功率",
+    "min_input_power_w": "最小输入功率",
+    "max_input_power_w": "最大输入功率",
+    "adcs_min_soc": "姿控负载最低荷电状态",
+    "heater_min_soc": "加热器最低荷电状态",
+    "recovery_soc": "卸载后恢复充电提示阈值",
+    "heater_power_w": "加热器功率",
+    "use_simple_solar_panel": "使用太阳电池阵模型",
+    "data_name": "仪器输出数据名称",
+    "rw_viscous_friction_nms": "轮组黏性摩擦系数",
+    "rw_coulomb_friction_nm": "轮组库仑摩擦力矩",
+    "rw_mount_radius_m": "轮组安装半径",
+    "pdu_recovery_soc": "卸载后恢复充电提示阈值",
+    "comm_min_soc": "通信负载最低荷电状态",
+    "payload_min_soc": "载荷最低荷电状态",
+    "comm_thermal_mass_kg": "通信设备热质量",
+    "comm_specific_heat_j_kg_k": "通信设备比热容",
+    "comm_radiating_area_m2": "通信设备辐射面积",
+    "comm_emissivity": "通信设备发射率",
+    "comm_absorptivity": "通信设备吸收率",
+    "comm_min_temp_k": "通信设备最低工作温度",
+    "comm_max_temp_k": "通信设备最高工作温度",
+    "comm_structure_conductance_w_k": "通信设备对结构热导",
+    "initial_comm_temp_k": "通信设备初始温度",
+    "propulsion_thermal_mass_kg": "推进设备热质量",
+    "propulsion_specific_heat_j_kg_k": "推进设备比热容",
+    "propulsion_radiating_area_m2": "推进设备辐射面积",
+    "propulsion_emissivity": "推进设备发射率",
+    "propulsion_absorptivity": "推进设备吸收率",
+    "propulsion_min_temp_k": "推进设备最低工作温度",
+    "propulsion_max_temp_k": "推进设备最高工作温度",
+    "propulsion_structure_conductance_w_k": "推进设备对结构热导",
+    "initial_propulsion_temp_k": "推进设备初始温度",
+    "link_atmospheric_attenuation_enabled": "大气衰减",
+    "link_frequency_loss_enabled": "收发频偏损耗",
+    "link_pointing_loss_enabled": "指向损耗",
+
     "physics_backend": "物理计算后端",
     "num_wheels": "反作用轮数量",
     "wheel_inertia_kg_m2": "反作用轮转动惯量",
@@ -546,6 +829,24 @@ PARAMETER_LABELS = {
 }
 
 ENUM_VALUE_LABELS: dict[str, dict[str, str]] = {
+    "mission_mode": {"standby":"待机", "observation":"观测", "downlink":"数传", "safe":"安全"},
+    **{key: {"auto":"按任务模式", "on_request":"请求执行", "off_request":"取消请求"}
+       for key in ("mission_payload_request","mission_downlink_request")},
+    "adcs_actuator_installation": {"auto":"随初始主用装机","wheels_only":"仅反作用轮组","wheels_and_cmg":"反作用轮组与四机 CMG"},
+    "active_attitude_actuator": {"cmg_pyramid":"控制力矩陀螺（四机金字塔）","wheels":"反作用轮组","magnetic_bars":"三轴磁力矩器（轮组随动）"},
+    **{f"fusion_{kind}_units": {"installed": "全部已装机", "off": "关闭", "first": "1 号", "second": "2 号", "both": "1 号和 2 号"} for kind in ("imu", "star", "mag", "css")},
+    "attitude_sensor_combination": {"automatic":"星敏与双矢量融合（自动降级）","star":"仅星敏定姿","imu_only":"纯 IMU 姿态递推","star_imu":"星敏定姿，失锁时 IMU 接替","vectors":"双矢量自动选对","sun_magnetic":"太阳方向与磁场","earth_magnetic":"地心方向与磁场"},
+    "third_body_gravity": {"profile_default":"随环境（简化无、星历含日月）","none":"关闭","sun":"太阳","moon":"月球","sun_moon":"太阳与月球"},
+    "srp_model": {"disabled": "关闭", "cannonball": "等效球体"},
+    "earth_gravity_model": {"legacy_j2_only": "仅 J2 项", **{
+        f"ggm03s_degree{n}": f"GGM03S（{n} 阶）" for n in (2, 3, 4)}},
+    "magnetic_field_model": {"wmm2025": "世界地磁模型（WMM2025）", "igrf14": "国际地磁参考场（IGRF-14）"},
+    "atmosphere_model": {"none": "关闭", "nrlmsise00": "经验大气模型（NRLMSISE-00）"},
+    "adcs_control_mode": {"inertial_pointing": "惯性指向", "coast": "关闭姿态反馈"},
+    "rw_friction_mode": {"disabled": "关闭", "coulomb_viscous": "轮组统一摩擦", "per_wheel": "逐轮设置"},
+    "rw_geometry_mode": {"legacy_axis_offset": "沿轮轴布置", "per_wheel": "逐轮设置"},
+    "rw_configuration": {"orthogonal_3": "三轮正交", "pyramid_4": "四轮金字塔"},
+    "environment_profile": {"simplified": "简化环境", "spice_wmm": "星历与地磁模型（SPICE/WMM）"},
     "physics_backend": {
         "project_reference": "项目参考模型（非 Basilisk 原生物理）",
         "basilisk_native": "Basilisk 原生物理（仅支持标称模式）",
@@ -827,6 +1128,7 @@ def _field(
         ("default", "default"), ("unit", "unit"), ("min", "minimum"), ("max", "maximum"), ("enum", "enum"),
         ("enum_labels", "enum_labels"), ("editor_schema", "editor_schema"),
         ("fallback_path", "fallback_path"), ("profile_kind", "profile_kind"),
+        ("uniform_input_length", "uniform_input_length"), ("input_hint", "input_hint"),
     ):
         if source in payload:
             out[target] = copy.deepcopy(payload[source])
@@ -844,6 +1146,8 @@ def _parameter_group(capability_id: str, name: str) -> dict[str, str]:
     for group in SUBSYSTEM_PARAMETER_GROUPS.get(capability_id, ()):
         if any(str(name).startswith(prefix) for prefix in group.get("prefixes", ())):
             return {"group_id": str(group["id"]), "group_title": str(group["title"]), "group_description": str(group.get("description") or "")}
+    if capability_id == "whole_spacecraft.unified_native.v1" and name.startswith(("downlink_", "link_")):
+        return {"group_id": "whole_comm", "group_title": "整星通信", "group_description": "下行链路与地面接收机设置。"}
 
     key = str(name).lower()
     groups = (
@@ -869,6 +1173,19 @@ def _parameter_fields(contract: Any) -> list[dict[str, Any]]:
         if not isinstance(payload, Mapping):
             continue
         label = PARAMETER_LABELS.get(str(name), _human_label(str(name)))
+        reviewed = None
+        if capability_id in {
+            "subsystem.adcs_unified_native.v1", "subsystem.eps.unified_native.v1",
+            "subsystem.propulsion.unified_native.v1", "subsystem.comm_data.unified_native.v1",
+            "subsystem.payload.source_native.v1", "subsystem.thermal.basic_lumped.v1",
+            "whole_spacecraft.unified_native.v1",
+        }:
+            reviewed = subsystem_field(str(name))
+            if reviewed:
+                label = reviewed[1]
+            declared_label = payload.get("label")
+            if isinstance(declared_label, str) and re.search(r"[\u3400-\u9fff]", declared_label):
+                label = declared_label
         if _canonical_level(str(contract.target_level)) == "component":
             from .workbench_quantity_names import parameter_definition
             definition = parameter_definition(capability_id, str(name))
@@ -886,6 +1203,8 @@ def _parameter_fields(contract: Any) -> list[dict[str, Any]]:
             importance=_field_importance(capability_id, str(name)),
         )
         field.update(_parameter_group(capability_id, str(name)))
+        if reviewed and (capability_id.startswith("subsystem.") or reviewed[0] in {"空间环境", "姿控装机与定姿", "CMG 装机", "推进装机", "点火计划", "任务时间线", "第二台敏感器标定", "敏感器安装姿态"}):
+            field.update(group_id=reviewed[0], group_title=reviewed[0], group_description="")
         fields.append(field)
     return fields
 
@@ -1163,6 +1482,13 @@ _TRACE_PATTERN_EXPANSIONS: dict[str, tuple[str, ...]] = {
        for field in ('direct_solar_heat_w', 'albedo_heat_w', 'earth_ir_heat_w', 'electrical_extracted_w')},
     "adcs.body_rate_rad_s_*": tuple(f"adcs.body_rate_rad_s_{axis}" for axis in "xyz"),
     "adcs.rw.speed_rad_s_*": tuple(f"adcs.rw.speed_rad_s_{index}" for index in range(3)),
+    **{f"adcs.cmg.{key}_*": tuple(f"adcs.cmg.{key}_{i}" for i in indices)
+       for key, indices in (("gimbal_angle_rad", range(4)), ("gimbal_rate_rad_s", range(4)), ("body_torque_nm", "xyz"))},
+    "adcs.magnetic_bars.torque_nm_*": tuple(f"adcs.magnetic_bars.torque_nm_{axis}" for axis in "xyz"),
+    "adcs.magnetometer_2.field_sensor_t_*": tuple(f"adcs.magnetometer_2.field_sensor_t_{axis}" for axis in "xyz"),
+    "adcs.magnetic_bars.dipole_am2_*": tuple(f"adcs.magnetic_bars.dipole_am2_{axis}" for axis in "xyz"),
+    "adcs.imu_2.gyro_rad_s_*": tuple(f"adcs.imu_2.gyro_rad_s_{axis}" for axis in "xyz"),
+    "adcs.star_tracker_2.q*": tuple(f"adcs.star_tracker_2.q{i}" for i in range(4)),
     "adcs.star_tracker.q*": tuple(f"adcs.star_tracker.q{index}" for index in range(4)),
     "adcs.magnetometer.tesla_*": tuple(f"adcs.magnetometer.tesla_{axis}" for axis in "xyz"),
     "adcs.sensor.gyro_measured_rad_s_*": tuple(f"adcs.sensor.gyro_measured_rad_s_{axis}" for axis in "xyz"),    "adcs.sensor.gyro_measured_platform_rad_s_*": tuple(f"adcs.sensor.gyro_measured_platform_rad_s_{axis}" for axis in "xyz"),
@@ -1304,6 +1630,12 @@ def _output_options(contract: Any, key: str, fallback: tuple[str, ...] | list[st
         if key == "trace" and not _is_plottable_trace(name, payload):
             continue
         unit = payload.get("unit")
+        for prefix, physical_unit in (("adcs.cmg.body_torque_nm_", "N*m"), ("adcs.cmg.gimbal_angle_rad_", "rad"),
+                                      ("adcs.cmg.gimbal_rate_rad_s_", "rad/s"), ("propulsion.net_force_b_", "N"),
+                                      ("propulsion.net_torque_b_", "N*m")):
+            if name.startswith(prefix):
+                unit = physical_unit
+                break
         component_definition = None
         if _canonical_level(str(contract.target_level)) == "component":
             from .workbench_quantity_names import output_definition
@@ -1325,7 +1657,7 @@ def _output_options(contract: Any, key: str, fallback: tuple[str, ...] | list[st
         )
         options.append({
             "name": name,
-            "label": component_definition["display_name_zh"] if component_definition else output_label(name),
+            "label": component_definition["display_name_zh"] if component_definition else output_label(name, capability_id=contract.capability_id),
             "object_id": component_definition["object_id"] if component_definition else None,
             "unit": unit,
             "dtype": payload.get("dtype"),
@@ -1441,9 +1773,14 @@ def _parameter_sections(contract: Any, fields: list[dict[str, Any]]) -> list[dic
         groups = initial_configuration_catalog()["groups"]
         assigned: set[str] = set()
         sections = []
+        for group_id, title in (("orbital_environment", "空间环境"), ("adcs_installation", "姿控装机与定姿"), ("cmg_installation", "CMG 装机"), ("propulsion_installation", "推进装机"), ("sensor_mounts", "敏感器安装姿态"), ("second_sensor_calibration","第二台敏感器标定"), ("pulse_schedule","点火计划"), ("mission_schedule","任务时间线")):
+            paths = [field["path"] for field in parameter_fields if field.get("group_title") == title]
+            if paths:
+                assigned.update(paths)
+                sections.append({"id": f"parameters_{group_id}", "title": title, "description": "", "field_paths": paths, "parameter_group": group_id})
         for group in groups:
             names = {field["name"] for field in group["fields"]}
-            paths = [field["path"] for field in parameter_fields if field["path"].split(".")[-1] in names]
+            paths = [field["path"] for field in parameter_fields if field["path"].split(".")[-1] in names and field["path"] not in assigned]
             if paths:
                 assigned.update(paths)
                 sections.append({"id": f"parameters_{group['group']}", "title": group["label"],

@@ -45,6 +45,23 @@ def _real(value: float, name: str, *, lower: float, upper: float, strict_positiv
     return x
 
 
+def connect_motor_drive(sim, task, wheels, command, limits, drive):
+    """Install the same drive electronics used by the closed-loop graph."""
+    from .project_native_modules import ReactionWheelCommandFaultManager
+    manager = ReactionWheelCommandFaultManager(
+        (), wheel_count=len(limits), wheel_max_torques_nm=limits,
+        motor_current_limit_a=drive.get("rw_motor_current_limit_a", 10.0),
+        motor_torque_constant_nm_per_a=drive.get("rw_motor_torque_constant_nm_per_a", .02),
+        command_deadband_nm=drive.get("rw_command_deadband_nm", 0),
+        motor_response_time_constant_s=drive.get("rw_motor_response_time_constant_s", 0),
+    )
+    manager.commandInMsg.subscribeTo(command)
+    manager.speedInMsg.subscribeTo(wheels.rwSpeedOutMsg)
+    wheels.rwMotorCmdInMsg.subscribeTo(manager.commandOutMsg)
+    sim.AddModelToTask(task, manager, None, 120)
+    return manager
+
+
 def run_native_rw_probe(
     *,
     duration_s: float = 3.0,
@@ -55,6 +72,7 @@ def run_native_rw_probe(
     max_motor_torque_nm: float = 0.02,
     max_speed_rad_s: float = 1000.0,
     damping_nms: float = 0.0,
+    drive=None,
 ) -> NativeWheelTrace:
     """Run actual native SWIG RW + hub, and return the Basilisk recorder output.
 
@@ -97,12 +115,13 @@ def run_native_rw_probe(
     # 'custom' preserves user Js directly. Omega/Omega_max are RPM in the
     # official factory; native telemetry is rad/s. Factory hardware u_max
     # saturation must be enabled, not merely clipped in Python.
+    coulomb = float((drive or {}).get("rw_coulomb_friction_nm", 0))
     device = factory.create(
         "custom", [1., 0., 0.], Js=float(inertia),
         Omega=float(initial / macros.RPM),
         Omega_max=float(speed_limit / macros.RPM),
         u_max=float(torque_limit), useMaxTorque=True,
-        useMinTorque=False, useRWfriction=(damping > 0.),
+        useMinTorque=False, useRWfriction=(damping > 0. or coulomb > 0.), fCoulomb=coulomb,
         cViscous=float(damping), label="RW1",
         rWB_B=[0., 0., 0.],
     )
@@ -113,7 +132,10 @@ def run_native_rw_probe(
     cmd_payload = messaging.ArrayMotorTorqueMsgPayload()
     cmd_payload.motorTorque = [float(command)] + [0.] * 35
     cmd_msg = messaging.ArrayMotorTorqueMsg().write(cmd_payload)
-    wheels.rwMotorCmdInMsg.subscribeTo(cmd_msg)
+    if drive and any(k.startswith(("rw_motor_", "rw_command_")) for k in drive):
+        manager = connect_motor_drive(sim, "ComponentRWNativeTask", wheels, cmd_msg, [torque_limit], drive)
+    else:
+        wheels.rwMotorCmdInMsg.subscribeTo(cmd_msg)
     recorder = wheels.rwSpeedOutMsg.recorder(macros.sec2nano(step))
     sim.AddModelToTask("ComponentRWNativeTask", recorder, None, 5)
     # SWIG RWConfigLogMsg provides the *physically applied* torque (u_current).

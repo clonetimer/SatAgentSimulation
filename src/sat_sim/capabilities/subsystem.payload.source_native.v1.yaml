@@ -29,6 +29,22 @@ modes:
     supported: true
     degradation_types: [quality_or_rate_degradation]
 parameters:
+  mode: {type: string, unit: none, required: false}
+  mode_profile: {type: 'array[string]', unit: none, required: false}
+  pointing_error_profile_deg: {type: 'array[number]', unit: none, required: false}
+  payload_requested: {type: bool, unit: none, required: false}
+  payload_requested_profile: {type: 'array[bool]', unit: none, required: false}
+  eps_allows_payload_profile: {type: 'array[bool]', unit: none, required: false}
+  thermal_allows_payload_profile: {type: 'array[bool]', unit: none, required: false}
+  payload_sensor_boresight_b: {type: 'array[number]', label: 星体系视轴, unit: unit_vector, required: false}
+  payload_sensor_target_direction_b: {type: 'array[number]', label: 星体系目标方向, unit: unit_vector, required: false}
+  payload_sensor_field_of_view_half_angle_deg: {type: number, label: 视场半角, unit: deg, required: false, min: 0, max: 180}
+  payload_sensor_frame_rate_hz: {type: number, label: 帧率, unit: Hz, required: false, min: 0.000001, max: 1000000}
+  payload_sensor_bits_per_frame: {type: integer, label: 每帧数据量, unit: bit, required: false, min: 1}
+  payload_sensor_integration_time_s: {type: number, label: 积分时间, unit: s, required: false, min: 0.000001}
+  payload_warmup_s: {type: number, label: 开机预热时间, unit: s, required: false, min: 0}
+  payload_mode_transition_s: {type: number, label: 模式切换时间, unit: s, required: false, min: 0}
+  payload_observation_limit_s: {type: number, label: 单次观测时长上限, unit: s, required: false, min: 0}
   observation_power_w:
     type: number
     required: false
@@ -95,6 +111,11 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: payload.observation_phase, unit: count, dtype: integer}
+  - {name: payload.sensor.off_axis_deg, unit: deg, dtype: number}
+  - {name: payload.sensor.target_in_fov, unit: bool, dtype: bool}
+  - {name: payload.sensor.cumulative_frames, unit: count, dtype: integer}
+  - {name: payload.observation_duty, unit: ratio, dtype: number}
   - name: time_s
     unit: s
     dtype: number

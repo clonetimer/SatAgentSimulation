@@ -39,6 +39,12 @@ class NativeOrbitalEnvironment:
         gravity_choice = values.get("earth_gravity_model", "legacy_j2_only")
         if type(gravity_choice) is not str or gravity_choice not in GRAVITY_CHOICES:
             raise ValueError("NATIVE_EARTH_GRAVITY_MODEL_UNSUPPORTED")
+        selection = values.get("third_body_gravity", "profile_default")
+        if selection not in ("profile_default", "none", "sun", "moon", "sun_moon"):
+            raise ValueError("NATIVE_THIRD_BODY_SELECTION_INVALID")
+        self.third_bodies = ("sun_moon" if self.profile == "spice_wmm" else "none") if selection == "profile_default" else selection
+        if self.third_bodies != "none" and self.profile != "spice_wmm":
+            raise ValueError("NATIVE_THIRD_BODY_REQUIRES_SPICE_WMM")
         self.gravity_model = gravity_choice
         self.gravity_degree = GRAVITY_CHOICES[gravity_choice]
         self.full_gravity = gravity_choice != "legacy_j2_only"
@@ -135,7 +141,11 @@ class NativeOrbitalEnvironment:
         factory.createSun()
         factory.createMoon()
         earth.useSphericalHarmonicsGravityModel(str(self.gravity_path), self.gravity_degree)
-        factory.addBodiesTo(spacecraft)
+        # Retain all three ephemerides for light, eclipse and environment messages.
+        from Basilisk.simulation import spacecraft as spacecraft_module
+        spacecraft.gravField.gravBodies = spacecraft_module.GravBodyVector(
+            [earth] + [factory.gravBodies[name] for name in ("sun", "moon") if name in self.third_bodies]
+        )
         kernel_paths = [item['path'] for item in self.assets['spice']]
         self.spice = factory.createSpiceInterface(
             str(Path(kernel_paths[0]).parent)+os.sep,
@@ -206,4 +216,9 @@ class NativeOrbitalEnvironment:
                 'magnetic_secular_variation_degree':8,
                 'magnetic_source_is_WMM2025':False,
             })
+        evidence["third_body_gravity"] = self.third_bodies
+        if self.spice is not None and self.third_bodies != "sun_moon":
+            evidence["gravity"] = evidence["gravity"].removesuffix("_plus_sun_moon")
+            if self.third_bodies != "none":
+                evidence["gravity"] += "_plus_" + self.third_bodies
         return evidence

@@ -60,12 +60,11 @@ def test_srp_disabled_by_default_is_a_true_no_change_selection():
     assert item.reference_area_m2 is None
 
 
-def test_opt_in_srp_rejects_adcs_only():
-    with pytest.raises(ValueError, match="NATIVE_SRP_REQUIRES_WHOLE_SPACECRAFT"):
-        NativeSrpSelection.from_values(
-            {"srp_model":"cannonball","srp_reference_area_m2":20.,
-             "srp_coefficient_reflection":1.5},
-            environment_profile="spice_wmm",adcs_only=True)
+def test_opt_in_srp_accepts_shared_adcs_dynamics():
+    assert NativeSrpSelection.from_values(
+        {"srp_model": "cannonball", "srp_reference_area_m2": 20., "srp_coefficient_reflection": 1.5},
+        environment_profile="spice_wmm", adcs_only=True,
+    ).enabled
 
 
 def test_same_real_spice_sun_and_eclipse_drive_native_cannonball_force(capsys):

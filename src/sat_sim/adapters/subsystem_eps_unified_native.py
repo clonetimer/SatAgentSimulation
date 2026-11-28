@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict, replace
 from typing import Any, Mapping
 
+from components.power_sink.installed import MODES, installed_load
+from components.pdu.branch_limits import branch_limits
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 from subsystems.event_severity import event_severity, scale_parameter_effects
@@ -74,6 +76,21 @@ class EpsUnifiedNativeAdapter:
             if _sim(spec, key, default) <= 0:
                 issues.append(ValidationIssue("error", f"$.simulation.{key}", "must be positive", "range"))
         values = _values(spec)
+        from components.pdu.recovery import recovery_policy
+        try:
+            recovery_policy(values)
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters.values.pdu_restore_order", str(error), "recovery"))
+        try:
+            branch_limits(values, "pdu_branch_power_limits_w", installed=True)
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters.values.pdu_branch_power_limits_w", str(error), "range"))
+        try:
+            installed_load(values)
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters.values.power_sink_branch", str(error), "configuration"))
+        if values.get("power_sink_mode", "standby") not in MODES:
+            issues.append(ValidationIssue("error", "$.parameters.values.power_sink_mode", "功率负载试验模式无效", "configuration"))
         initial_soc = float(values.get("initial_soc", 0.62))
         if not 0.0 <= initial_soc <= 1.0:
             issues.append(ValidationIssue("error", "$.parameters.values.initial_soc", "must be in [0,1]", "range"))
@@ -99,9 +116,10 @@ class EpsUnifiedNativeAdapter:
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
         from subsystems.eps.degradation import build_degradation_update_specs, default_degradation_scenarios
         from subsystems.eps.faults import build_fault_event_specs, default_fault_scenarios
-        from subsystems.eps.runner import run_eps_basilisk_scenario
+        from subsystems.eps.runner import battery_power_trace, run_eps_basilisk_scenario
         from subsystems.eps.schemas import EPSBasiliskConfig
         from subsystems.runtime_injection import runtime_injection_evidence
+        from components.pdu.recovery import recovery_policy
 
         values = _values(spec)
         config = EPSBasiliskConfig(
@@ -109,6 +127,11 @@ class EpsUnifiedNativeAdapter:
             step_s=max(_sim(spec, "step_s", 1.0), 1e-4),
             battery_capacity_wh=float(values.get("battery_capacity_wh", 160.0)),
             initial_soc=float(values.get("initial_soc", 0.62)),
+            battery_charge_efficiency=float(values.get("battery_charge_efficiency", 1)),
+            battery_discharge_efficiency=float(values.get("battery_discharge_efficiency", 1)),
+            battery_max_charge_power_w=values.get("battery_max_charge_power_w"),
+            battery_max_discharge_power_w=values.get("battery_max_discharge_power_w"),
+            min_soc=float(values.get("min_soc", 0)), max_soc=float(values.get("max_soc", 1)),
             solar_power_w=float(values.get("solar_power_w", 95.0)),
             solar_efficiency=float(values.get("solar_efficiency", 0.25)),
             use_simple_solar_panel=bool(values.get("use_simple_solar_panel", True)),
@@ -122,6 +145,10 @@ class EpsUnifiedNativeAdapter:
             heater_min_soc=float(values.get("heater_min_soc", 0.30)),
             adcs_min_soc=float(values.get("adcs_min_soc", 0.20)),
             recovery_soc=float(values.get("recovery_soc", 0.65)),
+            pdu_recovery_policy=recovery_policy(values),
+            pdu_branch_power_limits_w=branch_limits(values, "pdu_branch_power_limits_w", installed=True),
+            installed_power_load=installed_load(values),
+            installed_power_mode=values.get("power_sink_mode", "standby"),
         )
         outputs = _mapping(spec.get("outputs"))
         telemetry_streams = tuple(item for item in (outputs.get("telemetry_streams") or ()) if isinstance(item, Mapping))
@@ -196,10 +223,16 @@ class EpsUnifiedNativeAdapter:
                 "eps.payload_load_enabled_w": row.payload_load_enabled_w,
                 "eps.pdu_payload_channel_enabled": bool(pdu_row.payload_channel_enabled) if pdu_row is not None else None,
                 "eps.pdu_shed_reason": str(pdu_row.shed_reason) if pdu_row is not None else None,
+                "eps.pdu_charge_recovery_required": int("charge_recovery_required" in pdu_row.shed_reason.split("|")) if pdu_row is not None else None,
                 "eps.adcs_load_enabled_w": row.adcs_load_enabled_w,
                 "eps.comm_load_enabled_w": row.comm_load_enabled_w,
                 "eps.heater_load_enabled_w": row.heater_load_enabled_w,
+                **({f"eps.pdu.{branch}_enabled": int(getattr(pdu_row, f"{branch}_enabled"))
+                    for branch in ("adcs", "comm", "heater", "payload")} if pdu_row is not None else {}),
                 "eps.net_power_w": row.net_power_w,
+                **battery_power_trace(row),
+                **row.pdu_branch_power,
+                "eps.power_sink.demand_w": row.installed_load_power_w,
                 "eps.load_shed_active": row.load_shed_active,
                 "eps.shed_reason": row.shed_reason,
                 "label.fault_active": fault_active,
@@ -207,8 +240,11 @@ class EpsUnifiedNativeAdapter:
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
         trace_rows = tuple(trace_rows_list)
-        official = [name for name in context.modules if name not in {"payload_request", "adcs_request", "comm_request", "heater_request", "pdu"}]
-        project = [name for name in context.modules if name in {"payload_request", "adcs_request", "comm_request", "heater_request", "pdu"}]
+        project_names = {"payload_request", "adcs_request", "comm_request", "heater_request", "pdu", "installed_load_drive"}
+        if context.component_sources["battery"].endswith(".ComponentBatteryStorage"):
+            project_names.add("battery")
+        official = [name for name in context.modules if name not in project_names]
+        project = [name for name in context.modules if name in project_names]
         runtime_injection = runtime_injection_evidence(
             context,
             fault_events=fault_events,

@@ -64,7 +64,7 @@ class NativeThermalEnvironment:
             'panel_emissivity': 'thermal_node_emissivity_both_sides',
             'panel_area': 'EPS_panelArea_each_side',
             'electrical_energy': 'actual_EPS_output_subtracted_from_front_absorbed_solar',
-            'radiator_geometry': 'six_equal_faces_effective_area_times_view_factor_when_exposed',
+            'radiator_geometry': 'configured_single_face_or_legacy_six_equal_faces',
             'radiator_optics': 'node_shortwave_absorptivity_and_radiator_IR_emissivity',
             'coupling': 'explicit_previous_tick_heat_same_as_network_conduction',
             'assumptions': [
@@ -90,7 +90,11 @@ class NativeThermalEnvironment:
         panel_normal = np.asarray(self.panel.nHat_B, dtype=float).reshape(3)
         if not np.isfinite(panel_normal).all() or not math.isclose(float(np.linalg.norm(panel_normal)), 1., abs_tol=1e-8):
             raise ValueError('NATIVE_THERMAL_ENV_PANEL_NORMAL_INVALID')
-        normals = np.vstack((body_normals, panel_normal, -panel_normal)) @ rotation.T
+        explicit_radiators = {name: radiator.params.surface for name, radiator in network.radiators.items()
+                              if radiator.params.surface is not None}
+        face_index = {name: index for index, name in enumerate(explicit_radiators, 8)}
+        normals = np.vstack((body_normals, panel_normal, -panel_normal,
+                             *(surface.normal_b for surface in explicit_radiators.values()))) @ rotation.T
         flux = surface_irradiance(
             np.asarray(state.r_BN_N) - np.asarray(earth.PositionVector),
             np.asarray(sun.PositionVector) - np.asarray(earth.PositionVector), normals,
@@ -117,12 +121,12 @@ class NativeThermalEnvironment:
                 if p.surface_area_m2 != 2.*area:
                     node.params = replace(p, surface_area_m2=2.*area)
                 alpha_area = area*np.array([self.front_alpha, self.back_alpha])
-                direct = float(flux.solar_w_m2[6:] @ alpha_area)
+                direct = float(flux.solar_w_m2[6:8] @ alpha_area)
                 if electrical > direct + max(1e-6, abs(direct)*1e-8):
                     raise ValueError('NATIVE_THERMAL_ENV_ELECTRICAL_EXCEEDS_ABSORBED_SOLAR')
                 direct -= electrical
-                reflected = float(flux.albedo_w_m2[6:] @ alpha_area)
-                infrared = float(np.sum(flux.earth_ir_w_m2[6:])*p.emissivity*area)
+                reflected = float(flux.albedo_w_m2[6:8] @ alpha_area)
+                infrared = float(np.sum(flux.earth_ir_w_m2[6:8])*p.emissivity*area)
             else:
                 direct = body_solar*p.absorptivity*p.surface_area_m2
                 reflected = body_albedo*p.absorptivity*p.surface_area_m2
@@ -131,7 +135,15 @@ class NativeThermalEnvironment:
             if radiator is not None:
                 rp = radiator.params
                 exposed = not rp.deployable or radiator._radiator_on
-                if exposed:
+                if exposed and rp.surface is not None:
+                    index = face_index[name]
+                    area = rp.area_m2 * max(0., radiator.rejection_factor)
+                    shortwave = p.absorptivity * area * (
+                        flux.solar_w_m2[index] + rp.surface.earth_visibility * flux.albedo_w_m2[index]
+                    )
+                    radiator.solve_surface(float(np.clip(flux.earth_view_factors[index], 0., 1.)), self.earth_ir,
+                                           float(shortwave))
+                elif exposed:
                     area = rp.area_m2*rp.view_factor*max(0., radiator.rejection_factor)
                     direct += body_solar*p.absorptivity*area
                     reflected += body_albedo*p.absorptivity*area

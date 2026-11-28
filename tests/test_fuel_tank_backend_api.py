@@ -24,11 +24,13 @@ def test_fuel_tank_native_template_projects_to_selected_public_schema(tmp_path):
         assert reference["default_form"]["parameters"]["values"]["physics_backend"] == "project_reference"
         assert field_prefix + "pressure_pa" in reference["outputs"]["trace_fields"]
         assert set(native["default_form"]["parameters"]["values"]) == {
-            "physics_backend", "initial_mass_kg", "capacity_kg", "mass_flow_kg_s",
+            "physics_backend", "initial_mass_kg", "capacity_kg", "mass_flow_kg_s", "unusable_residual_kg",
         }
         assert field_prefix + "final_pressure_pa" not in native["outputs"]["summary_qoi"]
         assert field_prefix + "pressure_pa" not in native["outputs"]["trace_fields"]
-        assert {field_prefix + "mass_rate_kg_s", field_prefix + "max_mass_kg"} <= set(native["outputs"]["trace_fields"])
+        assert {field_prefix + name for name in ("mass_rate_kg_s", "max_mass_kg", "usable_mass_kg")} <= set(
+            native["outputs"]["trace_fields"]
+        )
 
         response = client.get("/scenario-templates", params={"capability_id": capability_id})
         assert response.status_code == 200, response.text

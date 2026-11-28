@@ -207,11 +207,12 @@ if sysModel is not None:
         not switch off an already active native thruster.
         """
 
-        def __init__(self, model_tag: str, *, thruster_output_msg: Any) -> None:
+        def __init__(self, model_tag: str, *, thruster_output_msg: Any, require_positive_thrust: bool = False) -> None:
             super().__init__()
             if thruster_output_msg is None:
                 raise ValueError("THRUSTER_ACTIVITY_INPUT_REQUIRED")
             self.ModelTag = str(model_tag)
+            self.require_positive_thrust = require_positive_thrust
             self.thrusterInMsg = messaging.THROutputMsgReader()
             self.thrusterInMsg.subscribeTo(thruster_output_msg)
             self.activeStatusOutMsg = messaging.DeviceStatusMsg()
@@ -246,7 +247,8 @@ if sysModel is not None:
                 self.input_error_count += 1
                 if len(self.input_errors) < 10:
                     self.input_errors.append(f"{int(CurrentSimNanos)}ns: {error or status.value}")
-            active = bool(status is InputReadStatus.VALID and factor > 0.0)
+            active = bool(status is InputReadStatus.VALID and factor > 0.0
+                          and (not self.require_positive_thrust or float(payload.thrustForce) > 0.0))
             output = messaging.DeviceStatusMsgPayload()
             output.deviceStatus = int(active)
             self.activeStatusOutMsg.write(output, CurrentSimNanos, self.moduleID)

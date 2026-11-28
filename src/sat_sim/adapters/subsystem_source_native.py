@@ -299,7 +299,13 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
     degradation_effects = ("quality_or_rate_degradation",)
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> Sequence[ValidationIssue]:
+        from components.payload_sensor.acquisition import sensor_acquisition
+
         issues = list(super().validate(spec, capability))
+        try:
+            sensor_acquisition(_mapping(spec.get("parameters")), "payload_sensor_")
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters", str(error), "payload_sensor"))
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         if mode not in {"nominal", "fault", "degradation"}:
             issues.append(ValidationIssue("error", "$.target.mode", "payload capability supports nominal/fault/degradation", "capability"))
@@ -312,13 +318,27 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
+        _, sample_s, n_steps = _time_grid(spec)
+        times = ((i + 1) * sample_s for i in range(n_steps))
+        rows = list(self.iter_samples(spec, n_steps, times))
+        qoi = {"payload.enabled_count": sum(1 for r in rows if r["payload.source_native.enabled"]), "payload.total_data_bits": rows[-1]["payload.source_native.cumulative_data_bits"], "payload.max_power_w": max(r["payload.source_native.power_w"] for r in rows)}
+        return self._result(spec, rows, qoi)
+
+    def iter_samples(self, spec, n_steps, times):
         from dataclasses import replace as dc_replace
         from subsystems.payload.builder import build_nominal_payload_subsystem_config
         from subsystems.payload.model import initialize_payload_state, step_payload_subsystem
         from subsystems.payload.schemas import PayloadSubsystemStepInput
+        from components.payload.timing import ObservationTiming, observation_timing
+        from components.payload_sensor.acquisition import ExposureClock, sensor_acquisition
 
         params = _mapping(spec.get("parameters"))
-        _, sample_s, n_steps = _time_grid(spec)
+        timing_settings = observation_timing(params, "payload_")
+        sensor = sensor_acquisition(params, "payload_sensor_")
+        timing = ObservationTiming(*(timing_settings or (0., 0., math.inf))) if timing_settings or sensor else None
+        exposures = ExposureClock(sensor) if sensor and sensor.frame_rate_hz is not None else None
+        cumulative_frames = 0
+        sample_s = _float(_mapping(spec.get("simulation")).get("sample_s"), 10.0)
         cfg = build_nominal_payload_subsystem_config()
         cfg = dc_replace(cfg, instrument=dc_replace(cfg.instrument, observation_power_w=_float(params.get("observation_power_w"), cfg.instrument.observation_power_w), standby_power_w=_float(params.get("standby_power_w"), cfg.instrument.standby_power_w), data_rate_bps=_float(params.get("data_rate_bps"), cfg.instrument.data_rate_bps), max_pointing_error_deg=_float(params.get("max_pointing_error_deg"), cfg.instrument.max_pointing_error_deg)))
         modes = _str_profile(params, "mode_profile", "mode", "observation", n_steps)
@@ -330,9 +350,8 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
         degradations = _event_rows(spec, "degradation")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         state = initialize_payload_state(cfg)
-        rows: list[dict[str, Any]] = []
-        for idx in range(n_steps):
-            time_s = (idx + 1) * sample_s
+        for idx, time_s in enumerate(times):
+            profile_index = min(idx, n_steps - 1)
             fault_active = any(_event_active(event, time_s) for event in faults)
             fraction = max((_degradation_fraction(event, time_s) for event in degradations), default=0.0)
             degradation_active = fraction > 0.0
@@ -342,13 +361,39 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
             )
             step = PayloadSubsystemStepInput(
                 dt_s=sample_s,
-                mode=modes[idx],
-                payload_requested=requested[idx] and not fault_active,
-                pointing_error_deg=pointing[idx] + cfg.instrument.max_pointing_error_deg * 0.5 * fraction,
-                eps_allows_payload=eps_ok[idx],
-                thermal_allows_payload=th_ok[idx],
+                mode=modes[profile_index],
+                payload_requested=requested[profile_index] and not fault_active,
+                pointing_error_deg=pointing[profile_index] + cfg.instrument.max_pointing_error_deg * 0.5 * fraction,
+                eps_allows_payload=eps_ok[profile_index],
+                thermal_allows_payload=th_ok[profile_index],
             )
-            state, r = step_payload_subsystem(state, effective_cfg, step)
+            phase = None
+            duty = 1.
+            if timing is None:
+                state, r = step_payload_subsystem(state, effective_cfg, step)
+            else:
+                start = state.time_s
+                eligible = step.payload_requested and step.mode in effective_cfg.instrument.allowed_modes
+                in_view = sensor is None or sensor.in_view(step.pointing_error_deg)
+                active, phase = timing.integrate(
+                    start, start + sample_s, step.mode, eligible, step.eps_allows_payload,
+                    step.thermal_allows_payload and in_view and
+                    step.pointing_error_deg <= cfg.instrument.max_pointing_error_deg,
+                )
+                if exposures is not None:
+                    frames = exposures.advance(active)
+                    cumulative_frames += frames
+                    if active > 0.:
+                        effective_cfg = dc_replace(effective_cfg, mode_data_rate_scale={},
+                            instrument=dc_replace(effective_cfg.instrument,
+                                data_rate_bps=frames * sensor.bits_per_frame * max(0., 1. - fraction) / active))
+                duty = active / sample_s
+                if sample_s - active > 1e-12:
+                    state, r = step_payload_subsystem(state, effective_cfg, dc_replace(
+                        step, dt_s=sample_s - active, payload_requested=False,
+                    ))
+                if active > 0.:
+                    state, r = step_payload_subsystem(state, effective_cfg, dc_replace(step, dt_s=active))
             row = _row_base(spec, self.target_name, idx, r.time_s, mode)
             row.update({
                 "payload.source_native.enabled": bool(r.payload_enabled),
@@ -362,9 +407,24 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or not r.payload_enabled else "nominal"),
             })
-            rows.append(row)
-        qoi = {"payload.enabled_count": sum(1 for r in rows if r["payload.source_native.enabled"]), "payload.total_data_bits": rows[-1]["payload.source_native.cumulative_data_bits"], "payload.max_power_w": max(r["payload.source_native.power_w"] for r in rows)}
-        return self._result(spec, rows, qoi)
+            if timing is not None:
+                standby = cfg.instrument.standby_power_w
+                power = standby + duty * (cfg.instrument.observation_power_w - standby)
+                row.update({
+                    "payload.observation_phase": phase,
+                    "payload.observation_duty": duty,
+                    "payload.source_native.generated_bps": r.generated_bits / sample_s,
+                    "payload.source_native.power_w": power,
+                    "payload.source_native.heat_w": power * cfg.instrument.heat_fraction,
+                })
+            if sensor is not None:
+                row.update({
+                    "payload.sensor.off_axis_deg": sensor.off_axis_deg(step.pointing_error_deg),
+                    "payload.sensor.target_in_fov": in_view,
+                    "payload.sensor.cumulative_frames": cumulative_frames,
+                })
+            yield row
+
 
 
 class PropulsionSourceNativeAdapter(_BaseSubsystemAdapter):

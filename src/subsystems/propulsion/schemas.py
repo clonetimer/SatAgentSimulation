@@ -101,6 +101,11 @@ class PropulsionBasiliskConfig:
     tank_capacity_kg: float | None = None
     on_time_s: tuple[float, ...] | None = None
     burn_start_s: float = 0.0
+    thruster_count: int = 2
+    pulse_schedule: tuple[tuple[float, ...], ...] = ()
+    installed_geometry: ThrusterPhysicalConfig | None = None
+    min_pulse_s: float | None = None
+    unusable_residual_kg: float = 0.
 
 
 @dataclass(frozen=True)
@@ -113,6 +118,16 @@ class PropulsionBasiliskTraceRow:
     thrust_force_n: float
     thrust_force_b_x_n: float
     thrust_factor: float
+    net_force_b_x_n: float = 0.0
+    net_force_b_y_n: float = 0.0
+    net_force_b_z_n: float = 0.0
+    net_torque_b_x_nm: float = 0.0
+    net_torque_b_y_nm: float = 0.0
+    net_torque_b_z_nm: float = 0.0
+    position_y_m: float = 0.0
+    position_z_m: float = 0.0
+    velocity_y_m_s: float = 0.0
+    velocity_z_m_s: float = 0.0
 
 
 @dataclass(frozen=True)

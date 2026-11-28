@@ -9,6 +9,20 @@ from sat_sim.thermal_environment import (
 )
 
 
+def test_mounted_radiator_supports_a_rounded_normal_and_thermal_isolation():
+    from components.radiator.surface import installed_surface, surface_exchange
+
+    surface = installed_surface({"radiator_normal_b": [0.707107, 0., 0.707107],
+                                 "radiator_contact_conductance_w_k": 0.})
+    irradiance = surface_irradiance([7_000_000., 0., 0.], [AU, 0., 0.], [surface.normal_b])
+    _, heat, earth, space = surface_exchange(
+        surface, 300., .35, .82, 2.7, irradiance.earth_view_factors[0],
+        absorbed_shortwave_w=30.,
+    )
+    assert heat == 0.
+    assert earth + space == pytest.approx(1.)
+
+
 def test_uniform_earth_ir_nadir_has_exact_disk_view_factor():
     for distance in (R+100_000.,7_000_000.,2.*R,10.*R):
         result = surface_irradiance([distance,0,0],[AU,0,0],[[-1,0,0],[1,0,0]],earth_ir_exitance_w_m2=234.)

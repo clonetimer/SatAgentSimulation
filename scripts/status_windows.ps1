@@ -8,10 +8,10 @@
 #>
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Artifacts = if ($env:SAT_SIM_API_ARTIFACTS_ROOT) { $env:SAT_SIM_API_ARTIFACTS_ROOT } else { Join-Path $Root ".sat_sim_api" }
-$PidFile = Join-Path $Artifacts "control_plane.pid"
 $HostName = if ($env:SAT_SIM_HOST) { $env:SAT_SIM_HOST } else { "127.0.0.1" }
 $Port = if ($env:SAT_SIM_PORT) { $env:SAT_SIM_PORT } else { "8000" }
+$Config = & "$PSScriptRoot\read_windows_workbench_config.ps1" -Root $Root -HostName $HostName -Port $Port
+$PidFile = Join-Path $Config.ArtifactsRoot "control_plane.pid"
 $PidValue = if (Test-Path $PidFile) { [int](Get-Content $PidFile) } else { $null }
 $Running = $PidValue -and (Get-Process -Id $PidValue -ErrorAction SilentlyContinue)
 try { $Health = Invoke-RestMethod -Uri "http://$HostName`:$Port/health" -TimeoutSec 3 } catch { $Health = $null }

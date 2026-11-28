@@ -5311,7 +5311,34 @@ Scope / Display / To Workspace 等 observer 不会进入生成的物理 runner�
         root = _safe_bundle(run_root, run_id)
         if not root.exists():
             raise HTTPException(status_code=404, detail="run not found")
-        return {"ok": True, "run_id": run_id, **_read_telemetry(root, offset=offset, limit=limit)}
+        task_spec = _json(root / "input" / "task_spec.json") or {}
+        capability_id = (task_spec.get("model") or {}).get("capability_id") or task_spec.get("capability_id")
+        parameters = task_spec.get("parameters") or {}
+        values = parameters.get("values", parameters) if isinstance(parameters, dict) else {}
+        physics_backend = values.get("physics_backend") if isinstance(values, dict) else None
+        identifiers = {key: values[key] for key in ("name", "data_name")
+                       if isinstance(values, dict) and isinstance(values.get(key), str)}
+        summary = (_json(root / "results" / "summary.json") or {}) if offset == 0 else {}
+        runtime_settings = {}
+        for path in (
+            "downlink_configuration.carrier_frequency_hz",
+            "downlink_configuration.atmospheric_attenuation",
+            "downlink_configuration.frequency_loss",
+            "downlink_configuration.packet_size_bits",
+            "downlink_configuration.max_retransmissions",
+            "wheel_diagnostic_contract.wheel_inertia_kg_m2",
+            "resource_feedback_bridge_health.adcs.directional_violation_count",
+        ):
+            reading = summary
+            for part in path.split("."):
+                reading = reading.get(part) if isinstance(reading, dict) else None
+            if isinstance(reading, (bool, int, float)):
+                runtime_settings[path] = reading
+        return {"ok": True, "run_id": run_id, "capability_id": capability_id, "physics_backend": physics_backend,
+                "runtime_settings": runtime_settings,
+                "waveform_observation": summary.get("waveform_observation"),
+                "identifiers": identifiers,
+                **_read_telemetry(root, offset=offset, limit=limit)}
 
     @app.get("/runs/{run_id}/telemetry/overview")
     def get_telemetry_overview(

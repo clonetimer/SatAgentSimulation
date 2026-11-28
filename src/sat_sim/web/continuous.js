@@ -476,6 +476,7 @@
       ? '原生独立进程' : '原生进程内');
     setStatusText('continuousState', session?.state, sessionStateLabels, '未选择');
     setText('continuousSimTime', valueText(session?.sim_time_s, 2) + ' s');
+    window.MissionDisplay?.sessionPhases($('continuousSessionPhases'), session);
     setText('continuousLiveRate', valueText(session?.rate || 1, 1) + '×');
     setStatusText('continuousArchive', session?.archive_status, archiveStateLabels, '—');
     $('continuousArchiveReplay')?.setSession?.(session, api, state.telemetryCatalog);
@@ -1108,6 +1109,8 @@
     'eps.protection.set': 'EPS · 保护开关',
     'eps.fault.inject': 'EPS · 注入故障',
     'comm_data.generate': '通信数传 · 生成数据',
+    'payload.observation.set': '请求或停止载荷观测',
+    'payload.data_rate.set': '设置载荷数据生成率',
     'comm_data.downlink.set': '通信数传 · 下行设置',
     'comm_data.fault.inject': '通信数传 · 注入故障',
   };

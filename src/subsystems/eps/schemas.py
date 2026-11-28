@@ -11,7 +11,9 @@ from typing import Mapping
 from components.battery import BatteryConfig, BatteryState
 from components.solar_panel.builder import SolarPanelConfig, SolarPanelState
 from components.pdu.builder import PduConfig
+from components.pdu.recovery import RecoveryPolicy
 from components.power_sink.builder import PowerSinkConfig
+from components.power_sink.installed import InstalledPowerLoad
 
 
 @dataclass(frozen=True)
@@ -136,6 +138,16 @@ class EPSBasiliskConfig:
     heater_min_soc: float = 0.30
     adcs_min_soc: float = 0.20
     recovery_soc: float = 0.65
+    pdu_recovery_policy: RecoveryPolicy | None = None
+    pdu_branch_power_limits_w: dict[str, float] = field(default_factory=dict)
+    installed_power_load: InstalledPowerLoad | None = None
+    installed_power_mode: str = "standby"
+    battery_charge_efficiency: float = 1.0
+    battery_discharge_efficiency: float = 1.0
+    battery_max_charge_power_w: float | None = None
+    battery_max_discharge_power_w: float | None = None
+    min_soc: float = 0.0
+    max_soc: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -165,6 +177,11 @@ class EPSBasiliskTraceRow:
     load_shed_active: bool
     shed_reason: str
     net_power_w: float
+    installed_load_power_w: float = 0.
+    battery_terminal_power_w: float | None = None
+    battery_rejected_charge_w: float | None = None
+    battery_unserved_demand_w: float | None = None
+    pdu_branch_power: dict[str, float] = field(default_factory=dict)
 
     @property
     def payload_power_w(self) -> float:

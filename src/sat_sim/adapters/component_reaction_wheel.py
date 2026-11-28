@@ -39,7 +39,8 @@ def _run_basilisk_nominal(spec: Mapping[str, Any]) -> SimulationResult:
         unsupported.append("events_or_modifiers")
     allowed = {"num_wheels", "wheel_inertia_kg_m2", "max_motor_torque_nm",
                "max_speed_rad_s", "initial_wheel_speeds_rad_s", "command_torque_nm",
-               "physics_backend", "damping_nms"}
+               "physics_backend", "damping_nms", "rw_coulomb_friction_nm", "rw_command_deadband_nm",
+               "rw_motor_response_time_constant_s", "rw_motor_current_limit_a", "rw_motor_torque_constant_nm_per_a"}
     unsupported += sorted(set(params) - allowed)
     if unsupported:
         raise ValueError("NATIVE_RW_UNSUPPORTED:" + ",".join(unsupported))
@@ -60,6 +61,7 @@ def _run_basilisk_nominal(spec: Mapping[str, Any]) -> SimulationResult:
         initial_speed_rad_s=params.get("initial_wheel_speeds_rad_s", 100.),
         command_torque_nm=params.get("command_torque_nm", .01),
         damping_nms=params.get("damping_nms", 1e-5),
+        drive=params,
     )
     task_id = str(spec.get("task_id") or (spec.get("task") or {}).get("id") or "native_rw_task")
     metadata = spec.get("metadata") if isinstance(spec.get("metadata"), Mapping) else {}
@@ -123,7 +125,7 @@ def _run_basilisk_nominal(spec: Mapping[str, Any]) -> SimulationResult:
                   "basilisk_official_native": ["spacecraft", "reactionWheelStateEffector"],
                   "native_provenance": native.model_source,
                   "limits": ["single wheel", "nominal only", "no fault/degradation",
-                             "no time-varying torque", "native viscous damping only", "no EPS or ADCS closed loop"]},
+                             "no time-varying torque", "no EPS or ADCS closed loop"]},
     )
 
 
@@ -230,6 +232,78 @@ class ReactionWheelAdapter:
         if backend != "project_reference":
             raise ValueError("RW_PHYSICS_BACKEND_INVALID")
 
+        target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
+        mode = str(target.get("mode") or "nominal")
+        sim = spec.get("simulation") if isinstance(spec.get("simulation"), Mapping) else {}
+        duration_s = float(sim.get("duration_s", 60.0))
+        sample_s = float(sim.get("sample_s", 1.0))
+        task_id = str(spec.get("task_id", "reaction_wheel_task"))
+        case_id = str((spec.get("metadata") or {}).get("case_id", "case_000")) if isinstance(spec.get("metadata"), Mapping) else "case_000"
+        faults = self._normalized_faults(spec)
+        constraints = self._normalized_constraints(spec)
+        degradation = self._rw_degradation_payload(spec)
+        rows = []
+        speed_limit_hit_count = 0
+        for row, hit_speed_limit in self.reference_samples(spec):
+            rows.append(row)
+            speed_limit_hit_count += int(hit_speed_limit)
+
+        speed0 = [float(row.get("adcs.reaction_wheel.speed_rad_s_0", 0.0)) for row in rows]
+        constraint_active_sample_count = sum(1 for row in rows if row.get("label.constraint_active") is True)
+        summary = {
+            "task_id": task_id,
+            "case_id": case_id,
+            "status": "complete",
+            "duration_s": duration_s,
+            "sample_s": sample_s,
+            "target_level": "component",
+            "target_name": "reaction_wheel",
+            "capability_id": self.capability_id,
+            "mode": mode,
+            "qoi": {
+                "adcs.reaction_wheel.initial_speed_rad_s_0": speed0[0],
+                "adcs.reaction_wheel.final_speed_rad_s_0": speed0[-1],
+                "adcs.reaction_wheel.min_speed_rad_s_0": min(speed0),
+                "adcs.reaction_wheel.max_speed_rad_s_0": max(speed0),
+                "adcs.reaction_wheel.max_abs_speed_rad_s": max(float(r["adcs.reaction_wheel.max_abs_speed_rad_s"]) for r in rows),
+                "adcs.reaction_wheel.final_momentum_norm_nms": rows[-1]["adcs.reaction_wheel.momentum_norm_nms"],
+                "adcs.reaction_wheel.final_rotational_energy_j": rows[-1]["adcs.reaction_wheel.rotational_energy_j"],
+                "adcs.reaction_wheel.nominal_max_torque_nm_0": rows[-1]["adcs.reaction_wheel.nominal_max_torque_nm_0"],
+                "adcs.reaction_wheel.effective_max_torque_nm_0": rows[-1]["adcs.reaction_wheel.effective_max_torque_nm_0"],
+                "adcs.reaction_wheel.nominal_max_speed_rad_s_0": rows[-1]["adcs.reaction_wheel.nominal_max_speed_rad_s_0"],
+                "adcs.reaction_wheel.effective_max_speed_rad_s_0": rows[-1]["adcs.reaction_wheel.effective_max_speed_rad_s_0"],
+                "adcs.reaction_wheel.nominal_damping_nms_0": rows[-1]["adcs.reaction_wheel.nominal_damping_nms_0"],
+                "adcs.reaction_wheel.effective_damping_nms_0": rows[-1]["adcs.reaction_wheel.damping_nms_0"],
+            },
+            "events": {
+                "fault_count": len(faults),
+                "degradation_count": 1 if degradation else 0,
+                "constraint_count": len(constraints),
+                "constraint_active_sample_count": constraint_active_sample_count,
+                "speed_limit_hit_sample_count": speed_limit_hit_count,
+            },
+            "trace_rows": len(rows),
+        }
+        labels = {
+            "fault_labels": self._fault_label_rows(task_id, case_id, faults),
+            "constraint_labels": self._constraint_label_rows(task_id, case_id, constraints),
+            "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}],
+        }
+        summary["physics_backend"] = "project_reference"
+        summary["model_source"] = "components.reaction_wheel.model"
+        return SimulationResult(
+            summary=summary, trace_rows=tuple(rows), labels=labels,
+            metadata={"capability_id": self.capability_id,
+                      "modifiers_applied_by_adapter": True,
+                      "physics_backend": "project_reference",
+                      "model_source_boundary": {
+                          "project_python_reference": ["components.reaction_wheel.model"],
+                          "basilisk_physics_executed": False,
+                      }},
+        )
+
+    def reference_samples(self, spec: Mapping[str, Any], *, continuous: bool = False):
+        """Advance the reference model one record at a time, preserving wheel state."""
         from components.reaction_wheel.degradation import ReactionWheelDegradation
         from components.reaction_wheel.degradation import apply_reaction_wheel_degradation
         from components.reaction_wheel.model import clamp_motor_torque, momentum_norm_nms, rotational_energy_j, step_wheel_speed
@@ -259,14 +333,31 @@ class ReactionWheelAdapter:
         state = ReactionWheelState(self._expand_tuple(params.get("initial_wheel_speeds_rad_s", 100.0), num_wheels, 100.0))
         faults = self._normalized_faults(spec)
         constraints = self._normalized_constraints(spec)
-        torque_profile = self._torque_profile(params, duration_s, sample_s, num_wheels)
+        torque_profile = self._torque_profile(params, duration_s, sample_s, num_wheels, continuous=continuous)
 
-        rows: list[dict[str, Any]] = []
-        speed_limit_hit_count = 0
+
+        lagged = [0.0] * num_wheels
+        last_drive_time = 0.0
+        tau = float(params.get("rw_motor_response_time_constant_s", 0))
+        deadband = float(params.get("rw_command_deadband_nm", 0))
+        electrical_limit = (float(params.get("rw_motor_current_limit_a", 10)) *
+                            float(params.get("rw_motor_torque_constant_nm_per_a", .02))
+                            if any(k in params for k in ("rw_motor_current_limit_a", "rw_motor_torque_constant_nm_per_a"))
+                            else float("inf"))
 
         def effective_config_and_torque(time_s: float, command: tuple[float, ...]) -> tuple[Any, tuple[float, ...], bool, bool]:
             eff = config
             torque = list(command)
+            nonlocal last_drive_time
+            for i, request in enumerate(command):
+                limit = min(electrical_limit, eff.max_motor_torque_nm[i])
+                target = max(-limit, min(limit, request))
+                if abs(target) <= deadband:
+                    target = 0.0
+                alpha = -math.expm1(-(time_s - last_drive_time) / tau) if tau else 1.0
+                lagged[i] += alpha * (target - lagged[i])
+                torque[i] = lagged[i]
+            last_drive_time = time_s
             active_faults = self._active_faults(faults, time_s)
             active_constraints = self._active_faults(constraints, time_s)
             for fault in active_faults:
@@ -325,12 +416,12 @@ class ReactionWheelAdapter:
 
         initial_command = torque_profile[0] if torque_profile else tuple(0.0 for _ in range(num_wheels))
         initial_eff, initial_applied, initial_fault_active, initial_constraint_active = effective_config_and_torque(0.0, initial_command)
-        rows.append(make_row(0.0, 0, initial_command, initial_applied, initial_eff, initial_fault_active, initial_constraint_active))
+        yield make_row(0.0, 0, initial_command, initial_applied, initial_eff, initial_fault_active, initial_constraint_active), False
 
         t = 0.0
         sample_index = 0
-        while t < duration_s - 1e-12:
-            dt = min(sample_s, duration_s - t)
+        while continuous or t < duration_s - 1e-12:
+            dt = sample_s if continuous else min(sample_s, duration_s - t)
             command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else tuple(0.0 for _ in range(num_wheels))
             eff, applied, fault_active, constraint_active = effective_config_and_torque(t, command)
             # A jamming fault clamps the wheel speed to zero while active.
@@ -340,74 +431,19 @@ class ReactionWheelAdapter:
                     if str(fault.get("fault_type")) == "rw_jamming":
                         speeds[self._fault_wheel_index(fault, num_wheels)] = 0.0
                 state = ReactionWheelState(tuple(speeds))
-            state = step_wheel_speed(state, applied, eff, dt)
+            state = step_wheel_speed(state, applied, eff, dt, coulomb_nm=params.get("rw_coulomb_friction_nm", 0))
             # Enforce the configured physical speed limit.  Reaching the limit is
             # an operational constraint activation, not a hardware fault.
             state = ReactionWheelState(tuple(
                 max(-eff.max_speed_rad_s[i], min(eff.max_speed_rad_s[i], state.wheel_speeds_rad_s[i]))
                 for i in range(num_wheels)
             ))
-            if any(abs(state.wheel_speeds_rad_s[i]) >= 0.999 * max(eff.max_speed_rad_s[i], 1e-15) for i in range(num_wheels)):
-                speed_limit_hit_count += 1
+            hit_speed_limit = any(abs(state.wheel_speeds_rad_s[i]) >= 0.999 * max(eff.max_speed_rad_s[i], 1e-15) for i in range(num_wheels))
             t += dt
             sample_index += 1
             next_command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else command
             next_eff, next_applied, next_fault_active, next_constraint_active = effective_config_and_torque(t, next_command)
-            rows.append(make_row(t, sample_index, next_command, next_applied, next_eff, next_fault_active, next_constraint_active))
-
-        speed0 = [float(row.get("adcs.reaction_wheel.speed_rad_s_0", 0.0)) for row in rows]
-        constraint_active_sample_count = sum(1 for row in rows if row.get("label.constraint_active") is True)
-        summary = {
-            "task_id": task_id,
-            "case_id": case_id,
-            "status": "complete",
-            "duration_s": duration_s,
-            "sample_s": sample_s,
-            "target_level": "component",
-            "target_name": "reaction_wheel",
-            "capability_id": self.capability_id,
-            "mode": mode,
-            "qoi": {
-                "adcs.reaction_wheel.initial_speed_rad_s_0": speed0[0],
-                "adcs.reaction_wheel.final_speed_rad_s_0": speed0[-1],
-                "adcs.reaction_wheel.min_speed_rad_s_0": min(speed0),
-                "adcs.reaction_wheel.max_speed_rad_s_0": max(speed0),
-                "adcs.reaction_wheel.max_abs_speed_rad_s": max(float(r["adcs.reaction_wheel.max_abs_speed_rad_s"]) for r in rows),
-                "adcs.reaction_wheel.final_momentum_norm_nms": rows[-1]["adcs.reaction_wheel.momentum_norm_nms"],
-                "adcs.reaction_wheel.final_rotational_energy_j": rows[-1]["adcs.reaction_wheel.rotational_energy_j"],
-                "adcs.reaction_wheel.nominal_max_torque_nm_0": rows[-1]["adcs.reaction_wheel.nominal_max_torque_nm_0"],
-                "adcs.reaction_wheel.effective_max_torque_nm_0": rows[-1]["adcs.reaction_wheel.effective_max_torque_nm_0"],
-                "adcs.reaction_wheel.nominal_max_speed_rad_s_0": rows[-1]["adcs.reaction_wheel.nominal_max_speed_rad_s_0"],
-                "adcs.reaction_wheel.effective_max_speed_rad_s_0": rows[-1]["adcs.reaction_wheel.effective_max_speed_rad_s_0"],
-                "adcs.reaction_wheel.nominal_damping_nms_0": rows[-1]["adcs.reaction_wheel.nominal_damping_nms_0"],
-                "adcs.reaction_wheel.effective_damping_nms_0": rows[-1]["adcs.reaction_wheel.damping_nms_0"],
-            },
-            "events": {
-                "fault_count": len(faults),
-                "degradation_count": 1 if degradation else 0,
-                "constraint_count": len(constraints),
-                "constraint_active_sample_count": constraint_active_sample_count,
-                "speed_limit_hit_sample_count": speed_limit_hit_count,
-            },
-            "trace_rows": len(rows),
-        }
-        labels = {
-            "fault_labels": self._fault_label_rows(task_id, case_id, faults),
-            "constraint_labels": self._constraint_label_rows(task_id, case_id, constraints),
-            "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}],
-        }
-        summary["physics_backend"] = "project_reference"
-        summary["model_source"] = "components.reaction_wheel.model"
-        return SimulationResult(
-            summary=summary, trace_rows=tuple(rows), labels=labels,
-            metadata={"capability_id": self.capability_id,
-                      "modifiers_applied_by_adapter": True,
-                      "physics_backend": "project_reference",
-                      "model_source_boundary": {
-                          "project_python_reference": ["components.reaction_wheel.model"],
-                          "basilisk_physics_executed": False,
-                      }},
-        )
+            yield make_row(t, sample_index, next_command, next_applied, next_eff, next_fault_active, next_constraint_active), hit_speed_limit
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)
@@ -558,16 +594,16 @@ if __name__ == "__main__":
         return cls._expand_tuple(value, count, default)
 
     @classmethod
-    def _torque_profile(cls, params: Mapping[str, Any], duration_s: float, sample_s: float, count: int) -> list[tuple[float, ...]]:
+    def _torque_profile(cls, params: Mapping[str, Any], duration_s: float, sample_s: float, count: int, *, continuous: bool = False) -> list[tuple[float, ...]]:
         n_steps = max(1, int(math.ceil(duration_s / sample_s)))
         raw_profile = params.get("torque_profile_nm")
         if isinstance(raw_profile, list) and raw_profile:
             profile = [cls._vector(item, count, 0.0) for item in raw_profile]
         else:
             profile = [cls._vector(params.get("command_torque_nm", 0.01), count, 0.01)]
-        if len(profile) >= n_steps:
-            return profile[:n_steps]
-        return profile + [profile[-1]] * (n_steps - len(profile))
+        if continuous:
+            return profile
+        return profile[:n_steps]
 
     @staticmethod
     def _fault_active(fault: Mapping[str, Any], time_s: float) -> bool:

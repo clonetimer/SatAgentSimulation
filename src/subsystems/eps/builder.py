@@ -541,7 +541,6 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     from Basilisk.architecture import messaging
     from components.battery.builder import (
         build_simple_battery,
-        attach_power_nodes_to_battery,
         write_battery_capacity_fault_message,
         attach_battery_capacity_fault_message,
     )
@@ -557,7 +556,15 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     task = sim.CreateNewTask(task_name, macros.sec2nano(float(cfg.step_s)))
     process.addTask(task)
 
-    battery = build_simple_battery("epsSimpleBattery", cfg.battery_capacity_wh, cfg.initial_soc)
+    from components.battery.builder import ComponentBatteryStorage, build_installed_battery
+    from components.battery.schemas import BatteryConfig
+    battery = build_installed_battery("epsSimpleBattery", BatteryConfig(
+        capacity_wh=cfg.battery_capacity_wh, initial_soc=cfg.initial_soc,
+        charge_efficiency=cfg.battery_charge_efficiency, discharge_efficiency=cfg.battery_discharge_efficiency,
+        min_soc=cfg.min_soc, max_soc=cfg.max_soc,
+        max_charge_power_w=float("inf") if cfg.battery_max_charge_power_w is None else cfg.battery_max_charge_power_w,
+        max_discharge_power_w=float("inf") if cfg.battery_max_discharge_power_w is None else cfg.battery_max_discharge_power_w,
+    ))
     battery_fault_msg = write_battery_capacity_fault_message(cfg.battery_fault_capacity_ratio)
     attach_battery_capacity_fault_message(battery, battery_fault_msg)
 
@@ -620,16 +627,19 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     )
     antenna_power_node = build_antenna_power_node("epsAntennaPower", base_power_w=abs(float(cfg.antenna_power_w)))
 
-    attach_power_nodes_to_battery(battery, [
-        solar_power_out_msg,
-        bus.nodePowerOutMsg,
-        payload.nodePowerOutMsg,
-        adcs.nodePowerOutMsg,
-        comm.nodePowerOutMsg,
-        heater.nodePowerOutMsg,
-        rw_power_node.nodePowerOutMsg,
-        antenna_power_node.nodePowerOutMsg,
-    ])
+    from components.pdu.native_branch_limits import BranchPowerLimiter
+
+    limiters = {branch: BranchPowerLimiter(branch, limit) for branch, limit in cfg.pdu_branch_power_limits_w.items()}
+
+    def connect_load(branch, node):
+        raw = node.nodePowerOutMsg
+        battery.addPowerNodeToModel(limiters[branch].attach(raw) if branch in limiters else raw)
+
+    battery.addPowerNodeToModel(solar_power_out_msg)
+    for branch, node in (("bus", bus), ("payload", payload), ("adcs", adcs),
+                         ("comm", comm), ("heater", heater), ("adcs", rw_power_node),
+                         ("comm", antenna_power_node)):
+        connect_load(branch, node)
 
     payload_req = ConstantDeviceRequest("payloadLoadRequest", cfg.payload_requested)
     adcs_req = ConstantDeviceRequest("adcsLoadRequest", cfg.adcs_requested)
@@ -641,6 +651,7 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
         heater_min_soc=cfg.heater_min_soc,
         adcs_min_soc=cfg.adcs_min_soc,
         recovery_soc=cfg.recovery_soc,
+        recovery_policy=cfg.pdu_recovery_policy,
         fallback_initial_soc=cfg.initial_soc,
     ))
     # Runtime-writable PDU health fields sourced from components.pdu degradation/fault models.
@@ -661,7 +672,17 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     comm.nodeStatusInMsg.subscribeTo(pdu.commStatusOutMsg)
     heater.nodeStatusInMsg.subscribeTo(pdu.heaterStatusOutMsg)
 
-    for model in [payload_req, adcs_req, comm_req, heater_req, pdu, solar_power_node, bus, payload, adcs, comm, heater, rw_power_node, antenna_power_node, battery]:
+    installed_nodes, installed_modules, installed_recorders = (), {}, {}
+    if cfg.installed_power_load is not None:
+        from components.power_sink.native_installed import InstalledLoadDrive
+
+        installed_sink = build_simple_power_sink("epsInstalledPowerLoad", 0.)
+        drive = InstalledLoadDrive(cfg.installed_power_load, installed_sink, pdu, mode=cfg.installed_power_mode)
+        installed_nodes = (drive, installed_sink)
+        installed_modules = {"installed_load_drive": drive, "installed_load": installed_sink}
+        connect_load(cfg.installed_power_load.branch, installed_sink)
+
+    for model in [payload_req, adcs_req, comm_req, heater_req, pdu, solar_power_node, bus, payload, adcs, comm, heater, rw_power_node, antenna_power_node, *installed_nodes, *limiters.values(), battery]:
         # Native simpleSolarPanel is already added above; the simplePowerSink
         # fallback solar source must still be scheduled or its output message
         # remains unwritten and the battery sees no generation.
@@ -670,7 +691,15 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
         sim.AddModelToTask(task_name, model)
 
     period = macros.sec2nano(float(cfg.step_s))
+    for branch, limiter in limiters.items():
+        recorder = limiter.recorder(period)
+        installed_recorders[f"branch_limit_{branch}"] = recorder
+        sim.AddModelToTask(task_name, recorder)
     battery_rec = battery.batPowerOutMsg.recorder(period)
+    if isinstance(battery, ComponentBatteryStorage):
+        recorder = battery.recorder(period)
+        sim.AddModelToTask(task_name, recorder)
+        installed_recorders["battery_power_flow"] = recorder
     payload_rec = payload.nodePowerOutMsg.recorder(period)
     adcs_rec = adcs.nodePowerOutMsg.recorder(period)
     comm_rec = comm.nodePowerOutMsg.recorder(period)
@@ -683,6 +712,10 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     adcs_status_rec = pdu.adcsStatusOutMsg.recorder(period)
     comm_status_rec = pdu.commStatusOutMsg.recorder(period)
     heater_status_rec = pdu.heaterStatusOutMsg.recorder(period)
+    if installed_modules:
+        recorder = installed_modules["installed_load"].nodePowerOutMsg.recorder(period)
+        sim.AddModelToTask(task_name, recorder)
+        installed_recorders["installed_load"] = recorder
     for rec in [battery_rec, payload_rec, adcs_rec, comm_rec, heater_rec, rw_rec, antenna_rec, solar_rec, bus_rec, payload_status_rec, adcs_status_rec, comm_status_rec, heater_status_rec]:
         sim.AddModelToTask(task_name, rec)
 
@@ -708,6 +741,8 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
             "comm_request": comm_req,
             "heater_request": heater_req,
             "pdu": pdu,
+            **{f"branch_limit_{branch}": limiter for branch, limiter in limiters.items()},
+            **installed_modules,
         },
         recorders={
             "battery": battery_rec,
@@ -723,6 +758,7 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
             "adcs_status": adcs_status_rec,
             "comm_status": comm_status_rec,
             "heater_status": heater_status_rec,
+            **installed_recorders,
         },
         message_handles={
             "battery_status": battery.batPowerOutMsg,
@@ -749,7 +785,7 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
             "rw_power_state_msg": rw_power_state_msg,
         },
         component_sources={
-            "battery": "components.battery.builder.build_simple_battery",
+            "battery": f"{type(battery).__module__}.{type(battery).__name__}",
             "solar_panel": "components.solar_panel.builder.build_simple_solar_panel",
             "pdu": "components.pdu.builder.PduLoadSheddingSysModel",
             "power_sink": "components.power_sink.builder.build_simple_power_sink",

@@ -18,6 +18,7 @@ from sat_sim.task_validator import ValidationIssue
 class SolarPanelAdapter:
     """Production adapter for the solar-panel component capability."""
 
+    target_name = "solar_panel"
     capability_id = "component.solar_panel.v1"
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> Sequence[ValidationIssue]:
@@ -40,6 +41,11 @@ class SolarPanelAdapter:
                 issues.append(ValidationIssue("error", f"$.simulation.{key}", "must be a positive number", "range"))
 
         params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
+        if params.get("physics_backend") == "basilisk_native":
+            fixed = {"panel_count": 1, "deployment_fraction": 1.0, "enable_tracking": False, "max_slew_rate_rad_s": 0.0}
+            for key, expected in fixed.items():
+                if key in params and params[key] != expected:
+                    issues.append(ValidationIssue("error", f"$.parameters.{key}", f"固定太阳翼模型要求 {key} = {expected}", "range"))
         if "max_power_w" not in params:
             issues.append(ValidationIssue("error", "$.parameters.max_power_w", "is required by component.solar_panel.v1", "capability_required"))
         positive = ("max_power_w", "panel_count")
@@ -87,13 +93,6 @@ class SolarPanelAdapter:
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from components.solar_panel.degradation import SolarPanelDegradation
-        from components.solar_panel.builder import (
-            SolarPanelState,
-            build_nominal_solar_panel_config,
-            compute_solar_power,
-            step_solar_tracking,
-        )
 
         target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
         mode = str(target.get("mode") or "nominal")
@@ -237,6 +236,71 @@ class SolarPanelAdapter:
                 },
             )
 
+        n_steps = max(1, math.ceil(duration_s / sample_s))
+        times = (min(i * sample_s, duration_s) for i in range(n_steps + 1))
+        rows = list(self.iter_samples(spec, n_steps, times))
+        faults = self._runtime_fault_payloads(spec)
+        degradation = self._solar_degradation_payload(spec)
+        power_values = [r["eps.solar.array_power_w"] for r in rows]
+        incidence_values = [r["eps.solar.incidence_cos"] for r in rows]
+        eclipse_samples = sum(r["eps.solar.shadow_factor"] <= 1e-12 for r in rows[1:])
+        fault_samples = sum(self._faults_active(faults, r["time_s"]) for r in rows[:-1])
+        energy_wh = sum(b["eps.solar.array_power_w"] * (b["time_s"] - a["time_s"]) / 3600 for a, b in zip(rows, rows[1:]))
+        summary = {
+            "task_id": task_id,
+            "case_id": case_id,
+            "status": "complete",
+            "duration_s": duration_s,
+            "sample_s": sample_s,
+            "target_level": "component",
+            "target_name": "solar_panel",
+            "capability_id": self.capability_id,
+            "mode": mode,
+            "qoi": {
+                "eps.solar.initial_array_power_w": power_values[0],
+                "eps.solar.final_array_power_w": power_values[-1],
+                "eps.solar.min_array_power_w": min(power_values),
+                "eps.solar.max_array_power_w": max(power_values),
+                "eps.solar.energy_generated_wh": energy_wh,
+                "eps.solar.mean_incidence_cos": sum(incidence_values) / max(1, len(incidence_values)),
+                "eps.solar.eclipse_fraction": eclipse_samples / max(1, len(rows) - 1),
+                "eps.solar.nominal_max_power_w": rows[0]["eps.solar.nominal_max_power_w"],
+                "eps.solar.effective_max_power_w": rows[0]["eps.solar.max_power_w"],
+                "eps.solar.nominal_efficiency": rows[0]["eps.solar.nominal_efficiency"],
+                "eps.solar.effective_efficiency": rows[0]["eps.solar.efficiency"],
+            },
+            "events": {
+                "fault_count": len(faults),
+                "degradation_count": 1 if degradation else 0,
+                "fault_active_samples": fault_samples,
+            },
+            "trace_rows": len(rows),
+        }
+        labels = {
+            "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}],
+            "fault_labels": [dict(f) for f in faults],
+        }
+        summary["physics_backend"] = "project_reference"
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id, "physics_backend": "project_reference"})
+
+    def iter_samples(self, spec, n_steps, times):
+        from components.solar_panel.degradation import SolarPanelDegradation
+        from components.solar_panel.builder import (
+            SolarPanelState,
+            build_nominal_solar_panel_config,
+            compute_solar_power,
+            step_solar_tracking,
+        )
+
+        target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
+        mode = str(target.get("mode") or "nominal")
+        sim = spec.get("simulation") if isinstance(spec.get("simulation"), Mapping) else {}
+        params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
+        task_id = str(spec.get("task_id", "solar_panel_task"))
+        case_id = str((spec.get("metadata") or {}).get("case_id", "case_000")) if isinstance(spec.get("metadata"), Mapping) else "case_000"
+
+        times = iter(times)
+        next(times)  # Initial state is emitted at zero.
         panel_count = int(params.get("panel_count", 1))
         deployment_fraction = self._clamp01(params.get("deployment_fraction", 1.0))
         degradation_payload = self._solar_degradation_payload(spec)
@@ -253,18 +317,10 @@ class SolarPanelAdapter:
         tracking = bool(params.get("enable_tracking", False))
         faults = self._runtime_fault_payloads(spec)
 
-        rows: list[dict[str, Any]] = []
-        power_values: list[float] = []
-        incidence_values: list[float] = []
-        eclipse_samples = 0
-        fault_samples = 0
-        energy_wh = 0.0
 
         def row_at(time_s: float, sample_index: int, power_w: float, shadow: float, sun_b: tuple[float, float, float], fault_multiplier: float, fault_active: bool) -> dict[str, Any]:
             incidence = max(0.0, self._dot(self._unit3(state.normal_b), self._unit3(sun_b)))
             health = "fault_active" if fault_active else ("degraded" if degradation else "nominal")
-            power_values.append(power_w)
-            incidence_values.append(incidence)
             return {
                 "task_id": task_id,
                 "case_id": case_id,
@@ -300,10 +356,10 @@ class SolarPanelAdapter:
         sun_b = self._sun_vector(params, sample_index)
         base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
         multiplier, fault_active = self._fault_multiplier(faults, t)
-        rows.append(row_at(0.0, 0, base_power * multiplier, shadow, sun_b, multiplier, fault_active))
+        yield row_at(0.0, 0, base_power * multiplier, shadow, sun_b, multiplier, fault_active)
 
-        while t < duration_s - 1e-12:
-            dt = min(sample_s, duration_s - t)
+        for next_time in times:
+            dt = next_time - t
             shadow = self._shadow_factor(params, t, sample_index)
             sun_b = self._sun_vector(params, sample_index)
             if tracking:
@@ -312,50 +368,9 @@ class SolarPanelAdapter:
                 base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
             multiplier, fault_active = self._fault_multiplier(faults, t)
             power_w = max(0.0, base_power * multiplier)
-            if shadow <= 1e-12:
-                eclipse_samples += 1
-            if fault_active:
-                fault_samples += 1
-            energy_wh += power_w * dt / 3600.0
             t += dt
             sample_index += 1
-            rows.append(row_at(t, sample_index, power_w, shadow, sun_b, multiplier, self._faults_active(faults, t)))
-
-        summary = {
-            "task_id": task_id,
-            "case_id": case_id,
-            "status": "complete",
-            "duration_s": duration_s,
-            "sample_s": sample_s,
-            "target_level": "component",
-            "target_name": "solar_panel",
-            "capability_id": self.capability_id,
-            "mode": mode,
-            "qoi": {
-                "eps.solar.initial_array_power_w": power_values[0],
-                "eps.solar.final_array_power_w": power_values[-1],
-                "eps.solar.min_array_power_w": min(power_values),
-                "eps.solar.max_array_power_w": max(power_values),
-                "eps.solar.energy_generated_wh": energy_wh,
-                "eps.solar.mean_incidence_cos": sum(incidence_values) / max(1, len(incidence_values)),
-                "eps.solar.eclipse_fraction": eclipse_samples / max(1, len(rows) - 1),
-                "eps.solar.nominal_max_power_w": nominal_max_power_w,
-                "eps.solar.effective_max_power_w": config.max_power_w,
-                "eps.solar.nominal_efficiency": nominal_efficiency,
-                "eps.solar.effective_efficiency": config.efficiency,
-            },
-            "events": {
-                "fault_count": len(faults),
-                "degradation_count": 1 if degradation else 0,
-                "fault_active_samples": fault_samples,
-            },
-            "trace_rows": len(rows),
-        }
-        labels = {
-            "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}],
-            "fault_labels": [dict(f) for f in faults],
-        }
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+            yield row_at(t, sample_index, power_w, shadow, sun_b, multiplier, self._faults_active(faults, t))
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)

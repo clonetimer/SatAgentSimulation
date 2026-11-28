@@ -24,14 +24,17 @@ modes:
     supported: true
     degradation_types: [pressure_decay, outlet_aging]
 parameters:
+  mass_flow_profile_kg_s: {type: 'array[number]', unit: kg/s, required: false}
+  leak_rate_kg_s: {type: number, unit: kg/s, required: false, default: 0, min: 0}
   physics_backend:
     type: string
     enum: [project_reference, basilisk_native]
     unit: none
     required: false
     default: project_reference
-    description: Native mode records nominal constant mass withdrawal from official FuelTank on a 10 kg free carrier. Pressure, thermodynamics, events, required mission couplings and depletion are unsupported. Scheduling values must be below 2**52 nanoseconds, with complete intervals and at most 100000 steps. Native mass-flow arithmetic must remain finite and normal. Default project_reference retains the engineering pressure model.
+    description: Native mode records official FuelTank on a 10 kg free carrier with a constant withdrawal request and optional cutoff at a positive residual. Pressure, thermodynamics, events, required mission couplings and complete depletion are unsupported. Scheduling values must be below 2**52 nanoseconds, with complete intervals and at most 100000 steps. Native mass-flow arithmetic must remain finite and normal. Default project_reference retains the engineering pressure model.
   capacity_kg: {type: number, unit: kg, required: false, default: 3.0, min: 0.000001}
+  unusable_residual_kg: {type: number, unit: kg, label: 不可用残余量, required: false, default: 0, min: 0}
   initial_mass_kg: {type: number, unit: kg, required: false, default: 2.0, min: 0.0}
   full_pressure_pa: {type: number, unit: Pa, required: false, default: 2500000.0, min: 0.0}
   dry_pressure_pa: {type: number, unit: Pa, required: false, default: 150000.0, min: 0.0}
@@ -42,6 +45,9 @@ simulation_parameters:
 outputs:
   trace:
   - name: propulsion.fuel_tank.propellant_mass_kg
+    unit: kg
+    dtype: number
+  - name: propulsion.fuel_tank.usable_mass_kg
     unit: kg
     dtype: number
   - name: propulsion.fuel_tank.pressure_pa
@@ -100,8 +106,8 @@ integration_contract:
   limitations: [Independent component model; system coupling requires the propulsion capability.]
 backend_profiles:
   basilisk_native:
-    parameter_names: [physics_backend, capacity_kg, initial_mass_kg, mass_flow_kg_s]
-    summary: Official Basilisk FuelTank on an explicit free carrier with prescribed constant mass withdrawal; no pressure model.
+    parameter_names: [physics_backend, capacity_kg, initial_mass_kg, mass_flow_kg_s, unusable_residual_kg]
+    summary: Official Basilisk FuelTank on an explicit free carrier with a constant withdrawal request and optional outlet cutoff at the configured residual; no pressure model.
     modes:
       nominal: {supported: true}
     simulation_parameters:
@@ -113,6 +119,7 @@ backend_profiles:
       - {name: propulsion.fuel_tank.mass_rate_kg_s, unit: kg/s, dtype: number}
       - {name: propulsion.fuel_tank.max_mass_kg, unit: kg, dtype: number}
       - {name: propulsion.fuel_tank.commanded_mass_flow_kg_s, unit: kg/s, dtype: number}
+      - {name: propulsion.fuel_tank.usable_mass_kg, unit: kg, dtype: number}
       summary:
       - {name: propulsion.fuel_tank.final_mass_kg, unit: kg}
       - {name: propulsion.fuel_tank.consumed_mass_kg, unit: kg}
@@ -139,7 +146,7 @@ backend_profiles:
       uses_legacy_runner: false
       basilisk_required: true
     known_physics_limits:
-    - Constant mass withdrawal uses the official fuelLeakRateInMsg; it applies no thrust and supplies no pressure or thermal state.
+    - Prescribed withdrawal uses the official fuelLeakRateInMsg. A positive residual enables outlet limiting each integration step. This fixture applies no thrust and supplies no pressure or thermal state.
     - Constant-volume 0.1 m radius zero-offset tank on a free 10 kg carrier is a fixture, not installation geometry or mission coupling.
     integration_contract:
       schema_version: sat-sim.capability-integration.v1
@@ -147,4 +154,4 @@ backend_profiles:
       implementation_class: official_basilisk_native
       couplings: {supported: [], unsupported: ["*"]}
       limitations:
-      - Nominal constant prescribed mass withdrawal only; no pressure, depletion, fault, thermodynamics or mission coupling.
+      - Nominal constant withdrawal request with optional residual floor; no pressure, complete depletion, fault, thermodynamics or mission coupling.

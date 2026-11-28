@@ -23,7 +23,9 @@
   </script>
   <link rel="stylesheet" href="/assets/styles.css?v=p9n4-result-history-1">
   <link rel="stylesheet" href="/assets/continuous.css?v=0.7.8">
-  <link rel="stylesheet" href="/assets/compact-workbench.css?v=dt-preflight-replay">
+  <link rel="stylesheet" href="/assets/compact-workbench.css?v=dt-compact-trial">
+  <link rel="stylesheet" href="/assets/mission-icons.css">
+  <link rel="stylesheet" href="/assets/mission-display.css">
   <link rel="stylesheet" href="/assets/satellite-scene.css?v=p9m4-d-review-5">
 </head>
 <body data-active-view="wizard">
@@ -319,16 +321,17 @@
     <main id="wizardView" class="wizard-view app-view">
       <section class="wizard-shell" aria-label="快速仿真">
         <header class="wizard-header">
-          <h1>快速仿真</h1>
+          <div class="mission-heading"><h1>快速仿真</h1><p id="missionCurrentStep"></p></div>
+          <div class="mission-orbit" aria-hidden="true"><i></i><span class="mission-icon" data-icon="satellite"></span></div>
           <div class="wizard-header-actions"><button id="wizardRealtimeBackBtn" class="button button-ghost hidden" type="button">返回仿真步骤</button><button id="wizardSceneShortcutBtn" class="button button-secondary" type="button">卫星数字场景</button><button id="wizardAdvancedBtn" class="button button-secondary" type="button">专业建模</button></div>
         </header>
         <ol id="wizardProgress" class="wizard-progress" aria-label="仿真步骤进度"></ol>
+        <div class="mission-content">
         <div id="wizardConversation" class="wizard-conversation" role="log" aria-live="polite" aria-label="仿真配置步骤"></div>
         <div id="wizardOptions" class="wizard-options" aria-label="当前步骤选项"></div>
         <section id="wizardConfigSections" class="wizard-config-sections hidden" aria-label="仿真参数、事件和输出">
           <div class="wizard-config-graph-action">
-            <span>需要更直观地检查任务流程？可以在原生拖拽画布中查看节点与端口。</span>
-            <button id="wizardOpenGraphFromConfigBtn" class="button button-secondary" type="button">用图形方式查看流程</button>
+            <button id="wizardOpenGraphFromConfigBtn" class="button button-secondary" type="button" title="在画布中查看节点与端口">用图形方式查看流程</button>
           </div>
           <details id="wizardParametersPanel" class="wizard-config-panel">
             <summary>模型参数（按需调整）</summary>
@@ -354,9 +357,8 @@
           </details>
           <details id="wizardFaultPanel" class="wizard-config-panel"><summary>故障与事件</summary><p class="wizard-panel-help">设置故障何时发生、持续多久以及作用幅度。所有故障类型均来自当前模型已注册的事件目录。</p><p id="wizardNativeAdcsFaultNote" class="wizard-panel-help hidden">ADCS 当前仅开放 5 类已通过官方 Basilisk 2.11.0 物理 A/B 的故障与退化。它们用于工程仿真验证，不代表飞行硬件标定或飞行验证；未通过门禁的事件不会出现在此处。</p><div id="wizardEventHost"></div></details>
           <details id="wizardOutputPanel" class="wizard-config-panel"><summary>结果指标与曲线</summary>
-            <p class="wizard-panel-help">先按观察目的添加推荐曲线，不需要理解技术字段。每组曲线都来自当前仿真对象实际注册的输出。</p>
             <section class="wizard-output-section" aria-label="观测指标">
-              <div class="wizard-output-heading"><div><h3>结果指标</h3><p>用于概括仿真表现；与时序曲线分开选择。</p></div><span id="wizardQoiSelectionSummary">已选 0 项</span></div>
+              <div class="wizard-output-heading"><div><h3 title="用于运行摘要，可与时序曲线分开选择">结果指标</h3></div><span id="wizardQoiSelectionSummary">已选 0 项</span></div>
               <div id="wizardQoiChoices" class="wizard-qoi-choices"></div>
             </section>
             <section class="wizard-curve-section" aria-label="时序曲线">
@@ -399,6 +401,7 @@
           <p class="wizard-panel-help">应用配置后，请检查运行参数、输出和事件；正式校验通过后即可运行。</p>
         </section>
         <section id="wizardTaskWorkspace" class="wizard-task-workspace hidden" aria-label="对话式任务管理">
+          <div id="missionTaskStates"></div>
           <div class="wizard-task-toolbar">
             <label class="search-box"><span aria-hidden="true">⌕</span><input id="wizardTaskSearch" type="search" aria-label="搜索已保存任务" placeholder="搜索任务名称或仿真对象…"></label>
             <select id="wizardTaskStatus" aria-label="任务状态筛选"><option value="">全部任务状态</option><option value="READY">就绪</option><option value="QUEUED">排队</option><option value="RUNNING">运行中</option><option value="COMPLETED">已完成</option><option value="FAILED">失败</option><option value="CANCELLED">已取消</option></select>
@@ -422,6 +425,7 @@
           <div class="wizard-footer-actions"><button id="wizardBackBtn" class="button button-ghost" type="button" disabled>上一步</button><button id="wizardResetBtn" class="button button-ghost" type="button">重新开始</button></div>
         </div>
         <div id="wizardNotice" class="wizard-notice" role="status" aria-live="polite"></div>
+        </div>
       </section>
     </main>
 
@@ -841,11 +845,13 @@
           <button class="result-tab" data-result-tab="artifacts">制品</button>
         </div>
         <div id="resultOverview" class="result-content active" data-result-panel="overview">
+          <div id="missionTrends" class="mission-trends"></div>
           <div id="metricGrid" class="metric-grid"></div>
           <div id="validationCard" class="validation-card"></div>
         </div>
         <div id="resultCharts" class="result-content" data-result-panel="charts">
-          <div class="chart-axis-note">横轴为仿真时间，最多显示4条曲线。</div>
+          <div class="chart-frame chart-drag-frame" title="横轴为仿真时间；从左向右拖动可缩放时间范围"><canvas id="telemetryChart" width="760" height="360" aria-label="遥测曲线，可用鼠标从左向右拖选时间范围"></canvas><div id="chartDragSelection" class="chart-drag-selection hidden" aria-hidden="true"></div></div>
+          <div id="chartLegend" class="chart-legend"></div>
           <details class="compact-chart-selection"><summary class="compact-section-summary">选择曲线</summary><div id="chartControls" class="chart-controls"></div></details>
           <details class="compact-chart-options"><summary class="compact-section-summary" id="compactChartOptionsLabel">归一化趋势 · 时间与显示</summary><div class="chart-window-controls" aria-label="曲线时间范围">
             <label>纵轴显示 <select id="chartScaleMode" aria-label="曲线纵轴显示方式"><option value="trend">多参量趋势（分别归一化）</option><option value="absolute">原始数值（同单位比较）</option></select></label>
@@ -856,9 +862,6 @@
           </div></details>
           <div id="chartWindowStatus" class="chart-window-status" role="status" aria-live="polite">选择运行后可查看曲线时窗。</div>
           <p id="chartTelemetryCoverage" class="chart-axis-note" role="status">加载结果后显示本次曲线覆盖范围和是否抽样；概览不替代完整数据集。</p>
-          <div class="chart-frame chart-drag-frame"><canvas id="telemetryChart" width="760" height="360" aria-label="遥测曲线，可用鼠标从左向右拖选时间范围"></canvas><div id="chartDragSelection" class="chart-drag-selection hidden" aria-hidden="true"></div></div>
-          <div class="chart-drag-help">拖动曲线可缩放时间范围，不修改原始数据。</div>
-          <div id="chartLegend" class="chart-legend"></div>
         </div>
         <div id="resultEvents" class="result-content" data-result-panel="events"><div id="resultEventList" class="timeline"></div></div>
         <div id="resultTraceability" class="result-content" data-result-panel="traceability">
@@ -1121,6 +1124,7 @@
         </aside>
 
         <section class="interactive-console">
+          <ol id="boundedSessionPhases" class="session-phases" aria-label="限时实时会话进度"></ol>
           <div class="interactive-status-strip">
             <div><span>状态</span><strong id="interactiveState">未选择</strong></div>
             <div><span>归档状态</span><strong id="interactiveArchiveStatus">—</strong></div>
@@ -1206,6 +1210,17 @@
               <summary>新建持续会话 <span>推荐配置优先，工程参数按需展开</span></summary>
             <p class="continuous-muted">无需编写脚本。后端固定使用已注册的 Basilisk 原生整星能力。</p>
             <form id="continuousCreateForm" autocomplete="off">
+              <fieldset><legend>整星任务模式</legend>
+                <label>初始任务模式<select data-native-group="mission" data-native-key="mission_mode"><option value="observation">观测</option><option value="downlink">数传</option><option value="standby">待机</option><option value="safe">安全</option></select></label>
+                <label>观测请求<select data-native-group="mission" data-native-key="mission_payload_request"><option value="auto">按任务模式</option><option value="on_request">请求执行</option><option value="off_request">取消请求</option></select></label>
+                <label>数传请求<select data-native-group="mission" data-native-key="mission_downlink_request"><option value="auto">按任务模式</option><option value="on_request">请求执行</option><option value="off_request">取消请求</option></select></label>
+              </fieldset>
+              <fieldset><legend>姿控工作模式与参考姿态</legend>
+                <label>姿态反馈<select data-native-group="adcs" data-native-key="adcs_control_mode"><option value="inertial_pointing">惯性指向</option><option value="coast">关闭姿态反馈</option></select></label>
+                <label>参考姿态 MRP 第1分量<input data-native-group="adcs" data-native-key="reference_mrp_x" type="number" min="-1" max="1" step="any" value="0" required></label>
+                <label>参考姿态 MRP 第2分量<input data-native-group="adcs" data-native-key="reference_mrp_y" type="number" min="-1" max="1" step="any" value="0" required></label>
+                <label>参考姿态 MRP 第3分量<input data-native-group="adcs" data-native-key="reference_mrp_z" type="number" min="-1" max="1" step="any" value="0" required></label>
+              </fieldset>
               <p id="continuousCreationPolicy" class="continuous-muted" role="status">正在读取服务器创建能力…</p>
               <button id="continuousImportOfflineConfigBtn" class="button button-secondary" type="button">从当前离线整星配置导入修改项</button>
               <p id="continuousOfflineConfigStatus" class="continuous-muted" role="status">导入前核对差异与实时支持范围；不会自动创建会话。</p>
@@ -1451,6 +1466,7 @@
                     <label>载荷散热器面积（m²）<input data-native-group="thermal" data-native-key="payload_radiator_area_m2" type="number" min="0" max="5" step="any" value="0.25" required></label>
                     <label>电池加热器标称功率（W）<input data-native-group="thermal" data-native-key="battery_heater_power_w" type="number" min="0" max="100" step="any" value="12" required></label>
                     <label>电池加热器设定温度（K）<input data-native-group="thermal" data-native-key="battery_heater_setpoint_k" type="number" min="240" max="310" step="any" value="286" required></label>
+                    <label>蓄电池初始温度（K）<input data-native-group="thermal" data-native-key="initial_battery_temp_k" type="number" min="220" max="320" step="any" value="290" required></label>
                     <label>载荷初始温度（K）<input data-native-group="thermal" data-native-key="initial_payload_temp_k" type="number" min="220" max="340" step="any" value="292" required></label>
                     <label>通信设备初始温度（K）<input data-native-group="thermal" data-native-key="initial_comm_temp_k" type="number" min="230" max="335" step="any" value="295" required></label>
                     <label>推进设备初始温度（K）<input data-native-group="thermal" data-native-key="initial_propulsion_temp_k" type="number" min="220" max="350" step="any" value="292" required></label>
@@ -1483,6 +1499,7 @@
           </section>
         </aside>
         <div class="continuous-main">
+          <ol id="continuousSessionPhases" class="session-phases" aria-label="持续实时会话进度"></ol>
           <section class="continuous-card">
             <div class="section-heading compact"><h2 id="continuousStatusHeading" tabindex="-1">运行与安全状态</h2><span id="continuousRuntimeMode" class="status-chip status-muted">未就绪</span></div>
             <div class="continuous-metrics">
@@ -1624,7 +1641,7 @@
                 <label>目标姿态 MRP σ₂<input id="continuousSigma2" type="number" min="-1" max="1" step="0.01" value="0"></label>
                 <label>目标姿态 MRP σ₃<input id="continuousSigma3" type="number" min="-1" max="1" step="0.01" value="0"></label>
               </div>
-              <div id="continuousModeFields" class="continuous-dynamic-fields hidden"><label>运行模式<select id="continuousMode"><option value="standby">待机</option><option value="inertialPoint">惯性定向</option><option value="safe">安全模式</option></select></label></div>
+              <div id="continuousModeFields" class="continuous-dynamic-fields hidden"><label>运行模式<select id="continuousMode"><option value="standby">待机</option><option value="observation">观测</option><option value="downlink">数传</option><option value="inertialPoint">观测与数传（兼容）</option><option value="safe">安全模式</option></select></label></div>
               <div id="continuousControlFields" class="continuous-dynamic-fields hidden"><label>控制使能<select id="continuousControlEnabled"><option value="true">启用</option><option value="false">禁用</option></select></label></div>
               <div id="continuousFaultFields" class="continuous-dynamic-fields hidden">
                 <label>故障模式<select id="continuousFault"><option value="rw_friction">反作用轮摩擦</option><option value="rw_jam">反作用轮卡滞</option><option value="sensor_bias">传感器偏置</option></select></label>
@@ -1857,8 +1874,13 @@
   <script>window.SAT_SIM_STATIC_VERSION = "0.7.8";</script>
   <script src="/assets/object-config-panel.js?v=p9d-1" defer></script>
   <script src="/assets/object-run-results.js?v=p9e-1" defer></script>
-  <script src="/assets/archive-replay.js" defer></script>
-  <script src="/assets/app.js?v=dt-preflight-replay" defer></script>
+  <link rel="stylesheet" href="/assets/archive-flight.css?v=3"><link rel="stylesheet" href="/assets/configuration-preview.css?v=1">
+  <script src="/assets/live-scenes.js?v=archive-config-2" defer></script>
+  <script src="/assets/live-object-view.js?v=archive-config-2" defer></script>
+  <script src="/assets/archive-scene-chart.js?v=1" defer></script>
+  <script src="/assets/archive-replay.js?v=archive-config-2" defer></script>
+  <script src="/assets/mission-display.js" defer></script>
+  <script src="/assets/app.js?v=dt-visual-workbench" defer></script>
   <script src="/assets/evaluation-workspace.js?v=p9b1" defer></script>
   <script src="/assets/continuous.js?v=dt-preflight-replay" defer></script>
   <script src="/assets/compact-workbench.js?v=dt-help" defer></script>

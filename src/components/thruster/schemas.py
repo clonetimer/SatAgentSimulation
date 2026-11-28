@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+TRANSIENT_FIELDS = ("valve_open_delay_s", "valve_close_delay_s", "thrust_rise_time_s", "thrust_fall_time_s")
+
 
 @dataclass(frozen=True)
 class ThrusterCommandConfig:
@@ -27,6 +29,7 @@ class ThrusterPhysicalConfig:
     thr_blowdown_coeff: tuple = ()
     isp_blowdown_coeff: tuple = ()
     labels: tuple = ()
+    valve_transients: tuple[tuple[float, float, float, float], ...] = ()
 
 
 @dataclass(frozen=True)

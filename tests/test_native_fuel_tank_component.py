@@ -66,7 +66,7 @@ def test_native_withdrawal_exports_official_recording_and_field_provenance(monke
     assert [row[PREFIX + "max_mass_kg"] for row in result.trace_rows] == list(recorded["capacity"][::10])
     for row in result.trace_rows:
         assert {name for name in row if name.startswith(PREFIX)} == {
-            PREFIX + name for name in ("propellant_mass_kg", "mass_rate_kg_s", "max_mass_kg", "commanded_mass_flow_kg_s")
+            PREFIX + name for name in ("propellant_mass_kg", "mass_rate_kg_s", "max_mass_kg", "commanded_mass_flow_kg_s", "usable_mass_kg")
         }
         assert row[PREFIX + "mass_rate_kg_s"] == -0.001
         assert row[PREFIX + "max_mass_kg"] == 3.0
@@ -113,6 +113,21 @@ def test_matching_rounded_steps_run_on_a_fractional_native_grid():
     assert result.summary["qoi"][PREFIX + "final_mass_kg"] == pytest.approx(1.99937, abs=1e-13)
 
 
+@pytest.mark.parametrize("reserve", [0.9965, 0.9995, 1.0, 1.1])
+def test_native_fuel_tank_stops_withdrawal_at_residual_on_a_dense_grid(reserve):
+    pytest.importorskip("Basilisk")
+    spec = fuel_tank_spec(initial_mass_kg=1.0, mass_flow_kg_s=0.03, unusable_residual_kg=reserve)
+    spec["simulation"].update(duration_s=0.5, sample_s=0.1, step_s=0.1)
+    result = FuelTankAdapter().run(spec)
+    masses = [row[PREFIX + "propellant_mass_kg"] for row in result.trace_rows]
+    rates = [row[PREFIX + "mass_rate_kg_s"] for row in result.trace_rows[1:]]
+    assert masses == pytest.approx([1.0 - min(0.003 * i, max(0.0, 1.0 - reserve)) for i in range(6)])
+    assert rates == pytest.approx([(right - left) / 0.1 for left, right in zip(masses, masses[1:])], abs=1e-12)
+    assert rates[-1] == 0
+    assert result.trace_rows[-1][PREFIX + "usable_mass_kg"] == pytest.approx(0.0, abs=1e-14)
+    assert all(row[PREFIX + "commanded_mass_flow_kg_s"] == 0.03 for row in result.trace_rows)
+
+
 @pytest.mark.parametrize("parameters,path", [
     ({"capacity_kg": 0}, "capacity_kg"),
     ({"capacity_kg": float("inf")}, "capacity_kg"),
@@ -129,6 +144,7 @@ def test_matching_rounded_steps_run_on_a_fractional_native_grid():
     ({"initial_mass_kg": 1.01, "mass_flow_kg_s": 1.0}, "mass_flow_kg_s"),
     ({"mass_flow_kg_s": 5e-324}, "mass_flow_kg_s"),
     ({"mass_flow_kg_s": 1e-12}, "mass_flow_kg_s"),
+    ({"unusable_residual_kg": 3.1}, "unusable_residual_kg"),
     ({"full_pressure_pa": 2.5e6}, "full_pressure_pa"),
     ({"dry_pressure_pa": 1.5e5}, "dry_pressure_pa"),
     ({"mass_flow_profile_kg_s": []}, "mass_flow_profile_kg_s"),
@@ -326,7 +342,7 @@ def test_native_fuel_tank_runs_through_sealed_bundle(tmp_path, legacy):
         assert result.summary["qoi"][PREFIX + "consumed_mass_kg"] == 0.0
     contract = json.loads((Path(prepared.bundle_root) / "runtime" / "capability_contract.json").read_text())["contract"]
     assert contract["selected_physics_backend"] == "basilisk_native"
-    assert set(contract["parameters"]) == {"physics_backend", "capacity_kg", "initial_mass_kg", "mass_flow_kg_s"}
+    assert set(contract["parameters"]) == {"physics_backend", "capacity_kg", "initial_mass_kg", "mass_flow_kg_s", "unusable_residual_kg"}
     assert {row["name"] for row in contract["outputs"]["summary"]} == set(result.summary["qoi"])
     assert {row["name"] for row in contract["outputs"]["trace"]} == {
         name for name in result.trace_rows[0] if name.startswith(PREFIX)

@@ -23,6 +23,8 @@ modes:
   nominal:
     supported: true
 parameters:
+  solar_efficiency: {type: number, min: 0, max: 1, label: 太阳阵转换效率}
+  thruster_power_w: {type: number, min: 0, unit: W, label: 推进负载功率}
   battery_capacity_wh:
     type: number
     required: false

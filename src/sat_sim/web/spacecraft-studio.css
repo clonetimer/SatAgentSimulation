@@ -1,0 +1,366 @@
+/* Model browser, including its subsystem and equipment views. */
+body:has(#model:not([hidden])) {color-scheme:dark;background:#091927;color:#e7f1f5;min-height:100vh}
+body:has(#model:not([hidden])) header{background:#091927;border-bottom:1px solid #344c5d;padding-inline:3vw}
+main:has(#model:not([hidden])){max-width:1620px;padding:22px clamp(16px,3vw,52px) 35px}
+#model{--edge:#344c5d;--pale:#afc4d0;--accent:#87e2d2}
+#model .heading{align-items:end;margin-bottom:18px}
+#model h1{font-size:clamp(29px,3.5vw,50px);line-height:1.24;margin-top:3px}
+#modelTitle:focus{outline:none}
+#model small,#model label,#model .field,#model .muted,#model .caption span{color:var(--pale)}
+#model .columns{gap:0;grid-template-columns:minmax(0,2.25fr) minmax(310px,1fr);background:#102536;border:1px solid var(--edge);border-radius:7px;overflow:hidden;align-items:stretch}
+#model .viewport{border-radius:0;background:#0d2131}.viewport-head #objectTitle{font-size:19px}
+#model .viewport-head,#model .caption{padding:10px 18px}
+#model .viewport-head{border-bottom:1px solid #283e4e}
+#model .caption{justify-content:flex-end;gap:12px;background:#102435}
+#model .caption span{margin-right:auto;order:-1}
+#model .segments,#aspectControls{display:flex;gap:2px;background:#112536;border:1px solid var(--edge);padding:3px;border-radius:5px}
+#model .segments button,#aspectControls button{color:var(--pale);background:transparent;border:0;border-radius:3px}
+#model .segments button[aria-pressed=true],#aspectControls [aria-pressed=true]{color:#092b2b;background:var(--accent)}
+#aspectControls button{font-size:13px;padding:4px 10px}
+#model .stage:has(#craft:not([hidden])){aspect-ratio:2;max-height:none;background:radial-gradient(ellipse,#193549,#0b1c2b)}
+#model #craft{height:100%;width:100%;object-fit:contain}
+#model #craft.plan-view{padding:8%}
+#model .craft-callout{display:flex;align-items:center;gap:5px;color:#d8f7f4;background:#0c2534f2;border:1px solid #648d93;font-size:13px;line-height:1.35;padding:4px 10px;border-radius:3px;z-index:1}
+#model .craft-callout:before{content:'';position:absolute;right:100%;width:clamp(17px,5.5vw,94px);border-top:1px solid #8cd2c6}
+#model .craft-callout:after{content:'';position:absolute;right:calc(100% + clamp(17px,5.5vw,94px));width:6px;height:6px;background:#a2f1dd;border-radius:50%;box-shadow:0 0 0 3px #153744}
+#model #wheelPick{left:61%;top:44%}#model #batteryPick{left:61%;top:60%}
+#subsystems{background:#0c1e2d;padding:14px 18px 18px;border-top:1px solid var(--edge)}
+#subsystems h2{font-size:15px;margin-bottom:9px}
+#systemRail{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#systemRail button{padding:9px 2px;color:#cce1e7;border:1px solid #344d5c;background:#122b3c;border-radius:4px;display:grid;justify-items:center;gap:4px;font-size:14px}
+#systemRail button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#14343c}
+#inspector{padding:clamp(14px,1.6vw,24px);border-left:1px solid var(--edge);background:#122939;min-width:0}
+#systemDetail h2{font-size:24px;margin-bottom:4px}
+.studio-equipment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:14px 0}
+.studio-equipment button{background:#102534;border:1px solid #375263;display:flex;align-items:center;gap:7px;color:#daeaef;font-size:14px;padding:6px;border-radius:4px;text-align:left}
+.studio-equipment .comp-thumb{width:clamp(40px,4vw,62px);flex:none;border-radius:3px}
+.studio-link,#deviceStudio{display:inline-block;color:#a6dfd8;text-underline-offset:4px}
+#modelTrail {align-items:center;flex-wrap:wrap;gap:0;color:var(--pale);font-size:14px}
+#modelTrail > * + *::before{content:'›';margin-inline:9px;color:#859eab}
+#modelTrail a{color:var(--accent);text-underline-offset:3px}
+@media(max-width:480px){header nav{gap:1px}header nav button{padding-inline:8px}}
+body:has(#model:not([hidden])) #notice:not(:empty){background:#163041;color:white}
+@media(max-width:900px){#model .columns{grid-template-columns:minmax(0,1.65fr) minmax(265px,1fr)}.studio-equipment button{flex-direction:column;text-align:center}}
+@media(max-width:760px){#model .columns{grid-template-columns:1fr}#inspector{border-left:0;border-top:1px solid var(--edge)}#model .heading{gap:8px}#model .segments button{padding:6px 10px}#systemRail{grid-template-columns:repeat(3,minmax(0,1fr))}#systemRail button{display:flex;align-items:center;justify-content:center;padding:6px}#subsystems,#model .viewport-head,#model .caption{padding:8px 12px}#model .craft-callout{padding:3px 6px;font-size:12px}.studio-equipment button{flex-direction:row;text-align:left}#model .craft-callout:before{width:8vw}#model .craft-callout:after{right:calc(100% + 8vw)}}
+
+#energyReplay {display:grid;grid-template-columns:minmax(0,2.25fr) minmax(235px,1fr);color:#e7f1f5;background:#102536;border-radius:7px;overflow:hidden;margin-bottom:12px}
+.energy-scene {position:relative;display:grid;place-items:center;background:#0b1d2b;min-width:0;padding-bottom:44px}
+#energyArt {width:100%;height:clamp(190px,32vh,340px);background:center/contain no-repeat url(spacecraft-structure.webp)}
+[data-view=power] #energyArt {height:auto;aspect-ratio:2.95;background:url(workbench-components.webp) center 8.5%/100% 448% no-repeat}
+[data-view=battery] #energyArt {width:min(90%,290px);height:auto;aspect-ratio:1;background:url(spacecraft-equipment.webp) 66.6667% 0/400% 300% no-repeat}
+.energy-path {position:absolute;left:12px;bottom:6px;display:flex;align-items:center;gap:6px;color:#b7cbd1}
+.energy-path button {color:#deeeef;border-color:#436173;background:#132938;padding:3px 12px}
+.energy-path [aria-pressed=true]{border-color:#83d5c6;color:#a7eddf;background:#183b40}
+.energy-inspector {padding:clamp(14px,2vw,28px);border-left:1px solid #375263}
+.energy-inspector small {color:#afc4d0}
+.energy-inspector dl {grid-template-columns:1fr auto;gap:10px}
+.energy-inspector dd {color:#a2e8da;font-variant-numeric:tabular-nums}
+.energy-inspector meter {width:100%}
+.flow-caption {display:none}
+[data-view=power] .flow-caption {display:flex;width:100%;justify-content:space-around;color:#bedfdc;font-size:14px}
+@media(max-width:760px){#energyReplay{grid-template-columns:1fr}.energy-inspector dl{margin:4px 0;gap:2px}.energy-inspector{border-left:0}.energy-inspector h2{font-size:19px}.energy-inspector meter{height:10px}}
+.replay-entry,.comp-detail .studio-link{color:#a6dfd8;text-underline-offset:4px}
+.replay-entry{border:1px solid #50777b;border-radius:4px;padding:7px 12px;text-decoration:none}
+#catalogStage{background:#102536;border:1px solid #365365;display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,1.25fr);align-items:start;border-radius:6px;overflow:hidden}
+#catalogStage figure{margin:0;padding:22px;background:#0c2131;display:grid;justify-items:center;color:#b3cbd5}
+#catalogStage figure .comp-thumb{width:min(100%,300px)}
+#catalogStage figure+div{padding:20px}
+#catalogStage h3{font-size:15px;color:#aacbd0;margin-bottom:4px}
+#catalogStage ul{display:flex;flex-wrap:wrap;gap:5px 18px;padding:0;margin-top:4px;list-style:none}
+.system-board{grid-column:1/-1;padding:20px;display:flex;flex-wrap:wrap;gap:12px}
+.system-board h2{width:100%}
+.system-board a{flex:1;min-width:135px;display:grid;justify-items:center;gap:5px;padding:12px;color:#dbf3f0;background:#112c3c;text-decoration:none;border:1px solid #3d5b68;border-radius:4px}
+.system-board .comp-thumb{width:min(100%,185px)}
+#deviceLinks{margin:16px 0;display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px}
+#deviceLinks a{color:#a6dfd8;text-underline-offset:3px}
+@media(max-width:650px){#catalogStage{grid-template-columns:1fr}#catalogStage figure .comp-thumb{width:155px}.system-board{padding:10px}.system-board a{min-width:112px}}
+#objectPhysics{margin:12px 0;color:#dbe9eb}#physicalFields,#timeFields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr))}
+#physicalFields{background:#112838;border-color:#365363;max-height:50vh;overflow:auto;margin-top:8px}#physicalFields label{margin:0;color:#bdd4dd}#physicalFields input,#physicalFields select{color:#deedf2;background:#0b1b29;border-color:#456071}
+#objectDialog{color-scheme:light;width:min(620px,94vw);border:1px solid #42616c;border-radius:8px;padding:0}#objectDialog::backdrop{background:#071b29ad}#objectDialog output{display:block;font-size:15px}#objectDialog form{border:0}
+:is(#liveDesign,#liveMonitor){padding:16px;background:#102536;color:#e7f1f5;border-radius:6px}:is(#liveDesign,#liveMonitor) div{min-height:90px;display:grid;place-items:center;background:repeating-linear-gradient(0deg,transparent,transparent 21px,#314655 22px),#0d2130;color:#afc4d0}:is(#liveDesign,#liveMonitor) small{color:#b5cbd3}:is(#liveDesign,#liveMonitor) footer{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+#physicalFields details{grid-column:1/-1}#physicalFields details[open] label{margin-block:8px}
+#confirmedValues dl{max-height:32vh;overflow:auto;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);font-size:14px}
+#confirmedValues dd{overflow-wrap:anywhere}:is(#liveDesign,#liveMonitor) a{display:block;color:#a6dfd8;margin-top:8px}
+#confirmedValues .confirmed-assembly{max-width:100%;overflow-x:auto}
+#confirmedValues dt{overflow-wrap:anywhere}
+#editModelParameters{background:#183748;color:#d1e9ef;border-color:#476778}
+#physicsDialog{width:min(800px,94vw);max-height:85vh;background:#102535;color:#dbebee;border:1px solid #486876;border-radius:12px;padding:22px}#physicsDialog::backdrop{background:#091522bd}#physicsDialog .heading{margin:0}#objectPhysics>summary{display:none}#physicalFields section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}#physicsBody #physicalFields{display:block;padding:0;border:0;max-height:60vh}#physicsBody select{margin-bottom:12px}.wheel-instance{grid-column:1/-1}.wheel-instance fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border:1px solid #37515f;border-radius:6px;margin:8px 0 14px}.wheel-instance legend{color:#94dbd3}#referenceFields dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px}#referenceFields dd{margin:0;font-variant-numeric:tabular-nums}
+[data-wheel-group="0"] #physicalFields label[data-wheel-group]:not([data-wheel-group="0"]),[data-wheel-group="1"] #physicalFields label[data-wheel-group]:not([data-wheel-group="1"]),[data-wheel-group="2"] #physicalFields label[data-wheel-group]:not([data-wheel-group="2"]){display:none}#confirmedValues table{width:100%;font-size:13px;border-collapse:collapse}#confirmedValues th,#confirmedValues td{text-align:left;padding:6px;border-bottom:1px solid #ccd9dd;overflow-wrap:anywhere}#physicalFields [aria-label="装机实例"]{grid-column:1/-1;width:auto;justify-self:start}
+#catalogStage .device-structure{padding:0;background:#061b25;align-self:stretch;align-content:start}.device-structure nav{display:flex;align-items:center;gap:6px;width:100%;padding:12px;background:#102535}.device-structure nav strong{margin-right:auto}.device-structure button[aria-pressed=true]{border-color:#69d7cc;color:#9defe0}.structure-art{position:relative;width:min(100%,520px);aspect-ratio:1;display:grid;place-items:center}.structure-art img{width:100%;height:100%;object-fit:contain}.layer-callout{position:absolute;right:2%;padding:2px 6px;background:#0b202de8;color:#bcf3e9;border:1px solid #3f7076;border-radius:3px;font-size:13px}.device-structure figcaption{padding:8px;font-size:12px}
+.system-cutaway{flex-basis:100%;width:100%}.system-cutaway>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;padding:12px}.system-cutaway a{display:grid;text-align:center;background:#0c2131;padding:6px}.system-cutaway img{width:100%;height:100px;object-fit:contain}
+.wheel-readout{grid-column:1/-1;color:#89e0d5;padding-block:12px;font-variant-numeric:tabular-nums}[data-wheel-group="1"] .wheel-readout,[data-wheel-group="2"] .wheel-readout{display:none}
+#physicalFields .wheel-readout{font-weight:500;font-family:inherit;font-size:15px;line-height:1.45;padding:8px 0;border-top:1px solid #355060}#modelStudios #physicalFields{max-height:none;overflow:visible;padding:12px}.part-tabs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}.part-tabs button,.structure-art button.layer-callout{color:#b1d6dd;background:#102735;border:1px solid #49616b}.part-tabs button[aria-pressed=true],.structure-art button[aria-pressed=true]{color:#b7f4e9;border-color:#69cfc0;background:#173a40}.structure-art button.layer-callout{padding:3px 7px;font-size:13px}
+:is(#liveDesign,#liveMonitor) a.live-launch{display:inline-block;padding:10px 16px;background:#abeadd;color:#102d34;border-radius:5px;font-weight:600;text-decoration:none}#modeNote{display:block;color:#445b6b;margin:4px 0 12px}
+:is(#liveDesign,#liveMonitor) footer button{background:#173848;color:#e4f8f3;border:1px solid #698e9d}:is(#liveDesign,#liveMonitor) footer button:first-child{background:#9de7d9;color:#102e32}:is(#liveDesign,#liveMonitor) label{color:#cfe5e9}:is(#liveDesign,#liveMonitor) canvas{width:100%;height:auto;background:#102536}#timeFields details{grid-column:1/-1}#timeFields details label{margin:8px 0}
+#liveDesign footer button.live-check-configuration{background:#173848;color:#e4f8f3}
+#liveDesign footer button.live-create-session{background:#9de7d9;color:#102e32}
+
+:is(#liveDesign,#liveMonitor) .live-scene-stage{display:flex;align-items:center;background:#0d2030;border-radius:6px;overflow:hidden}
+:is(#liveDesign,#liveMonitor) .live-scene-stage>.comp-thumb{width:clamp(52px,14%,96px);height:auto;aspect-ratio:1;flex:none;margin-left:8px}
+:is(#liveDesign,#liveMonitor) .live-scene-stage>canvas{min-width:0;flex:1}
+:is(#liveDesign,#liveMonitor) .live-frame-status{margin:0 0 7px;color:#b8ced8;font-size:.8rem;font-variant-numeric:tabular-nums}
+:is(#liveDesign,#liveMonitor) .live-flight{background:#0d2030;border-radius:6px;overflow:hidden}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals{display:grid;grid-template-columns:minmax(0,1fr)}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals.is-combined{grid-template-columns:repeat(2,minmax(0,1fr))}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals>section{display:flex;flex-direction:column;min-width:0;padding:10px 12px}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals.is-combined>[data-flight-attitude]{border-inline-start:1px solid #365568}
+:is(#liveDesign,#liveMonitor) .live-flight [hidden]{display:none}
+:is(#liveDesign,#liveMonitor) .live-flight h4{margin:0;display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;font-size:.96rem}
+:is(#liveDesign,#liveMonitor) .live-flight h4 small{color:#b8ced8;font-size:.76rem;font-weight:400}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals canvas{display:block;max-width:360px;margin:auto;background:transparent}
+:is(#liveDesign,#liveMonitor) .live-ground-link,:is(#liveDesign,#liveMonitor) .live-attitude-error{margin:0;color:#bccbd6;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-ground-link::before{content:'';display:inline-block;width:1.2em;vertical-align:middle;margin-inline-end:.5em;border-block-start:2px solid}
+:is(#liveDesign,#liveMonitor) .live-ground-link[data-ground-state="active"]{color:#78daca}
+:is(#liveDesign,#liveMonitor) .live-ground-link[data-ground-state="inactive"]::before{border-block-start-style:dashed}
+:is(#liveDesign,#liveMonitor) .live-ground-link:is([data-ground-state="missing"],[data-ground-state="unavailable"])::before{display:none}
+:is(#liveDesign,#liveMonitor) .live-solar{padding:10px 12px}
+:is(#liveDesign,#liveMonitor) .live-flight-visuals:not([hidden])+.live-solar{border-block-start:1px solid #365568}
+:is(#liveDesign,#liveMonitor) .live-solar-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+:is(#liveDesign,#liveMonitor) .live-solar-metrics p{margin:0;color:#b8ced8;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-solar-metrics strong{display:block;color:#9ee2d7;font-size:1.06rem;font-variant-numeric:tabular-nums}
+:is(#liveDesign,#liveMonitor) .live-solar[data-illumination="sunlit"] [data-solar-light]{color:#ffd182}
+:is(#liveDesign,#liveMonitor) .live-solar[data-illumination="penumbra"] [data-solar-light]{color:#e7bb9e}
+:is(#liveDesign,#liveMonitor) .live-solar[data-illumination="umbra"] [data-solar-light]{color:#b4c1ed}
+:is(#liveDesign,#liveMonitor) .live-solar [data-solar-power]{color:#78daca}
+:is(#liveDesign,#liveMonitor) .live-solar canvas{display:block;margin:6px 0 0;background:transparent}
+:is(#liveDesign,#liveMonitor) .live-power{background:#0d2030;border-radius:6px;padding:12px;min-width:0}
+:is(#liveDesign,#liveMonitor) .live-power-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+:is(#liveDesign,#liveMonitor) .live-power p{margin:0;color:#b8ced8;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-power strong{font-variant-numeric:tabular-nums}
+:is(#liveDesign,#liveMonitor) .live-power-soc strong{display:inline-block;margin-inline-start:5px;color:#78daca;font-size:1.15rem}
+:is(#liveDesign,#liveMonitor) [data-battery-state]{color:#b8ced8;font-size:.85rem}
+:is(#liveDesign,#liveMonitor) [data-battery-state="charging"]{color:#78daca}
+:is(#liveDesign,#liveMonitor) [data-battery-state="discharging"]{color:#efd095}
+:is(#liveDesign,#liveMonitor) .live-power-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:6px;align-items:start;border-block-start:1px solid #365568;margin-block:9px 4px;padding-block-start:7px}
+:is(#liveDesign,#liveMonitor) .live-power-metrics strong{display:block;font-size:.92rem}
+:is(#liveDesign,#liveMonitor) .live-power-generation strong{color:#efd095}
+:is(#liveDesign,#liveMonitor) .live-power-load strong{color:#b8c5f2}
+:is(#liveDesign,#liveMonitor) .live-power canvas{display:block;margin:0;background:transparent}
+.live-branch-power dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.25rem,1fr));gap:8px;margin:8px 0}
+.live-branch-power dl section{padding:5px 0;border-block-start:1px solid #365568}
+.live-branch-power dt{font-size:.8rem;color:#b8ced8}
+.live-branch-power dd{margin:2px 0 0;font-variant-numeric:tabular-nums}
+.live-branch-power p:empty{display:none}
+:is(#liveDesign,#liveMonitor) .live-mission{background:#0d2030;border-radius:6px;padding:12px}
+.live-actuator-view{background:#0d2030;border-radius:6px;padding:clamp(12px,2vw,24px);color:#c2d7e0}
+.live-actuator-view header{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px}
+.live-actuator-view strong{color:#a6dfd8;font-size:1.2rem}
+.live-actuator-view [data-switch-policy],.live-actuator-view [data-switch-event]{font-size:.85rem}
+.live-actuator-view [data-switch-event]{margin:6px 0 0;overflow-wrap:anywhere}
+.live-actuator-view dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:12px 20px;margin:16px 0 0}
+.live-actuator-view dl div{border-top:1px solid #365568;padding-top:10px}
+.live-actuator-view dd{margin:4px 0 0;color:#edf5f7;font-weight:650;font-variant-numeric:tabular-nums}
+:is(#liveDesign,#liveMonitor) .live-mission-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
+:is(#liveDesign,#liveMonitor) .live-mission-heading p{display:flex;align-items:baseline;gap:6px 10px;flex-wrap:wrap;margin:0;color:#b8ced8;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-mission-heading strong{color:#edf5f7;font-size:1.15rem}
+:is(#liveDesign,#liveMonitor) .live-mission-heading [data-mission-protection]{color:#efd095;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-mission table{width:100%;margin:10px 0 0;border-collapse:collapse;font-size:.84rem}
+:is(#liveDesign,#liveMonitor) .live-mission th,:is(#liveDesign,#liveMonitor) .live-mission td{border:0;border-block-start:1px solid #365568;padding:7px 5px;text-align:start}
+:is(#liveDesign,#liveMonitor) .live-mission :is(th,td):first-child{padding-inline-start:0}
+:is(#liveDesign,#liveMonitor) .live-mission :is(th,td):last-child{padding-inline-end:0}
+:is(#liveDesign,#liveMonitor) .live-mission thead th{color:#b8ced8;font-weight:400}
+:is(#liveDesign,#liveMonitor) .live-mission tbody td{color:#c2d7e0}
+:is(#liveDesign,#liveMonitor) .live-mission [data-execution][data-active]{color:#78daca;font-weight:650}
+:is(#liveDesign,#liveMonitor) .live-mission [data-execution][data-active]::before{content:'';display:inline-block;width:.45em;height:.45em;margin-inline-end:.4em;border-radius:50%;background:currentColor;vertical-align:.13em}
+:is(#liveDesign,#liveMonitor) .live-transfer{border-block-start:1px solid #365568;padding:12px 0 0}
+:is(#liveDesign,#liveMonitor) .live-transfer p{margin:0;color:#c2d7e0;font-size:.82rem}
+:is(#liveDesign,#liveMonitor) .live-transfer strong{display:block;color:#edf5f7;font-size:1rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+:is(#liveDesign,#liveMonitor) .live-transfer-heading{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
+:is(#liveDesign,#liveMonitor) .live-transfer-heading [data-transfer-state]{font-size:.9rem}
+:is(#liveDesign,#liveMonitor) .live-transfer-flow{display:flex;align-items:center;gap:8px;flex:1 1 160px;max-width:270px}
+:is(#liveDesign,#liveMonitor) .live-transfer-flow i{position:relative;flex:1;height:2px;min-width:20px;background:#466170}
+:is(#liveDesign,#liveMonitor) .live-transfer-flow i::before{content:'';position:absolute;right:0;top:-3px;width:6px;height:6px;border-right:2px solid currentColor;border-top:2px solid currentColor;transform:rotate(45deg)}
+:is(#liveDesign,#liveMonitor) .live-transfer.is-delivering i{background:#5bb9af;color:#9ee2d7}
+:is(#liveDesign,#liveMonitor) .live-transfer.is-delivering i::after{content:'';position:absolute;inset:-2px 6px auto 0;height:6px;background:radial-gradient(circle at 3px 3px,#9ee2d7 2.5px,transparent 3px);animation:live-transfer-packet .9s linear infinite}
+@keyframes live-transfer-packet{to{transform:translateX(100%)}}
+@media(prefers-reduced-motion:reduce){:is(#liveDesign,#liveMonitor) .live-transfer.is-delivering i::after{animation:none}}
+:is(#liveDesign,#liveMonitor) .live-transfer-metrics{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:8px 16px;margin:12px 0 6px}
+:is(#liveDesign,#liveMonitor) .live-transfer-metrics small{font-size:.76rem}
+:is(#liveDesign,#liveMonitor) .live-transfer-rate strong{color:#78daca}
+:is(#liveDesign,#liveMonitor) .live-transfer-store strong{color:#efd095}
+:is(#liveDesign,#liveMonitor) .live-transfer canvas{display:block;margin:0;background:#0d2030;border-radius:5px}
+:is(#liveDesign,#liveMonitor) select[aria-label]{margin:8px 0;color:#e1eef3;background-color:#163244;border-color:#567789}
+body:has(#liveWorkspace:not([hidden])){color-scheme:dark;background:#091927;color:#e7f1f5;min-height:100vh}
+body:has(#liveWorkspace:not([hidden])) header{background:#091927;border-bottom:1px solid #344c5d;color:#e7f1f5}
+body:has(#liveWorkspace:not([hidden])) header a{color:#a6dfd8}
+main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,3vw,48px) 35px}
+#liveWorkspace .heading h1{margin:0;color:#edf5f7}
+#liveWorkspace .heading a{color:#a6dfd8}
+#liveMonitor{padding:clamp(10px,2vw,24px)}
+#liveMonitor h3{font-size:.86rem;margin:0;color:#b8ced8;font-weight:500}
+#liveMonitor>p{margin:3px 0 10px}
+#liveMonitor>p:empty{display:none}
+#liveMonitor footer{row-gap:9px;align-items:center}
+#liveMonitor .live-mode-command{display:flex;align-items:center;gap:5px;margin-inline-start:auto;max-width:100%}
+#liveMonitor .live-mode-command select{width:auto;min-width:5em;margin:0}
+#liveMonitor .live-open-command{margin-inline-start:auto}
+#liveMonitor .live-command-status{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin:0 0 10px;color:#c6dae5;font-size:.84rem}
+#liveMonitor .live-command-status strong{color:#eaf4f7}
+#liveMonitor .live-command-status p{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#liveMonitor .live-command-status p:empty{display:none}
+#liveMonitor .live-command-status [data-command-effect]{color:#a6dfd8}
+#liveMonitor .live-command-dialog{color-scheme:dark;width:min(29rem,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:14px;background:#142635;color:#ebf5f7;border:1px solid #526c7e;border-radius:8px;overscroll-behavior:contain}
+#liveMonitor .live-command-dialog::backdrop{background:#07121cc4}
+#liveMonitor .live-command-dialog header{position:static;display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px;padding:0;border:0;background:transparent;color:inherit}
+#liveMonitor .live-command-dialog h3{margin:0;color:inherit}
+#liveMonitor .live-command-dialog form{background:transparent;border:0;padding:0;margin:0;border-radius:0}
+#liveMonitor .live-command-dialog form>*+*{margin-block-start:8px}
+#liveMonitor .live-command-dialog :is(input,select,button){box-sizing:border-box;min-width:0;background:#1a3142;color:#edf7fa;border:1px solid #617e90}
+#liveMonitor .live-command-dialog :is(input,select){width:100%;margin:0}
+#liveMonitor .live-command-dialog button[type=submit]{background:#a9e5d8;color:#102b36;font-weight:650}
+#liveMonitor .live-command-dialog button:disabled{opacity:.55}
+#liveMonitor .live-command-dialog [hidden],#liveMonitor .live-command-dialog p:empty{display:none}
+#liveMonitor .live-command-dialog p{color:#c1d5df;font-size:.84rem}
+#liveMonitor .live-command-dialog [data-command-error]{color:#ffbbb0}
+#liveMonitor .live-command-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:8px}
+#liveMonitor [data-attitude] .live-command-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+#liveMonitor select[aria-label="观测对象与遥测量"]{width:auto;max-width:100%}
+#liveMonitor .live-flight-visuals canvas{max-width:480px}
+:is(.live-earth,.live-attitude-3d){position:relative;display:grid;flex:1;min-height:270px;margin-block:6px;background:radial-gradient(ellipse at center,#152f46,#0d2030 76%);border-radius:5px;overflow:hidden}
+#liveMonitor :is(.live-earth,.live-attitude-3d) canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;margin:0;background:transparent;touch-action:none;cursor:grab}
+#liveMonitor :is(.live-earth,.live-attitude-3d) canvas:active{cursor:grabbing}
+#liveMonitor :is(.live-earth,.live-attitude-3d) canvas:focus-visible{outline:2px solid #a4dfd7;outline-offset:-3px}
+.live-attitude-axis{position:absolute;transform:translate(4px,-80%);font-size:.8rem;font-weight:650;pointer-events:none;text-shadow:0 1px 3px #091927}
+.live-earth-controls{position:absolute;inset:auto 6px 5px auto;display:flex;gap:4px}
+#liveMonitor .live-earth-controls button{padding:4px 7px;background:#173448;color:#edf5f7;border:1px solid #547189;font-size:.78rem}
+.live-earth-note{margin:0 0 3px;color:#b8ced8;font-size:.73rem}
+#liveMonitor .live-view-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+#liveMonitor .live-view-toolbar button,#liveMonitor .live-mobile-views button{background:#173848;color:#e4f8f3;border:1px solid #698e9d}
+#liveMonitor .live-mobile-views{display:none}
+#liveMonitor .live-primary-display.is-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(214px,23%);gap:12px}
+#liveMonitor .is-overview .live-flight{display:flex;flex-direction:column;border:1px solid #365568}
+#liveMonitor .is-overview .live-flight-visuals{flex:1;min-height:clamp(300px,48vh,490px)}
+#liveMonitor .is-overview .live-flight-visuals>section{padding:14px clamp(12px,1.5vw,24px)}
+#liveMonitor .live-overview-status{display:grid;grid-template-columns:minmax(0,1fr);align-content:stretch;justify-self:stretch;width:100%;min-width:0;gap:0;padding:0 12px;background:#0d2030;border:1px solid #365568;border-radius:6px}
+#liveMonitor .live-overview-status button{width:100%;min-width:0;padding:7px 15px 7px 0;position:relative;text-align:start;white-space:normal;color:#c2d7e0;background:transparent;border:0;border-radius:0}
+#liveMonitor .live-overview-status button+button{border-block-start:1px solid #365568}
+#liveMonitor .live-overview-status button::after{content:'›';position:absolute;inset-inline-end:2px;inset-block-start:10px;color:#9bd6d3;font-size:1.2rem}
+#liveMonitor .live-overview-status button:hover:not(:disabled){background:#132a3b}
+#liveMonitor .live-overview-status button:focus-visible{outline-offset:-1px}
+#liveMonitor .live-overview-status span,#liveMonitor .live-overview-status strong,#liveMonitor .live-overview-status small{display:block}
+#liveMonitor .live-overview-status span{font-size:.82rem}
+#liveMonitor .live-overview-status strong{color:#edf5f7;font-size:clamp(1.04rem,1.7vw,1.45rem);font-variant-numeric:tabular-nums}
+#liveMonitor .live-overview-status small{color:#a6dfd8}
+#liveMonitor .live-overview-status [data-overview-detail="spacecraft-attitude"] strong{font-size:.82rem}
+#liveMonitor .live-overview-status button:disabled::after{display:none}
+#liveMonitor .live-mission-legend{display:flex;flex-wrap:wrap;gap:10px 18px;font-size:.8rem;margin:10px 0 0}
+#liveMonitor .live-mission-legend span:first-child{color:#78daca}
+#liveMonitor .live-mission-legend span:last-child{color:#efd095}
+#liveMonitor .live-mission canvas{display:block;margin:0;background:transparent}
+@media(max-width:760px){
+  #liveMonitor .live-primary-display.is-overview{grid-template-columns:minmax(0,1fr);gap:8px}
+  #liveMonitor .is-overview .live-flight-visuals{min-height:auto}
+  #liveMonitor .live-overview-status{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #liveMonitor .live-overview-status button{padding-block:7px}
+  #liveMonitor .live-overview-status button:nth-child(-n+2){border-block-start:0}
+  #liveMonitor .live-overview-status button:nth-child(even){border-inline-start:1px solid #365568;padding-inline-start:9px}
+  #liveMonitor .live-overview-status button:nth-child(odd)::after{inset-inline-end:8px}
+  #liveMonitor .live-overview-status [data-overview-detail="spacecraft-attitude"]{grid-column:1/-1}
+}
+:is(#liveDesign,#liveMonitor) .live-thermal{background:#0d2030;border-radius:6px;padding:clamp(10px,2.5vw,22px);min-width:0}
+.live-thermal-heading,.live-thermal-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.live-thermal-heading p,.live-thermal-metrics p{margin:0;color:#b8ced8;font-size:.83rem}
+.live-thermal-heading strong,.live-thermal-metrics strong{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+[data-thermal-temp]{color:#78daca;font-size:clamp(1.25rem,2.4vw,2.15rem)}
+[data-thermal-heater]{color:#c2d7e0;font-size:clamp(1rem,1.7vw,1.4rem)}
+[data-thermal-heater][data-active],[data-thermal-heat]{color:#efd095}
+[data-thermal-radiator]{color:#b8c5f2}
+.live-thermal-metrics{border-block-start:1px solid #365568;margin-block:10px 5px;padding-block-start:8px}
+.live-battery-heat{grid-template-columns:repeat(auto-fit,minmax(8rem,1fr))}
+.live-battery-heat small{grid-column:1/-1}
+.live-battery-heat p:last-of-type strong{color:#efd095}
+.live-thermal-metrics[hidden]{display:none}
+:is(#liveDesign,#liveMonitor) .live-thermal canvas{display:block;margin:0;background:transparent}
+@media(max-width:540px){
+  :is(.live-earth,.live-attitude-3d){min-height:230px}
+  #liveMonitor .live-mobile-views{display:flex;gap:5px;padding:8px 10px 0}
+  #liveMonitor .live-mobile-views button{padding:4px 10px;font-size:.82rem}
+  #liveMonitor .live-mobile-views button[aria-pressed="true"]{color:#102e32;background:#a4dfd7}
+  #liveMonitor .is-overview .live-flight-visuals>[data-flight-attitude]{border:0}
+  #liveMonitor .is-overview .live-flight[data-mobile-flight="attitude"] [data-flight-orbit],
+  #liveMonitor .is-overview .live-flight[data-mobile-flight="orbit"] [data-flight-attitude]{display:none}
+  #liveMonitor .is-overview .live-flight-visuals>section{padding-block:7px}
+  #liveMonitor .live-open-command{margin-inline-start:0}
+  :is(#liveDesign,#liveMonitor) .live-scene-stage>.comp-thumb{display:none}
+  :is(#liveDesign,#liveMonitor) .live-flight-visuals.is-combined{grid-template-columns:minmax(0,1fr)}
+  :is(#liveDesign,#liveMonitor) .live-flight-visuals.is-combined>[data-flight-attitude]{border-inline-start:0;border-block-start:1px solid #365568}
+  :is(#liveDesign,#liveMonitor) .live-transfer-metrics{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);column-gap:8px}
+  :is(#liveDesign,#liveMonitor) .live-transfer-metrics strong{font-size:.875rem;line-height:1.4}
+}
+@media(max-width:360px){
+  :is(#liveDesign,#liveMonitor) .live-transfer-metrics strong{font-size:.75rem}
+  :is(#liveDesign,#liveMonitor) .live-solar-metrics{gap:6px}
+  :is(#liveDesign,#liveMonitor) .live-solar-metrics p{font-size:.75rem}
+  :is(#liveDesign,#liveMonitor) .live-solar-metrics strong{font-size:.83rem}
+  :is(#liveDesign,#liveMonitor) .live-mission table{font-size:.77rem}
+  :is(#liveDesign,#liveMonitor) .live-power-soc strong{font-size:1rem}
+}
+
+.reference-filters{display:flex;flex-wrap:wrap;gap:10px 18px;margin:12px 0 6px}
+.reference-filters label{display:grid;gap:4px}
+.reference-filters label{min-width:0;max-width:100%}
+#referenceFields dd{overflow-wrap:anywhere}
+#referenceFields dl{grid-template-columns:fit-content(65%) minmax(0,1fr)}
+#referenceFields dt{overflow-wrap:anywhere}
+#physicsDialog #closePhysics{color:#102535;background:#b6e6df;border-color:#8bc9c1}
+.installed-settings,.device-settings-links{margin-top:1rem;border-top:1px solid #38515e;padding-top:.7rem}
+.installed-settings summary,.device-settings-links summary{cursor:pointer}
+.installed-settings details{margin:.7rem 0}
+.installed-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.7rem;padding:.65rem 0}
+.installed-grid label,.installed-grid output{display:block}
+.installed-readout{min-width:0;padding:.55rem .7rem;background:#132c3b;border-radius:6px;color:#bcd3db;font-size:.875rem;overflow-wrap:anywhere}
+.installed-grid .installed-readout output{margin:.15rem 0 0;color:#e1f2f4;font-size:1rem;line-height:1.4;font-weight:600;font-variant-numeric:tabular-nums}
+.installed-grid input,.installed-grid select{width:100%;box-sizing:border-box;color:#deedf2;background:#0b1b29;border-color:#456071}
+.installed-settings>p{color:#bdd4dd;font-size:.875rem}
+.power-branch-editor{grid-column:1/-1;min-width:0;margin:0;padding:10px 12px;border:1px solid #416170;border-radius:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:8px 12px}
+.power-branch-editor legend{color:#a5e7da;padding-inline:5px}
+.power-branch-editor[hidden]{display:none}
+.data-queue-streams{grid-column:1/-1;display:grid;gap:.6rem}
+.data-queue-streams:empty{display:none}
+[data-numbered-mode-hidden],[data-transmitter-mode-hidden]{display:none!important}
+.data-queue-streams fieldset{min-width:0;margin:0;padding:0 .65rem;border:1px solid #416170;border-radius:6px}
+.pdu-branch-options{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:.65rem}
+#physicalFields .pdu-branch-options input[type=checkbox]{width:auto;margin:0 .45rem 0 0;accent-color:#8bc9c1}
+.power-branch-editor summary{cursor:pointer;color:#bcd3db}
+#physicsBody #physicalFields>section select{margin-bottom:0}
+#physicsBody #physicalFields>section>details{padding-block:.5rem}
+#physicalFields .parameter-reset{color:#e6f3f5;background:#233e4f;border-color:#557485}
+#physicalFields .parameter-reset:hover{background:#304e60}
+#physicalFields .downlink-fault-options section{margin-top:10px}
+.transmitter-modulation-help{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.875rem}
+.transmitter-modulation-help p{flex-basis:100%;margin:0;color:#bdd4dd}
+.transmitter-modulation-help a{color:#99dfd5}
+.link-budget-panel{grid-column:1/-1;display:grid;gap:14px;min-width:0}
+.link-budget-panel fieldset{margin:0;min-width:0;padding:10px 14px 14px;border:1px solid #38515e;border-radius:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px}
+.link-budget-panel legend{color:#deedf2;padding:0 6px}
+.link-budget-help{grid-column:1/-1;margin:0;color:#bdd4dd;font-size:.875rem}
+.link-budget-entry{min-width:0;display:grid;align-content:start;gap:4px}
+.link-budget-entry>small{color:#a9c6d0;line-height:1.45;overflow-wrap:anywhere}
+.link-budget-entry>small span{display:block}
+#physicalFields:has(>.link-budget-panel:not([hidden])){max-height:none;overflow:visible}
+#physicalFields>.part-tabs{order:-1}
+#catalogStage.link-budget-stage{grid-template-columns:minmax(0,1fr);padding:clamp(12px,2vw,22px)}
+#catalogStage.link-budget-stage #physicalFields{max-height:none;overflow:visible;padding:clamp(10px,2vw,20px)}
+#physicalFields label[data-transmitter-inactive] input:disabled,
+#physicalFields label[data-transmitter-inactive] select:disabled{color:#afc5ce;background:#182b38;cursor:default;opacity:1}
+.device-settings-links a{display:inline-block;margin:.5rem 1rem 0 0;color:#a6dfd8}
+
+.schedule-editor,.sensor-calibration{grid-column:1/-1;min-width:0}
+.schedule-editor p{color:#bdd4dd;margin:2px 0 12px}
+.schedule-editor fieldset,.sensor-calibration{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));align-items:end;gap:10px}
+.schedule-editor fieldset{min-width:0;margin:0 0 12px;padding:12px;border:1px solid #395561;border-radius:8px}
+.schedule-editor legend{color:#a5ded3;padding-inline:5px}
+#physicsDialog .schedule-editor select{margin:0}
+.schedule-editor button{justify-self:start;background:#183d41;color:#cef3ec;border:1px solid #608b89}
+
+.sensor-mounts{grid-column:1/-1;min-width:0}
+.sensor-mounts fieldset{min-width:0;margin:6px 0 0;padding:12px 16px 16px;border:1px solid #416170;border-radius:8px}
+.sensor-mounts legend{color:#a5e7da;font-weight:600;padding-inline:5px}
+.sensor-mounts p{margin:0 0 12px;color:#bfd5de}
+.sensor-mounts fieldset>div{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+
+.fusion-selection{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;padding:12px 16px;border:1px solid #416170;border-radius:8px}
+.fusion-selection legend{color:#a5e7da;font-weight:600;padding-inline:5px}
+
+.fusion-selection[hidden]{display:none}
+#attitudeSource{color:#185e59;font-weight:600;margin:8px 0}

@@ -42,6 +42,16 @@ def _safe_float_array(rec, attr: str, default: float = 0.0) -> list[float]:
     return [float(x) for x in getattr(rec, attr)]
 
 
+def battery_power_trace(row: EPSBasiliskTraceRow) -> dict[str, float]:
+    if row.battery_terminal_power_w is None:
+        return {}
+    return {
+        "eps.battery.terminal_power_w": row.battery_terminal_power_w,
+        "eps.battery.rejected_charge_w": row.battery_rejected_charge_w,
+        "eps.battery.unserved_demand_w": row.battery_unserved_demand_w,
+    }
+
+
 def _eps_public_row(row: EPSBasiliskTraceRow) -> dict[str, Any]:
     return {
         "time_s": row.time_s,
@@ -55,6 +65,9 @@ def _eps_public_row(row: EPSBasiliskTraceRow) -> dict[str, Any]:
         "eps.comm_load_enabled_w": row.comm_load_enabled_w,
         "eps.heater_load_enabled_w": row.heater_load_enabled_w,
         "eps.net_power_w": row.net_power_w,
+        **battery_power_trace(row),
+        **row.pdu_branch_power,
+        "eps.power_sink.demand_w": row.installed_load_power_w,
         "eps.load_shed_active": row.load_shed_active,
         "eps.shed_reason": row.shed_reason,
     }
@@ -63,6 +76,7 @@ def _eps_public_row(row: EPSBasiliskTraceRow) -> dict[str, Any]:
 def _eps_rows_from_recorders(rec: Mapping[str, Any], cfg: EPSBasiliskConfig, pdu: Any) -> list[EPSBasiliskTraceRow]:
     """Build EPS rows from one internally sampled Basilisk recorder group."""
     from Basilisk.utilities import macros
+    from components.pdu.native_branch_limits import branch_power_trace
 
     p_net = _safe_float_array(rec["payload"], "netPower")
     a_net = _safe_float_array(rec["adcs"], "netPower")
@@ -72,6 +86,8 @@ def _eps_rows_from_recorders(rec: Mapping[str, Any], cfg: EPSBasiliskConfig, pdu
     antenna_net = _safe_float_array(rec.get("antenna_power"), "netPower") if "antenna_power" in rec else []
     s_net = _safe_float_array(rec["solar"], "netPower")
     b_net = _safe_float_array(rec["bus"], "netPower")
+    installed_net = _safe_float_array(rec.get("installed_load"), "netPower")
+    battery_flow = rec.get("battery_power_flow")
     decision_by_time = {round(row.time_s, 9): row for row in pdu.trace}
     rows: list[EPSBasiliskTraceRow] = []
     for i, t_ns in enumerate(list(rec["battery"].times())):
@@ -94,7 +110,10 @@ def _eps_rows_from_recorders(rec: Mapping[str, Any], cfg: EPSBasiliskConfig, pdu
         heater_enabled_w = -float(h_net[i]) if len(h_net) > i else 0.0
         rw_power_w = -float(rw_net[i]) if len(rw_net) > i else 0.0
         antenna_power_w = -float(antenna_net[i]) if len(antenna_net) > i else 0.0
-        net = solar_w - bus_load_w - payload_enabled_w - adcs_enabled_w - comm_enabled_w - heater_enabled_w - rw_power_w - antenna_power_w
+        installed_demand_w = -installed_net[i] if len(installed_net) > i else 0.
+        net = solar_w - bus_load_w - payload_enabled_w - adcs_enabled_w - comm_enabled_w - heater_enabled_w - rw_power_w - antenna_power_w - installed_demand_w
+        allocated = branch_power_trace(rec, i)
+        net += allocated.get("eps.pdu.branch_limited_power_w", 0.)
         rows.append(EPSBasiliskTraceRow(
             time_s=t_s, battery_storage_j=storage_j, battery_capacity_j=capacity_j, battery_soc=soc,
             solar_power_w=solar_w, bus_load_w=bus_load_w,
@@ -109,6 +128,11 @@ def _eps_rows_from_recorders(rec: Mapping[str, Any], cfg: EPSBasiliskConfig, pdu
             battery_fault_capacity_ratio=cfg.battery_fault_capacity_ratio, solar_panel_enabled=bool(cfg.solar_panel_enabled),
             payload_enabled=payload_enabled, adcs_enabled=adcs_enabled, comm_enabled=comm_enabled, heater_enabled=heater_enabled,
             load_shed_active=load_shed, shed_reason=reason, net_power_w=net,
+            installed_load_power_w=installed_demand_w,
+            pdu_branch_power=allocated,
+            battery_terminal_power_w=float(battery_flow.terminal_power_w[i]) if battery_flow is not None else None,
+            battery_rejected_charge_w=float(battery_flow.rejected_charge_w[i]) if battery_flow is not None else None,
+            battery_unserved_demand_w=float(battery_flow.unserved_demand_w[i]) if battery_flow is not None else None,
         ))
     return rows
 
@@ -149,6 +173,11 @@ def run_eps_basilisk_scenario(
         "comm_status": ctx.modules["pdu"].commStatusOutMsg,
         "heater_status": ctx.modules["pdu"].heaterStatusOutMsg,
     }
+    if "installed_load" in ctx.modules:
+        recorder_messages["installed_load"] = ctx.modules["installed_load"].nodePowerOutMsg
+    if "battery_power_flow" in ctx.recorders:
+        recorder_messages["battery_power_flow"] = ctx.modules["battery"]
+    recorder_messages.update({key: value for key, value in ctx.modules.items() if key.startswith("branch_limit_")})
     recorder_groups = attach_grouped_message_recorders(
         sim=sim, task_name=ctx.task_name, message_handles=recorder_messages, streams=telemetry_streams
     )
@@ -178,15 +207,28 @@ def run_eps_basilisk_scenario(
             "streams": native_streams,
         }
 
-    initial_j = float(cfg.battery_capacity_wh) * 3600.0 * max(0.0, min(1.0, float(cfg.initial_soc)))
+    custom_battery = ctx.component_sources["battery"].endswith(".ComponentBatteryStorage")
+    initial_j = float(cfg.battery_capacity_wh) * 3600.0 * max(cfg.min_soc, min(cfg.max_soc, cfg.initial_soc))
     final_j = rows[-1].battery_storage_j if rows else initial_j
     reconstructed = initial_j
+    if custom_battery:
+        from components.battery.model import initialize_battery, step_battery
+        from components.battery.schemas import BatteryState
+        config = ctx.modules["battery"].config
+        state = initialize_battery(config)
     for row in rows[1:]:
+        if custom_battery:
+            capacity = row.battery_capacity_j / 3600
+            if capacity != state.capacity_wh:
+                energy = max(capacity * config.min_soc, min(capacity * config.max_soc, state.storage_wh))
+                state = BatteryState(energy, capacity, energy / capacity if capacity else 0, state.shunt_dissipated_wh)
+            state = step_battery(state, config, row.net_power_w, cfg.step_s)
+            reconstructed = state.storage_wh * 3600
+            continue
         reconstructed = max(0.0, min(float(cfg.battery_capacity_wh) * 3600.0, reconstructed + row.net_power_w * float(cfg.step_s)))
     load_shed_count = sum(1 for row in rows if row.load_shed_active)
     status = "PASS" if rows and all(row.battery_storage_j == row.battery_storage_j for row in rows) else "FAIL"
     native_modules_list = [
-        "simpleBattery.SimpleBattery",
         "simplePowerSink.SimplePowerSink",
         "ReactionWheelPower.ReactionWheelPower",
         "antennaPower.AntennaPower",
@@ -196,6 +238,12 @@ def run_eps_basilisk_scenario(
         "components.reaction_wheel.builder.build_reaction_wheel_power_node",
         "components.antenna.builder.build_antenna_power_node",
     ]
+    custom_modules = ["components.pdu.builder.PduLoadSheddingSysModel", "components.pdu.builder.ConstantDeviceRequest"]
+    if custom_battery:
+        native_modules_list.remove("components.battery.builder.build_simple_battery")
+        custom_modules.append(ctx.component_sources["battery"])
+    else:
+        native_modules_list.insert(0, "simpleBattery.SimpleBattery")
     if bool(ctx.base_parameters.get("use_native_solar_panel")):
         native_modules_list.append("simpleSolarPanel.SimpleSolarPanel")
         native_modules_list.append("components.solar_panel.builder.build_simple_solar_panel")
@@ -205,7 +253,7 @@ def run_eps_basilisk_scenario(
         basilisk_simbase_used=True,
         execute_simulation_used=True,
         native_modules=tuple(native_modules_list),
-        custom_modules=("components.pdu.builder.PduLoadSheddingSysModel", "components.pdu.builder.ConstantDeviceRequest"),
+        custom_modules=tuple(custom_modules),
         message_contracts=("PowerNodeUsageMsg", "PowerStorageStatusMsg", "PowerStorageFaultMsg", "DeviceCmdMsg", "DeviceStatusMsg"),
         duration_s=float(cfg.duration_s),
         step_s=float(cfg.step_s),

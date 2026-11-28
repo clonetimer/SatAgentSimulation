@@ -1,7 +1,8 @@
 """Pure-Python reference model for the thruster component."""
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from math import isfinite
 
 from .degradation import ThrusterDegradation
 from .degradation import apply_thruster_degradation
@@ -17,6 +18,67 @@ from .schemas import (
 
 
 G0 = 9.80665
+
+
+@dataclass
+class ThrusterTransient:
+    """Delayed valve with linear full-scale rise and fall times."""
+
+    opening_delay_s: float
+    closing_delay_s: float
+    rise_time_s: float
+    fall_time_s: float
+    time_s: float = 0.0
+    fraction: float = 0.0
+    valve_open: bool = False
+    requested: bool = False
+    transition_s: float | None = None
+
+    def __post_init__(self) -> None:
+        times = (self.opening_delay_s, self.closing_delay_s, self.rise_time_s, self.fall_time_s)
+        if not all(isfinite(value) and value >= 0 for value in times):
+            raise ValueError("阀门延迟与推力过渡时间须为有限非负数值")
+
+    def command(self, requested: bool) -> None:
+        if requested == self.requested:
+            return
+        self.requested = requested
+        self.transition_s = None
+        if requested != self.valve_open:
+            delay = self.opening_delay_s if requested else self.closing_delay_s
+            self.transition_s = self.time_s + delay
+            if not delay:
+                self._switch_valve()
+
+    def advance(self, end_s: float) -> float:
+        """Return the exact area under the normalized thrust curve in this interval."""
+        area = 0.0
+        if self.transition_s is not None and self.transition_s <= end_s:
+            area += self._ramp(self.transition_s)
+            self._switch_valve()
+        return area + self._ramp(end_s)
+
+    def _switch_valve(self) -> None:
+        self.valve_open = self.requested
+        self.transition_s = None
+        ramp_time = self.rise_time_s if self.valve_open else self.fall_time_s
+        if not ramp_time:
+            self.fraction = float(self.valve_open)
+
+    def _ramp(self, end_s: float) -> float:
+        duration = end_s - self.time_s
+        self.time_s = end_s
+        target = float(self.valve_open)
+        ramp_time = self.rise_time_s if self.valve_open else self.fall_time_s
+        if not ramp_time:
+            self.fraction = target
+            return target * duration
+        remaining = abs(target - self.fraction) * ramp_time
+        ramp_duration = min(remaining, duration)
+        next_fraction = target if remaining <= duration else self.fraction + (1 if self.valve_open else -1) * ramp_duration / ramp_time
+        area = (self.fraction + next_fraction) * ramp_duration / 2 + target * (duration - ramp_duration)
+        self.fraction = next_fraction
+        return area
 
 
 def shape_thruster_on_time(config: ThrusterCommandConfig, on: bool) -> list[float]:

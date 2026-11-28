@@ -80,6 +80,7 @@ operator:
     - comm.*
     - label.*
 parameters:
+  tx_efficiency: {type: number, min: 0.05, max: 1, label: 发射机效率}
   generated_bps:
     type: number
     unit: bit/s

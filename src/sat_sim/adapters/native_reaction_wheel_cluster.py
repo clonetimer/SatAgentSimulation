@@ -28,6 +28,7 @@ def run_native_cluster_component(spec: Mapping[str, Any]) -> SimulationResult:
         max_motor_torque_nm=params.get("max_motor_torque_nm", .02),
         max_speed_rad_s=params.get("max_speed_rad_s", 1000.),
         damping_nms=params.get("damping_nms", 1e-5),
+        drive=params,
     )
 
     commands = params.get("command_torque_nm", .01)

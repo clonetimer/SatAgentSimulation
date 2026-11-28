@@ -5,7 +5,7 @@ level: component
 domain: adcs
 target: imu
 trust_level: conformance_tested
-summary: Deterministic source-native gyro and accelerometer scale and bias model.
+summary: Gyro and accelerometer measurements with per-axis calibration, seeded white noise and bias walk, quantization and range limits.
 adapter:
   class_path: sat_sim.adapters.component_source_native_misc.ImuAdapter
   script_export: true
@@ -24,6 +24,16 @@ modes:
     supported: true
     degradation_types: [bias_drift, noise_density_growth]
 parameters:
+  measurement_period_s: {type: number, label: 测量周期, unit: s, required: false, min: 0.001}
+  measurement_delay_s: {type: number, label: 测量输出延迟, unit: s, required: false, min: 0, default: 0}
+  imu_gyro_bias_random_walk_std_rad_s_sqrt_s: {type: number, default: 0, min: 0, max: 0.01, unit: rad/s/√s}
+  imu_accel_bias_random_walk_std_m_s2_sqrt_s: {type: number, default: 0, min: 0, max: 0.1, unit: m/s²/√s}
+  imu_gyro_quantization_lsb_rad_s: {type: number, default: 0, min: 0, max: 0.1, unit: rad/s}
+  imu_accel_quantization_lsb_m_s2: {type: number, default: 0, min: 0, max: 1, unit: m/s^2}
+  imu_gyro_max_rad_s: {type: number, default: 0, min: 0, max: 1000, unit: rad/s}
+  imu_accel_max_m_s2: {type: number, default: 0, min: 0, max: 1000, unit: m/s^2}
+  imu_gyro_white_noise_std_rad_s: {type: number, default: 0.0, min: 0.0, max: 0.1, unit: rad/s}
+  imu_accel_white_noise_std_m_s2: {type: number, default: 0.0, min: 0.0, max: 1.0, unit: m/s^2}
   physics_backend:
     type: string
     enum: [project_reference, basilisk_native]
@@ -42,6 +52,15 @@ simulation_parameters:
   sample_s: {unit: s, required: true, min: 0.001}
 outputs:
   trace:
+  - name: adcs.imu.measurement_valid
+    unit: none
+    dtype: bool
+  - name: adcs.imu.measurement_age_s
+    unit: s
+    dtype: number
+  - name: adcs.imu.measurement_time_s
+    unit: s
+    dtype: number
   - name: adcs.imu.gyro_x_rad_s
     unit: rad/s
     dtype: number
@@ -92,7 +111,7 @@ source_binding:
   uses_legacy_runner: false
   basilisk_required: false
 fidelity_level: basic
-known_physics_limits: [Deterministic scale and bias model; no calibrated noise spectrum.]
+known_physics_limits: [Prescribed motion input; noise coefficients are configurable and do not establish a measured sensor spectrum.]
 lifecycle:
   status: active
   replacement: null
@@ -107,3 +126,12 @@ integration_contract:
   implementation_class: project_deterministic_model
   couplings: {supported: [], unsupported: ["*"]}
   limitations: [Independent component model; closed-loop propagation requires an ADCS capability.]
+
+backend_profiles:
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, true_gyro_rad_s, true_accel_m_s2, gyro_scale, accel_scale, gyro_bias_rad_s, accel_bias_m_s2, imu_gyro_bias_random_walk_std_rad_s_sqrt_s, imu_accel_bias_random_walk_std_m_s2_sqrt_s, imu_gyro_quantization_lsb_rad_s, imu_accel_quantization_lsb_m_s2, imu_gyro_max_rad_s, imu_accel_max_m_s2, imu_gyro_white_noise_std_rad_s, imu_accel_white_noise_std_m_s2, measurement_period_s, measurement_delay_s]
+    simulation_parameters:
+      duration_s: {unit: s, required: true, default: 10}
+      sample_s: {unit: s, required: true, default: 1}
+      solver.step_s: {unit: s, default: 1}

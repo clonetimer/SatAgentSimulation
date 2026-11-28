@@ -269,3 +269,72 @@ def test_backend_contract_rejects_python_for_unified_native_runtime() -> None:
     spec["simulation"]["backend"] = "python"
     issues = adapter.validate(spec)
     assert any(issue.code == "backend" and issue.severity == "error" for issue in issues)
+
+
+@pytest.mark.parametrize("capability_id", [ADCS_ID, WHOLE_ID])
+def test_cmg_pyramid_closes_feedback_without_wheel_motor_commands(capability_id):
+    adapter = get_adapter_for_capability(capability_id)
+    values = {"active_attitude_actuator": "cmg_pyramid"}
+    result = adapter.run(_short_spec(capability_id, values=values, duration_s=60))
+    rows = result.trace_rows
+    assert result.summary["cmg_installation"]["count"] == 4
+    assert rows[-1]["adcs.pointing_error_deg"] < rows[0]["adcs.pointing_error_deg"]
+    assert max(abs(row["adcs.cmg.body_torque_nm_x"]) for row in rows) > 0.01
+    assert any(abs(row["adcs.cmg.gimbal_angle_rad_0"]) > 0.001 for row in rows)
+    assert all(row["adcs.rw.command_torque_nm_0"] == 0 for row in rows)
+
+
+@pytest.mark.parametrize("capability_id", [ADCS_ID, WHOLE_ID])
+def test_cmg_effector_clears_stale_torque_before_spacecraft_initialization(capability_id, monkeypatch):
+    from Basilisk.architecture import messaging
+    from Basilisk.simulation import extForceTorque
+    from Basilisk.utilities import SimulationBaseClass
+
+    make_effector = extForceTorque.ExtForceTorque
+    initialize = SimulationBaseClass.SimBaseClass.InitializeSimulation
+    stale = messaging.CmdTorqueBodyMsgPayload(torqueRequestBody=[17., -13., 11.])
+    stale_message = messaging.CmdTorqueBodyMsg().write(stale)
+    initial_torques = []
+
+    def make_with_stale_buffer():
+        effector = make_effector()
+        effector.cmdTorqueInMsg.subscribeTo(stale_message)
+        effector.UpdateState(0)
+        return effector
+
+    def observe_initialization(sim, *args, **kwargs):
+        result = initialize(sim, *args, **kwargs)
+        cmg = next(model for task in sim.TaskList for model in task.TaskModels
+                   if model.ModelTag == "cmg_body_torque")
+        initial_torques.append([value[0] for value in cmg.torqueExternalPntB_B])
+        return result
+
+    monkeypatch.setattr(extForceTorque, "ExtForceTorque", make_with_stale_buffer)
+    monkeypatch.setattr(SimulationBaseClass.SimBaseClass, "InitializeSimulation", observe_initialization)
+    adapter = get_adapter_for_capability(capability_id)
+    result = adapter.run(_short_spec(capability_id, values={"active_attitude_actuator": "cmg_pyramid"},
+                                     duration_s=4.0))
+    assert initial_torques == [[0., 0., 0.]]
+    assert any(abs(row["adcs.cmg.body_torque_nm_x"]) > 0.01 for row in result.trace_rows)
+    assert all(row["adcs.rw.actual_applied_torque_nm_0"] == 0 for row in result.trace_rows)
+
+
+@pytest.mark.parametrize("capability_id", [ADCS_ID, WHOLE_ID])
+def test_second_cmg_overrides_and_numbered_trace(capability_id):
+    adapter = get_adapter_for_capability(capability_id)
+    values = {"active_attitude_actuator": "cmg_pyramid", "cmg_initial_gimbal_angle_rad": .1}
+    base = adapter.run(_short_spec(capability_id, values=values))
+    values.update(cmg_1_wheel_inertia_kg_m2=2., cmg_1_wheel_speed_rad_s=-8.,
+                  cmg_1_gimbal_rate_limit_rad_s=0., cmg_1_initial_gimbal_angle_rad=.35)
+    changed = adapter.run(_short_spec(capability_id, values=values))
+    units = changed.summary["cmg_installation"]["units"]
+    assert [u["wheel_momentum_nms"] for u in units] == [10., -16., 10., 10.]
+    for i in range(4):
+        key = f"adcs.cmg.gimbal_angle_rad_{i}"
+        assert base.trace_rows[0][key] == pytest.approx(.1)
+        assert changed.trace_rows[0][key] == pytest.approx(.35 if i == 1 else .1)
+    assert max(abs(r["adcs.cmg.gimbal_rate_rad_s_1"]) for r in base.trace_rows) > .001
+    for row in changed.trace_rows:
+        assert row["adcs.cmg.gimbal_angle_rad_1"] == pytest.approx(.35)
+        assert row["adcs.cmg.gimbal_rate_rad_s_1"] == 0.
+    assert any(abs(r["adcs.cmg.gimbal_angle_rad_0"] - .1) > .001 for r in changed.trace_rows)

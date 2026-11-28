@@ -55,7 +55,7 @@ where = ["src"]
 "" = "src"
 
 [tool.setuptools.package-data]
-"sat_sim" = ["release_manifest.json", "release_baseline.json", "web/*.html", "web/*.css", "web/*.js", "web/vendor/globe/**/*", "workbench_quantity_dictionary_*.json"]
+"sat_sim" = ["release_manifest.json", "release_baseline.json", "web/*.html", "web/*.css", "web/*.js", "web/adcs-equipment.webp", "web/adcs-plan.webp", "web/wheel-exploded.webp", "web/equipment-structure/*.webp", "web/workbench-satellite.webp", "web/spacecraft-structure.webp", "web/spacecraft-equipment.webp", "web/workbench-components.webp", "web/satellite-inorbit-model.glb", "web/vendor/globe/**/*", "workbench_quantity_dictionary_*.json"]
 "sat_sim.interactive" = ["*.json"]
 "sat_sim.schemas" = ["*.json"]
 "sat_sim.capabilities" = ["*.yaml", "*.yml"]

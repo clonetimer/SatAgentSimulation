@@ -50,6 +50,7 @@ class ThermalNetworkTraceRow:
     albedo_heat_w: float = 0.0
     earth_ir_heat_w: float = 0.0
     electrical_extracted_w: float = 0.0
+    radiator_surface: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,16 @@ class ThermalNode(sysModel.SysModel):
         self._radiation_heat_w = 0.0
         self._last_ns: int | None = None
         self.last_heat_input_w = 0.0
+        self.last_conduction_net_w = 0.0
+        self.last_radiation_net_w = 0.0
+        self.last_net_heat_w = 0.0
         self.cumulative_external_heat_energy_j = 0.0
         self.input_read_status = "VALID"
         self.input_read_error: str | None = None
 
         self.heatInMsg = messaging.PowerNodeUsageMsgReader()
         self.tempOutMsg = messaging.DeviceStatusMsg()
+        self.temperatureOutMsg = messaging.TemperatureMsg()
         self.thermalStatusOutMsg = messaging.DeviceStatusMsg()
 
     def Reset(self, CurrentSimNanos: int) -> None:
@@ -101,6 +106,9 @@ class ThermalNode(sysModel.SysModel):
         self._radiation_heat_w = 0.0
         self._last_ns = None
         self.last_heat_input_w = 0.0
+        self.last_conduction_net_w = 0.0
+        self.last_radiation_net_w = 0.0
+        self.last_net_heat_w = 0.0
         self.cumulative_external_heat_energy_j = 0.0
         self.input_read_status = "VALID"
         self.input_read_error = None
@@ -139,14 +147,16 @@ class ThermalNode(sysModel.SysModel):
         self.cumulative_external_heat_energy_j += self._heat_input_w * dt
         self._heat_input_w += self.params.internal_heat_w
         self.last_heat_input_w = float(self._heat_input_w)
+        self.last_conduction_net_w = self._conduction_in_w - self._conduction_out_w
 
         net_w = (
             self._heat_input_w
-            + self._conduction_in_w
-            - self._conduction_out_w
+            + self.last_conduction_net_w
             + self._solar_heat_w
             + self._radiation_heat_w
         )
+        self.last_radiation_net_w = self._radiation_heat_w
+        self.last_net_heat_w = net_w
 
         self.temp_k += net_w * dt / max(1e-9, self.params.thermal_capacity_j_per_k)
 
@@ -155,6 +165,9 @@ class ThermalNode(sysModel.SysModel):
         temp_msg = messaging.DeviceStatusMsgPayload()
         temp_msg.deviceStatus = int(round(self.temp_k))
         self.tempOutMsg.write(temp_msg, CurrentSimNanos, self.moduleID)
+        reading = messaging.TemperatureMsgPayload()
+        reading.temperature = self.temp_k
+        self.temperatureOutMsg.write(reading, CurrentSimNanos, self.moduleID)
 
         safe_msg = messaging.DeviceStatusMsgPayload()
         safe_msg.deviceStatus = int(safe)
@@ -169,6 +182,12 @@ class ThermalNode(sysModel.SysModel):
     @property
     def thermal_safe(self) -> bool:
         return self.params.min_temp_k <= self.temp_k <= self.params.max_temp_k
+
+    def recorder(self, period):
+        fields = ("last_heat_input_w", "last_conduction_net_w")
+        if self.name == "battery":
+            fields += ("last_radiation_net_w", "last_net_heat_w")
+        return self.logger(fields, period)
 
 
 class ThermalHeater(sysModel.SysModel):
@@ -203,7 +222,7 @@ class ThermalHeater(sysModel.SysModel):
         self.input_errors: list[str] = []
 
     def set_node(self, node: ThermalNode) -> None:
-        """Set the target thermal node (direct reference for float precision)."""
+        """Set the temperature measurement node."""
         self._node = node
 
     def subscribe_enable(self, status_msg) -> None:
@@ -213,6 +232,7 @@ class ThermalHeater(sysModel.SysModel):
 
     def Reset(self, CurrentSimNanos: int) -> None:
         self._heater_on = False
+        self._initial_ns = CurrentSimNanos
         self.enable_read_status = "VALID"
         self.enable_read_error = None
         self._power_last_ns = None
@@ -233,7 +253,9 @@ class ThermalHeater(sysModel.SysModel):
         self._power_last_ns = int(CurrentSimNanos)
         node_temp_k = self._node.temp_k if self._node else self.params.setpoint_k
 
-        if node_temp_k < self.params.on_below_k:
+        if self.params.initial_on is not None and CurrentSimNanos == self._initial_ns:
+            self._heater_on = self.params.initial_on
+        elif node_temp_k < self.params.on_below_k:
             self._heater_on = True
         elif node_temp_k > self.params.off_above_k:
             self._heater_on = False
@@ -275,14 +297,17 @@ class ThermalHeater(sysModel.SysModel):
         self.heaterOutMsg.write(heater_msg, CurrentSimNanos, self.moduleID)
 
         scale = max(0.0, float(getattr(self, 'power_scale', 1.0)))
-        self.last_electrical_power_w = abs(self.params.power_w * scale) if self._heater_on else 0.0
+        self.apply_power_allocation(CurrentSimNanos, abs(self.params.power_w * scale) if self._heater_on else 0.)
+
+    def apply_power_allocation(self, current_ns: int, electrical_power_w: float) -> None:
+        self.last_electrical_power_w = electrical_power_w
         self.last_heat_power_w = self.last_electrical_power_w * self.params.efficiency
         power_msg = messaging.PowerNodeUsageMsgPayload()
         power_msg.netPower = -self.last_heat_power_w
-        self.powerOutMsg.write(power_msg, CurrentSimNanos, self.moduleID)
+        self.powerOutMsg.write(power_msg, current_ns, self.moduleID)
         electrical_msg = messaging.PowerNodeUsageMsgPayload()
         electrical_msg.netPower = -self.last_electrical_power_w
-        self.electricalPowerOutMsg.write(electrical_msg, CurrentSimNanos, self.moduleID)
+        self.electricalPowerOutMsg.write(electrical_msg, current_ns, self.moduleID)
 
 
 class ThermalRadiator(sysModel.SysModel):
@@ -297,6 +322,7 @@ class ThermalRadiator(sysModel.SysModel):
         self._radiator_on = False
         self._node = None
         self._rejected_heat_w = 0.0
+        self.surface_result = None
         # Direct runtime mutation target for radiator fouling/blockage faults.
         self.rejection_factor: float = 1.0
 
@@ -314,6 +340,7 @@ class ThermalRadiator(sysModel.SysModel):
     def Reset(self, CurrentSimNanos: int) -> None:
         self._radiator_on = False
         self._rejected_heat_w = 0.0
+        self.surface_result = None
         self.UpdateState(CurrentSimNanos)
 
     def compute_rejection(self, node_temp_k: float) -> float:
@@ -322,6 +349,9 @@ class ThermalRadiator(sysModel.SysModel):
         # and therefore does not depend on ``_radiator_on``.
         if self.params.deployable and not self._radiator_on:
             return 0.0
+        if self.params.surface is not None:
+            self.solve_surface(max(0., self.params.surface.normal_b[2]), node_k=node_temp_k)
+            return max(0., self.surface_result[1])
 
         raw = (
             self.params.emissivity
@@ -333,6 +363,17 @@ class ThermalRadiator(sysModel.SysModel):
         factor = max(0.0, float(getattr(self, 'rejection_factor', 1.0)))
         return max(0.0, raw * factor)
 
+    def solve_surface(self, earth_view, earth_ir_w_m2=234., absorbed_shortwave_w=0., *, node_k=None):
+        from components.radiator.surface import surface_exchange
+
+        area = self.params.area_m2 * max(0., self.rejection_factor)
+        self.surface_result = surface_exchange(
+            self.params.surface, self._node.temp_k if node_k is None else node_k, area,
+            self.params.emissivity, self.sink_temp_k,
+            earth_view, earth_ir_w_m2, absorbed_shortwave_w,
+        )
+        self._rejected_heat_w = max(0., self.surface_result[1])
+
     def UpdateState(self, CurrentSimNanos: int) -> None:
         node_temp_k = self._node.temp_k if self._node else self.params.min_temp_k
 
@@ -341,7 +382,10 @@ class ThermalRadiator(sysModel.SysModel):
                 self._radiator_on = True
             elif node_temp_k < self.params.min_temp_k:
                 self._radiator_on = False
+        elif self.params.surface is not None:
+            self._radiator_on = True
 
+        self.surface_result = None
         self._rejected_heat_w = self.compute_rejection(node_temp_k)
 
         radiator_msg = messaging.DeviceStatusMsgPayload()
@@ -487,6 +531,7 @@ class ThermalPowerBridge(sysModel.SysModel):
         self.heatOutMsg = messaging.PowerNodeUsageMsg()
         self.last_electrical_input_w = 0.0
         self.last_heat_output_w = 0.0
+        self.last_heater_heat_w = 0.0
         self.cumulative_electrical_energy_j = 0.0
         self.cumulative_heat_energy_j = 0.0
         self.last_source_power_w: dict[str, float] = {}
@@ -584,6 +629,7 @@ class ThermalPowerBridge(sysModel.SysModel):
     def Reset(self, CurrentSimNanos: int) -> None:
         self.last_electrical_input_w = 0.0
         self.last_heat_output_w = 0.0
+        self.last_heater_heat_w = 0.0
         self.cumulative_electrical_energy_j = 0.0
         self.cumulative_heat_energy_j = 0.0
         self.last_source_power_w.clear()
@@ -608,6 +654,7 @@ class ThermalPowerBridge(sysModel.SysModel):
 
         electrical_w = 0.0
         heat_w = 0.0
+        heater_heat_w = 0.0
         # A recovered source must not erase an earlier invalid native interval.
         self.input_read_status = "ERROR" if self.input_error_count else "VALID"
         self.input_read_errors.clear()
@@ -629,6 +676,8 @@ class ThermalPowerBridge(sysModel.SysModel):
             source_heat_j = energy_j * efficiency
             electrical_w += average_w
             heat_w += average_w * efficiency
+            if label.startswith("heater."):
+                heater_heat_w += average_w * efficiency
             self.last_source_power_w[label] = self.last_source_power_w.get(label, 0.0) + source_w
             self.last_source_average_power_w[label] = self.last_source_average_power_w.get(label, 0.0) + average_w
             self.cumulative_source_electrical_energy_j[label] = (
@@ -640,12 +689,16 @@ class ThermalPowerBridge(sysModel.SysModel):
 
         self.last_electrical_input_w = electrical_w
         self.last_heat_output_w = heat_w
+        self.last_heater_heat_w = heater_heat_w
         self.cumulative_electrical_energy_j += electrical_w * dt
         self.cumulative_heat_energy_j += heat_w * dt
 
         output = messaging.PowerNodeUsageMsgPayload()
         output.netPower = -abs(heat_w)
         self.heatOutMsg.write(output, CurrentSimNanos, self.moduleID)
+
+    def recorder(self, period):
+        return self.logger(("last_heater_heat_w",), period)
 
 
 class ThermalNetworkSysModel(sysModel.SysModel):
@@ -668,6 +721,7 @@ class ThermalNetworkSysModel(sysModel.SysModel):
         self.eclipse_msg = eclipse_msg
         self.nodes: dict[str, ThermalNode] = {}
         self.heaters: dict[str, ThermalHeater] = {}
+        self.heaters_by_target: dict[str, list[ThermalHeater]] = {}
         self.radiators: dict[str, ThermalRadiator] = {}
         self.power_bridges: dict[str, ThermalPowerBridge] = {}
         self.solar_input: SolarHeatInput | None = None
@@ -692,8 +746,13 @@ class ThermalNetworkSysModel(sysModel.SysModel):
             for node_name, params in self.config.heaters.items():
                 if node_name in self.nodes:
                     heater = ThermalHeater(node_name, params)
-                    heater.set_node(self.nodes[node_name])
+                    sensor = params.sensor_node or node_name
+                    target = params.target_node or node_name
+                    if sensor not in self.nodes or target not in self.nodes:
+                        raise ValueError(f"{node_name} 加热器的测点或受热节点未装配")
+                    heater.set_node(self.nodes[sensor])
                     self.heaters[node_name] = heater
+                    self.heaters_by_target.setdefault(target, []).append(heater)
                     sim.AddModelToTask(task_name, heater)
 
         if self.config.radiators:
@@ -719,11 +778,10 @@ class ThermalNetworkSysModel(sysModel.SysModel):
             bridge = ThermalPowerBridge(node_name)
             for power_msg, efficiency, label in self.external_power_inputs_by_node.get(node_name, []):
                 bridge.add_power_input(power_msg, efficiency, source_label=label)
-            heater = self.heaters.get(node_name)
-            if heater is not None:
+            for heater in self.heaters_by_target.get(node_name, ()):
                 # Heater.powerOutMsg is already the deposited thermal power after
                 # heater efficiency, so no second efficiency factor is applied.
-                bridge.add_power_input(heater.powerOutMsg, 1.0, source_label=f"heater.{node_name}")
+                bridge.add_power_input(heater.powerOutMsg, 1.0, source_label=f"heater.{heater.name}")
             if bridge.powerInMsgs:
                 self.power_bridges[node_name] = bridge
                 # A node integrates the completed interval on this activation;
@@ -756,11 +814,9 @@ class ThermalNetworkSysModel(sysModel.SysModel):
         self._compute_solar()
 
         for name, node in self.nodes.items():
-            heater_on = self.heaters[name]._heater_on if name in self.heaters else False
-            heater_power = (
-                self.heaters[name].last_heat_power_w
-                if heater_on else 0.0
-            )
+            heaters = self.heaters_by_target.get(name, ())
+            heater_on = any(heater._heater_on for heater in heaters)
+            heater_power = sum(heater.last_heat_power_w for heater in heaters)
             radiator_on = self.radiators[name]._radiator_on if name in self.radiators else False
             radiator_rejected = self.radiators[name].rejected_heat_w if name in self.radiators else 0.0
 
@@ -782,6 +838,7 @@ class ThermalNetworkSysModel(sysModel.SysModel):
                 albedo_heat_w=(self.radiative_environment.last_heat.get(name, {}).get('albedo_heat_w', 0.) if self.radiative_environment else 0.),
                 earth_ir_heat_w=(self.radiative_environment.last_heat.get(name, {}).get('earth_ir_heat_w', 0.) if self.radiative_environment else 0.),
                 electrical_extracted_w=(self.radiative_environment.last_heat.get(name, {}).get('electrical_extracted_w', 0.) if self.radiative_environment else 0.),
+                radiator_surface=self.radiators[name].surface_result if name in self.radiators else None,
             ))
 
         for name, node in self.nodes.items():
@@ -829,7 +886,9 @@ class ThermalNetworkSysModel(sysModel.SysModel):
             node._radiation_heat_w += radiation_heat
 
             if name in self.radiators:
-                node._radiation_heat_w -= self.radiators[name].rejected_heat_w
+                radiator = self.radiators[name]
+                node._radiation_heat_w -= (radiator.surface_result[1] if radiator.surface_result is not None
+                                           else radiator.rejected_heat_w)
 
     def _compute_solar(self) -> None:
         if self.solar_input and self.solar_input._shadow_factor > 0:

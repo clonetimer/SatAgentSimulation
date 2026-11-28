@@ -39,7 +39,9 @@ def test_a5r_public_parameter_projection_has_zero_yaml_drift() -> None:
         declared = {str(item.name) for item in bundle.root_definition.parameters}
         assert projected == public
         assert public <= declared
-        assert set(bundle.parameter_set.values) == declared
+        assert set(bundle.parameter_set.values) == {
+            str(item.name) for item in bundle.root_definition.parameters if item.default_is_set
+        }
 
 
 def test_a5r_capability_yaml_routes_are_non_legacy_and_match_assets() -> None:

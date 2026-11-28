@@ -63,6 +63,7 @@ def test_subsample_one_step_burn_and_zero_control(commands):
     # The pulse lies entirely between output times. A sparse force integral
     # cannot distinguish this case from the zero control.
     assert all(row[PREFIX + "effective_thrust_n"] == 0 for row in result.trace_rows)
+    assert all(row[PREFIX + "actual_thrust_n"] == 0 for row in result.trace_rows)
     qoi = result.summary["qoi"]
     impulse = qoi[PREFIX + "total_impulse_ns"]
     fuel = qoi[PREFIX + "propellant_used_kg"]
@@ -72,6 +73,7 @@ def test_subsample_one_step_burn_and_zero_control(commands):
         assert fuel * 280 * 9.80665 == pytest.approx(impulse, abs=0.005)
         assert result.trace_rows[1][PREFIX + "cumulative_impulse_ns"] == 0
         assert result.trace_rows[2][PREFIX + "cumulative_impulse_ns"] == pytest.approx(0.005)
+        assert result.trace_rows[2][PREFIX + "interval_mean_thrust_n"] == pytest.approx(0.05)
     else:
         assert fuel == 0
 
@@ -88,6 +90,28 @@ def test_fractional_grid_holds_last_full_period_and_includes_endpoint():
     assert result.summary["qoi"][PREFIX + "total_impulse_ns"] == pytest.approx(0.909, abs=0.001)
 
 
+@pytest.mark.parametrize("parameter,value,time,force,impulse", [
+    ("valve_open_delay_s", 0.2, 0.4, 0.0, 0.2),
+    ("valve_close_delay_s", 0.2, 0.8, 1.0, 0.6),
+    ("thrust_rise_time_s", 0.3, 0.4, 1 / 3, 0.26),
+    ("thrust_fall_time_s", 0.3, 0.8, 2 / 3, 0.54),
+    ("valve_open_delay_s", 0.4, 0.6, 0.0, 0.0),
+])
+def test_native_transients_shape_the_thrust_and_fuel_recording(parameter, value, time, force, impulse):
+    pytest.importorskip("Basilisk")
+    spec = thruster_spec(native_step_s=0.02, on_time_profile_s=[0] * 15 + [0.02] * 20 + [0], **{parameter: value})
+    spec["simulation"].update(duration_s=2, sample_s=0.02)
+    adapter = ThrusterAdapter()
+    assert not adapter.validate(spec)
+    trial = adapter.run(spec)
+    rows = {row["time_s"]: row for row in trial.trace_rows}
+    assert rows[time][PREFIX + "effective_thrust_n"] == pytest.approx(force, abs=1e-12)
+    qoi = trial.summary["qoi"]
+    assert qoi[PREFIX + "total_impulse_ns"] == pytest.approx(impulse, abs=1e-10)
+    used = qoi[PREFIX + "propellant_used_kg"]
+    assert used * 280 * 9.80665 == pytest.approx(impulse, abs=0.02 if impulse else 0.0)
+
+
 @pytest.mark.parametrize("params", [
     {"on_time_profile_s": []}, {"on_time_profile_s": [0] * 11},
     {"on_time_profile_s": [0.1, 0, 0.1]}, {"on_time_profile_s": [0.05, 0.1, 0]},
@@ -100,6 +124,8 @@ def test_fractional_grid_holds_last_full_period_and_includes_endpoint():
     {"isp_s": 0.0}, {"isp_s": False}, {"isp_s": float("nan")},
     {"native_step_s": 0}, {"native_step_s": 1e-9}, {"native_step_s": 0.003},
     {"native_step_s": 1e308}, {"native_step_s": True},
+    {"valve_open_delay_s": True}, {"valve_close_delay_s": -0.1},
+    {"thrust_rise_time_s": float("inf")}, {"thrust_fall_time_s": 1e308},
 ])
 def test_native_invalid_parameters_fail_preflight_and_run(params):
     adapter = ThrusterAdapter()

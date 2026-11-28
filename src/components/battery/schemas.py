@@ -19,6 +19,8 @@ class BatteryConfig:
     min_temp_c: float = 0.0
     max_temp_c: float = 45.0
     optimal_temp_c: float = 25.0
+    max_charge_power_w: float = float("inf")
+    max_discharge_power_w: float = float("inf")
 
 
 @dataclass(frozen=True)

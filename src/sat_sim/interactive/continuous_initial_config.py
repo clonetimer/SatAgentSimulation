@@ -14,6 +14,12 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class NativeMissionInitial(_Strict):
+    mission_mode: Literal["standby", "observation", "downlink", "safe"] = "observation"
+    mission_payload_request: Literal["auto", "on_request", "off_request"] = "auto"
+    mission_downlink_request: Literal["auto", "on_request", "off_request"] = "auto"
+
+
 class NativeOrbitInitial(_Strict):
     spacecraft_mass_kg: float = Field(
         default=100., ge=1., le=2000.,
@@ -51,6 +57,11 @@ class NativeOrbitInitial(_Strict):
 
 
 class NativeAdcsInitial(_Strict):
+    adcs_control_mode: Literal["inertial_pointing", "coast"] = "inertial_pointing"
+    reference_mrp_x: float = Field(default=0., ge=-1., le=1.)
+    reference_mrp_y: float = Field(default=0., ge=-1., le=1.)
+    reference_mrp_z: float = Field(default=0., ge=-1., le=1.)
+
     magnetometer_mount_yaw_deg: float = Field(default=0., ge=-180., le=180., description="官方 Basilisk Magnetometer B 到 S 安装航向角（3-2-1，deg）")
     magnetometer_mount_pitch_deg: float = Field(default=0., ge=-89., le=89., description="官方 Basilisk Magnetometer B 到 S 安装俯仰角（deg）")
     magnetometer_mount_roll_deg: float = Field(default=0., ge=-180., le=180., description="官方 Basilisk Magnetometer B 到 S 安装横滚角（deg）")
@@ -392,6 +403,7 @@ class NativeThermalInitial(_Strict):
     battery_heater_power_w: float = Field(default=12., ge=0., le=100., description="电池热节点加热器标称功率（W），项目热网络")
     battery_heater_setpoint_k: float = Field(default=286., ge=240., le=310., description="电池加热器目标温度（K），项目热网络滞回控制")
 
+    initial_battery_temp_k: float = Field(default=290., ge=220., le=320., description="蓄电池热节点初始温度（K）")
     initial_payload_temp_k: float = Field(default=292., ge=220., le=340., description="载荷热节点初始温度（K），项目热网络")
     initial_comm_temp_k: float = Field(default=295., ge=230., le=335., description="通信热节点初始温度（K），项目热网络")
     initial_propulsion_temp_k: float = Field(default=292., ge=220., le=350., description="推进热节点初始温度（K），项目热网络")
@@ -403,6 +415,7 @@ class NativeThermalInitial(_Strict):
 class ContinuousInitialConfiguration(_Strict):
     """Editable subsystems/devices of the *integrated* native spacecraft."""
 
+    mission: NativeMissionInitial = Field(default_factory=NativeMissionInitial)
     orbit: NativeOrbitInitial = Field(default_factory=NativeOrbitInitial)
     adcs: NativeAdcsInitial = Field(default_factory=NativeAdcsInitial)
     eps: NativeEpsInitial = Field(default_factory=NativeEpsInitial)
@@ -415,7 +428,7 @@ class ContinuousInitialConfiguration(_Strict):
         # Only explicitly chosen groups/values are forwarded. Omitted fields
         # retain existing Basilisk graph defaults, including future changes.
         values: dict[str, Any] = {}
-        for group in ("orbit", "adcs", "eps", "payload", "comm_data", "propulsion", "thermal"):
+        for group in ("mission", "orbit", "adcs", "eps", "payload", "comm_data", "propulsion", "thermal"):
             model = getattr(self, group)
             if group in self.model_fields_set:
                 values.update(model.model_dump(exclude_unset=True))
@@ -423,6 +436,7 @@ class ContinuousInitialConfiguration(_Strict):
 
 
 _DISPLAY = {
+    "mission": "整星任务模式",
     "orbit": "整星质量与轨道初始条件",
     "adcs": "ADCS：IMU、星敏安装、太阳敏感器与反作用轮",
     "eps": "电池与太阳电池板（EPS／单机，含项目限速跟踪）",
@@ -433,6 +447,8 @@ _DISPLAY = {
 }
 
 _UNITS = {
+    "adcs_control_mode": "枚举", "reference_mrp_x": "1", "reference_mrp_y": "1", "reference_mrp_z": "1",
+    "mission_mode": "枚举", "mission_payload_request": "枚举", "mission_downlink_request": "枚举",
     "spacecraft_mass_kg": "kg", "sun_sensor_fov_deg": "deg",
     "sun_sensor_normal_b_x": "1", "sun_sensor_normal_b_y": "1",
     "sun_sensor_normal_b_z": "1",
@@ -554,7 +570,7 @@ _UNITS = {
     "battery_heater_power_w": "W", "battery_heater_setpoint_k": "K",
     "thermal_earth_ir_w_m2": "W/m²", "thermal_earth_albedo": "1",
     "thermal_panel_front_absorptivity": "1", "thermal_panel_back_absorptivity": "1",
-    "initial_payload_temp_k": "K", "initial_comm_temp_k": "K",
+    "initial_battery_temp_k": "K", "initial_payload_temp_k": "K", "initial_comm_temp_k": "K",
     "initial_propulsion_temp_k": "K", "comm_structure_conductance_w_k": "W/K",
     "propulsion_structure_conductance_w_k": "W/K",
     "solar_panel_structure_conductance_w_k": "W/K",
@@ -572,6 +588,7 @@ def initial_configuration_catalog() -> dict[str, Any]:
         ("comm_data", NativeCommInitial),
         ("propulsion", NativePropulsionInitial),
         ("thermal", NativeThermalInitial),
+        ("mission", NativeMissionInitial),
     ):
         template = cls()
         fields = []

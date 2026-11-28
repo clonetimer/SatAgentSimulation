@@ -19,6 +19,7 @@ from utils.runtime_diagnostics import DiagnosticCategory, record_runtime_diagnos
 from .schemas import PduConfig, PduLoadSheddingConfig
 from .faults import apply_pdu_faults
 from .faults import FaultSpec
+from .recovery import BranchRecovery
 
 from dataclasses import dataclass, asdict
 from typing import Dict
@@ -133,6 +134,7 @@ if basilisk_available():
             super().__init__()
             self.ModelTag = "pduLoadSheddingSysModel"
             self.config = config or PduLoadSheddingConfig()
+            self.recovery = BranchRecovery(self.config.recovery_policy) if self.config.recovery_policy else None
             # Runtime event target: a protected payload PDU channel is enabled by default.
             self.channel_enabled = 1.0
             self.batteryStatusInMsg = _messaging.PowerStorageStatusMsgReader()
@@ -172,6 +174,8 @@ if basilisk_available():
 
         def Reset(self, CurrentSimNanos: int) -> None:
             self.trace.clear()
+            if self.config.recovery_policy is not None:
+                self.recovery = BranchRecovery(self.config.recovery_policy)
             self.UpdateState(CurrentSimNanos)
 
         def UpdateState(self, CurrentSimNanos: int) -> None:
@@ -202,6 +206,23 @@ if basilisk_available():
                 shed_reasons.append("adcs_low_soc")
             if soc < self.config.recovery_soc and shed_reasons:
                 shed_reasons.append("charge_recovery_required")
+            if self.recovery is not None:
+                requested = dict(payload=payload_req, comm=comm_req, heater=heater_req, adcs=adcs_req)
+                permitted = dict(payload=payload_enabled, comm=comm_enabled, heater=heater_enabled, adcs=adcs_enabled)
+                tripped = [branch for branch, active in requested.items() if active and not permitted[branch]]
+                self.recovery.update(
+                    float(CurrentSimNanos) * macros.NANO2SEC, tripped,
+                    lambda branch: soc >= self.config.recovery_soc and permitted[branch],
+                )
+                for branch in self.recovery.policy.order:
+                    if branch not in self.recovery.off:
+                        continue
+                    if permitted[branch]:
+                        shed_reasons.append(branch + "_waiting_recovery")
+                    permitted[branch] = False
+                payload_enabled, comm_enabled, heater_enabled, adcs_enabled = (
+                    permitted[branch] for branch in ("payload", "comm", "heater", "adcs")
+                )
             reason = "none" if not shed_reasons else "|".join(shed_reasons)
 
             self._write_status(self.payloadStatusOutMsg, payload_enabled, CurrentSimNanos, self.moduleID)

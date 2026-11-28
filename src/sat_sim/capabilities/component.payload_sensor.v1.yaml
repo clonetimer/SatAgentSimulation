@@ -27,6 +27,14 @@ modes:
     supported: true
     degradation_types: [responsivity_decay, noise_growth]
 parameters:
+  boresight_b: {type: "array[number]", label: 星体系视轴, unit: unit_vector, required: false, input_hint: 留空时沿用星体系 +Z 视轴。}
+  target_direction_b: {type: "array[number]", label: 星体系目标方向, unit: unit_vector, required: false, input_hint: 填写后按与视轴的夹角计算指向偏差。}
+  field_of_view_half_angle_deg: {type: number, label: 视场半角, unit: deg, required: false, min: 0, max: 180}
+  frame_rate_hz: {type: number, label: 帧率, unit: Hz, required: false, min: 0.000001, max: 1000000}
+  bits_per_frame: {type: integer, label: 每帧数据量, unit: bit, required: false, min: 1}
+  integration_time_s: {type: number, label: 积分时间, unit: s, required: false, min: 0.000001}
+  pointing_error_profile_deg: {type: 'array[number]', unit: deg, required: false}
+  cloud_fraction_profile: {type: 'array[number]', unit: ratio, required: false}
   nominal_data_rate_bps:
     type: number
     unit: bit/s
@@ -91,6 +99,9 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: payload.sensor.target_in_fov, unit: bool, dtype: bool}
+  - {name: payload.sensor.off_axis_deg, unit: deg, dtype: number}
+  - {name: payload.sensor.cumulative_frames, unit: count, dtype: integer}
   - name: time_s
     unit: s
     dtype: number

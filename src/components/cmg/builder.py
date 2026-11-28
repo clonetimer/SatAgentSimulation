@@ -13,6 +13,7 @@ from .faults import apply_cmg_faults
 from .faults import FaultSpec
 
 from dataclasses import dataclass, field
+from math import copysign
 from typing import Any, Iterable
 
 from ..dynamic_models import v3, cross, unit, dot, cos, sin
@@ -41,6 +42,7 @@ except ImportError as exc:
 class SingleGimbalCmgState:
     wheel_speed_rad_s: float
     gimbal_angle_rad: float
+    gimbal_rate_rad_s: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -156,7 +158,29 @@ def propagate_single_cmg_state(s, c, gimbal_rate_cmd_rad_s, wheel_torque_nm, dt_
     omega = s.wheel_speed_rad_s + wheel_torque_nm / max(c.wheel_inertia_kg_m2, 1e-12) * dt_s
     if c.wheel_speed_limit_rad_s is not None:
         omega = max(-c.wheel_speed_limit_rad_s, min(c.wheel_speed_limit_rad_s, omega))
-    return SingleGimbalCmgState(omega, s.gimbal_angle_rad + rate * dt_s)
+    angle = s.gimbal_angle_rad
+    if c.gimbal_accel_limit_rad_s2 is None:
+        angle += rate * dt_s
+    else:
+        accel = c.gimbal_accel_limit_rad_s2
+        delta = rate - s.gimbal_rate_rad_s
+        ramp_time = min(dt_s, abs(delta) / accel) if accel else dt_s
+        reached_rate = s.gimbal_rate_rad_s + copysign(accel * ramp_time, delta)
+        angle += (s.gimbal_rate_rad_s + reached_rate) * 0.5 * ramp_time + reached_rate * (dt_s - ramp_time)
+        rate = reached_rate
+    stop = c.gimbal_travel_limit_rad
+    if stop is not None:
+        if (angle >= stop and rate > 0.0) or (angle <= -stop and rate < 0.0):
+            rate = 0.0
+        angle = min(stop, max(-stop, angle))
+    return SingleGimbalCmgState(omega, angle, rate)
+
+
+def effective_gimbal_acceleration(accel_limit, drive_torque_limit, gimbal_inertia):
+    if drive_torque_limit is None:
+        return accel_limit
+    torque_accel = drive_torque_limit / gimbal_inertia
+    return torque_accel if accel_limit is None else min(torque_accel, accel_limit)
 
 
 def simulate_gimbal_rate_profile(s, c, rates, wheel_torques, dt_s):

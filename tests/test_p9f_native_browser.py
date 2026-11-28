@@ -787,6 +787,8 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                     page.locator("#interactiveSessionList button").filter(has_text=session_id).click()
                 replay = page.locator("#boundedArchiveReplay" if mode == "bounded" else "#continuousArchiveReplay")
                 replay.locator("summary").click(timeout=30000)
+                phases = page.locator("#boundedSessionPhases" if mode == "bounded" else "#continuousSessionPhases")
+                assert phases.locator('[aria-current="step"]').inner_text() == "归档"
                 with page.expect_response(lambda r: "/telemetry-history/" in r.url) as history:
                     replay.get_by_role("button").click()
                 record = history.value.json()

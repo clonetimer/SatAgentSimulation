@@ -40,6 +40,7 @@ def run_native_star_tracker_probe(
     noise_std_rad: float = 0.0,
     random_walk_std_rad_s: float = 0.0,
     seed: int = 0,
+    frame_period_s: float | None = None,
     dcm_cb: Sequence[float] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
 ) -> NativeStarTrackerTrace:
     """Run the upstream StarTracker against an explicit SCStates truth message.
@@ -54,7 +55,10 @@ def run_native_star_tracker_probe(
         raise ValueError("NATIVE_STAR_TRACKER_SAMPLE_INVALID")
     duration = float(duration_s)
     sample = float(sample_s)
-    if sample > duration or duration / sample > 20000:
+    frame_period = sample if frame_period_s is None else float(frame_period_s)
+    if not math.isfinite(frame_period) or frame_period < 0.001:
+        raise ValueError("NATIVE_STAR_TRACKER_FRAME_PERIOD_INVALID")
+    if sample > duration or duration / sample > 20000 or duration / frame_period > 20000:
         raise ValueError("NATIVE_STAR_TRACKER_GRID_INVALID")
     sigma = _finite_vector(truth_sigma_bn, 3, "NATIVE_STAR_TRACKER_TRUTH_SIGMA")
     omega = _finite_vector(truth_omega_bn_b_rad_s, 3, "NATIVE_STAR_TRACKER_TRUTH_OMEGA")
@@ -82,7 +86,9 @@ def run_native_star_tracker_probe(
 
     sim = SimulationBaseClass.SimBaseClass()
     process = sim.CreateNewProcess("P9N2StarTrackerProcess")
-    process.addTask(sim.CreateNewTask("P9N2StarTrackerTask", macros.sec2nano(sample)))
+    # A period beyond the run still produces just the first frame.
+    frame_period_ns = macros.sec2nano(min(frame_period, duration + 1.0))
+    process.addTask(sim.CreateNewTask("P9N2StarTrackerTask", frame_period_ns))
     sensor = build_star_tracker(
         model_tag="P9N2OfficialStarTracker",
         sc_state_msg=truth_msg,
@@ -92,8 +98,12 @@ def run_native_star_tracker_probe(
     )
     if noise_std_rad > 0.0 or random_walk_std_rad_s > 0.0:
         sensor.RNGSeed = seed
+    if noise_std_rad > 0.0 and random_walk_std_rad_s == 0.0:
+        # Match the installed tracker: independent samples with this angular deviation.
+        sensor.PMatrix = [[noise_std_rad if i == j else 0.0 for j in range(3)] for i in range(3)]
+        sensor.setAMatrix([[0.0] * 3 for _ in range(3)])
     sim.AddModelToTask("P9N2StarTrackerTask", sensor, None, 10)
-    recorder = sensor.sensorOutMsg.recorder(macros.sec2nano(sample))
+    recorder = sensor.sensorOutMsg.recorder(frame_period_ns)
     sim.AddModelToTask("P9N2StarTrackerTask", recorder, None, 5)
     sim.InitializeSimulation()
     sim.ConfigureStopTime(macros.sec2nano(duration))
@@ -132,6 +142,7 @@ class NativeImuTrace:
     model_source: str = "Basilisk.simulation.imuSensor.ImuSensor"
     input_source: str = "explicit_SCStatesMsg_truth_fixture"
     claim_scope: str = "official_imu_gyro_measurement_from_prescribed_spacecraft_truth_without_navigation_or_closed_loop"
+    effective_gyro_bias_x_rad_s: tuple[float, ...] = ()
 
 
 def run_native_imu_probe(
@@ -145,6 +156,7 @@ def run_native_imu_probe(
     accel_bias_m_s2: Sequence[float] = (0.0, 0.0, 0.0),
     gyro_scale: Sequence[float] = (1.0, 1.0, 1.0),
     accel_scale: Sequence[float] = (1.0, 1.0, 1.0),
+    calibration=None,
     sensor_pos_b_m: Sequence[float] = (0.0, 0.0, 0.0),
     dcm_pb: Sequence[float] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
 ) -> NativeImuTrace:
@@ -209,6 +221,14 @@ def run_native_imu_probe(
         sensor_pos_b_m=position,
         dcm_pb=dcm,
     )
+    walk_recorder = None
+    if calibration:
+        from .imu_calibration import configure_imu
+        walk = configure_imu(sensor, calibration, gyro_bias, accel_bias, 0)
+        if walk is not None:
+            sim.AddModelToTask("P9N2ImuTask", walk, None, 11)
+            walk_recorder = walk.biasWalkOutMsg.recorder()
+            sim.AddModelToTask("P9N2ImuTask", walk_recorder, None, 4)
     sim.AddModelToTask("P9N2ImuTask", sensor, None, 10)
     recorder = sensor.sensorOutMsg.recorder(macros.sec2nano(sample))
     sim.AddModelToTask("P9N2ImuTask", recorder, None, 5)
@@ -236,18 +256,22 @@ def run_native_imu_probe(
     # direct truth-to-official-sensor consistency check, not a model estimate.
     expected_gyro = tuple(omega[index] * gyro_gain[index] + gyro_bias[index] for index in range(3))
     expected_accel = tuple(specific_force[index] * accel_gain[index] + accel_bias[index] for index in range(3))
-    for row in angular_velocity:
-        if any(abs(row[index] - expected_gyro[index]) > 1.0e-6 for index in range(3)):
-            raise RuntimeError("NATIVE_IMU_GYRO_TRUTH_MISMATCH")
-    for row in acceleration:
-        if any(abs(row[index] - expected_accel[index]) > 1.0e-6 for index in range(3)):
-            raise RuntimeError("NATIVE_IMU_ACCEL_TRUTH_MISMATCH")
+    for sensor, records, expected in (("gyro", angular_velocity, expected_gyro),
+                                      ("accel", acceleration, expected_accel)):
+        if any(val for key, val in (calibration or {}).items() if key.startswith(f"imu_{sensor}_")):
+            continue  # Intentional sensor errors invalidate the ideal-input equality.
+        for row in records:
+            if any(abs(row[i] - expected[i]) > 1.e-6 for i in range(3)):
+                raise RuntimeError(f"NATIVE_IMU_{sensor.upper()}_TRUTH_MISMATCH")
     return NativeImuTrace(
         times_s=times,
         angular_velocity_platform_rad_s=angular_velocity,
         acceleration_platform_m_s2=acceleration,
         truth_omega_bn_b_rad_s=omega,
         truth_specific_force_b_m_s2=specific_force,
+        effective_gyro_bias_x_rad_s=tuple(
+            gyro_bias[0] + float(v[0]) for v in walk_recorder.AngVelPlatform[1:]
+        ) if walk_recorder is not None else (gyro_bias[0],) * len(times),
     )
 
 

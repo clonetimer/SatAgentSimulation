@@ -28,6 +28,8 @@ modes:
     supported: true
     degradation_types: [margin_erosion, noise_figure_growth]
 parameters:
+  required_ebn0_db: {type: number, label: 所需 Eb/N₀, unit: dB, required: false, min: -100, max: 100}
+  required_margin_db: {type: number, label: 最低链路余量, unit: dB, required: false, min: 0, default: 0}
   raw_rate_bps:
     type: number
     unit: bit/s
@@ -60,7 +62,7 @@ parameters:
     unit: Hz
     required: false
     default: 2200000000.0
-    min: 0.0
+    min: 1.0
   noise_temp_k:
     type: number
     unit: K
@@ -125,6 +127,11 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: comm.link_budget.margin_ok, unit: bool, dtype: bool}
+  - {name: comm.link_budget.link_active, unit: bool, dtype: bool}
+  - name: comm.link_budget.margin_db
+    unit: dB
+    dtype: number
   - name: time_s
     unit: s
     dtype: number

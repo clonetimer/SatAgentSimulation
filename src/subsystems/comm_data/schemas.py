@@ -10,7 +10,7 @@ communication modules to Basilisk messages.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping
+from typing import Any, Mapping
 
 from components.data_queue.builder import DataQueueConfig, DataQueueState
 from components.link_budget.builder import LinkBudgetConfig
@@ -127,6 +127,13 @@ class CommDataBasiliskConfig:
     data_name: str = "payload_science"
     initial_storage_bits: float = 0.0
     native_storage_drain_enabled: bool = False
+    radio_values: dict = field(default_factory=dict)
+    partition_settings: tuple | None = None
+    storage_rate_limits: tuple[float, float] | None = None
+    full_disk_policy: str | None = None
+    queue_routing: Any = None
+    transmitter_startup_delay_s: float | None = None
+    transmitter_start_requested: bool = True
 
 
 @dataclass(frozen=True)
@@ -138,6 +145,7 @@ class CommDataBasiliskTraceRow:
     transmitter_baud_bps: float
     native_storage_drain_enabled: bool = False
     transmitter_storage_node_baud_bps: float = 0.0
+    radio: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

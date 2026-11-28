@@ -29,6 +29,8 @@ modes:
     supported: true
     degradation_types: [heating_efficiency_decay, resistance_drift]
 parameters:
+  initial_heater_on: {type: boolean, label: 初始开关状态, required: false}
+  thermal_efficiency: {type: number, label: 电热转换效率, required: false, default: 1.0, min: 0, max: 1, unit: ratio}
   max_power_w:
     type: number
     unit: W
@@ -89,6 +91,10 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - name: thermal.heater.delivered_heat_w
+    title: 实际供热功率
+    unit: W
+    dtype: number
   - name: time_s
     unit: s
     dtype: number

@@ -10,8 +10,9 @@ from .models import Telecommand
 class EpsPersistentRuntime:
     capability_id = "subsystem.eps.unified_native.v1"
 
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False) -> None:
         self.config = config
+        self.continuous = continuous
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -57,7 +58,7 @@ class EpsPersistentRuntime:
         if self._ctx is None or self._closed:
             raise RuntimeError("EPS runtime is not active")
         stop_time_s = float(stop_time_s)
-        if stop_time_s <= self._time_s or stop_time_s > float(self.config.duration_s):
+        if stop_time_s <= self._time_s or (not self.continuous and stop_time_s > float(self.config.duration_s)):
             raise ValueError("stop time must increase within EPS duration")
         self._ctx.simulation.ConfigureStopTime(self._macros.sec2nano(stop_time_s))
         self._ctx.simulation.ExecuteSimulation()
@@ -65,7 +66,12 @@ class EpsPersistentRuntime:
 
         rows = _eps_rows_from_recorders(self._ctx.recorders, self.config, self._ctx.modules["pdu"])
         self._pending_delta = tuple(self._public(row, self._fault_active) for row in rows[self._emitted:])
-        self._emitted = len(rows)
+        if self.continuous:
+            for recorder in self._ctx.recorders.values():
+                recorder.clear()
+            self._ctx.modules["pdu"].trace.clear()
+        else:
+            self._emitted = len(rows)
         self._time_s = stop_time_s
         return self._pending_delta
 
@@ -120,8 +126,9 @@ class EpsPersistentRuntime:
 class CommDataPersistentRuntime:
     capability_id = "subsystem.comm_data.unified_native.v1"
 
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False) -> None:
         self.config = config
+        self.continuous = continuous
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -149,6 +156,7 @@ class CommDataPersistentRuntime:
     def _public(row: Any, fault_active: bool) -> dict[str, Any]:
         return {
             "time_s": row.time_s,
+            **row.radio,
             "comm_data.instrument_baud_bps": row.instrument_baud_bps,
             "comm_data.storage_level_bits": row.storage_level_bits,
             "comm_data.storage_capacity_bits": row.storage_capacity_bits,
@@ -162,7 +170,7 @@ class CommDataPersistentRuntime:
         if self._ctx is None or self._closed:
             raise RuntimeError("Comm/Data runtime is not active")
         stop_time_s = float(stop_time_s)
-        if stop_time_s <= self._time_s or stop_time_s > float(self.config.duration_s):
+        if stop_time_s <= self._time_s or (not self.continuous and stop_time_s > float(self.config.duration_s)):
             raise ValueError("stop time must increase within Comm/Data duration")
         instrument = self._ctx.modules["instrument"]
         if self._pending_generate_bits is not None:
@@ -177,7 +185,11 @@ class CommDataPersistentRuntime:
         transmitter_baud = float(self._ctx.base_parameters["transmitter_storage_node_baud_bps"])
         rows = _comm_rows_from_recorders(self._ctx.recorders, self.config, transmitter_baud)
         self._pending_delta = tuple(self._public(row, self._fault_active) for row in rows[self._emitted:])
-        self._emitted = len(rows)
+        if self.continuous:
+            for recorder in self._ctx.recorders.values():
+                recorder.clear()
+        else:
+            self._emitted = len(rows)
         self._time_s = stop_time_s
         return self._pending_delta
 
@@ -190,7 +202,12 @@ class CommDataPersistentRuntime:
         elif command.operation == "comm_data.downlink.set":
             enabled = bool(params["enabled"])
             rate = abs(float(params["rate_bps"]))
+            if self.config.partition_settings and "installed_radio" not in self._ctx.modules:
+                rate = min(rate, self._ctx.modules["storage"].read_limit_bps)
             self._ctx.modules["transmitter"].nodeBaudRate = -rate if enabled else 0.0
+            startup = self._ctx.modules.get("transmitter_startup")
+            if startup is not None:
+                startup.requested = startup.drain_enabled = enabled
         elif command.operation == "comm_data.fault.inject":
             self._ctx.modules["transmitter"].nodeBaudRate = 0.0
             self._fault_active = True
@@ -211,3 +228,56 @@ class CommDataPersistentRuntime:
     def abort(self) -> None:
         self._closed = True
         self._ctx = None
+
+
+class PropulsionPersistentRuntime:
+    capability_id = "subsystem.propulsion.unified_native.v1"
+
+    def __init__(self, spec, continuous):
+        from sat_sim.adapters.subsystem_propulsion_unified_native import PropulsionUnifiedNativeAdapter, propulsion_config
+
+        issues = PropulsionUnifiedNativeAdapter().validate(spec)
+        if issues:
+            raise ValueError(", ".join(issue.message for issue in issues))
+        self.config = propulsion_config(spec)
+        self.continuous = continuous
+        self.current_time_s = 0.
+        self.ctx = None
+        self.pending = ()
+
+    def prepare(self):
+        from subsystems.propulsion.builder import build_propulsion_basilisk_sim
+
+        self.ctx = build_propulsion_basilisk_sim(native_config=self.config)
+        self.ctx.simulation.InitializeSimulation()
+
+    def advance_to(self, stop_time_s):
+        from Basilisk.utilities import macros
+        from subsystems.propulsion.runner import propulsion_recorder_rows
+
+        if self.ctx is None or stop_time_s <= self.current_time_s or (not self.continuous and stop_time_s > self.config.duration_s):
+            raise ValueError("invalid propulsion runtime advance")
+        self.ctx.simulation.ConfigureStopTime(macros.sec2nano(stop_time_s))
+        self.ctx.simulation.ExecuteSimulation()
+        self.pending = tuple({
+            "time_s": row.time_s,
+            **{"propulsion." + key: value for key, value in vars(row).items() if key != "time_s"},
+        } for row in propulsion_recorder_rows(self.ctx))
+        for rec in self.ctx.recorders.values():
+            rec.clear()
+        self.current_time_s = stop_time_s
+        return self.pending
+
+    def read_delta(self):
+        rows, self.pending = self.pending, ()
+        return rows
+
+    def apply_command(self, command):
+        raise ValueError("推进分系统暂未接入实时遥控指令")
+
+    def abort(self):
+        self.ctx = None
+
+    def finalize(self):
+        self.abort()
+        return {"persistent_instance": True, "capability_id": self.capability_id, "final_sim_time_s": self.current_time_s}

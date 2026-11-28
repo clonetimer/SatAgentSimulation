@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import math
 
 from .degradation import FuelTankDegradation
 from .faults import FaultSpec
@@ -15,6 +16,23 @@ def pressure_from_mass(propellant_mass_kg: float, config: FuelTankConfig) -> flo
     )
 
 
+def validate_residual_mass(residual, capacity_kg: float) -> float:
+    if type(residual) not in (int, float) or not math.isfinite(residual) or not 0 <= residual <= capacity_kg:
+        raise ValueError("不可用残余量须在 0 与贮箱容量之间")
+    return float(residual)
+
+
+def installed_tank_config(values, capacity_kg: float) -> FuelTankConfig:
+    """Pressure indication uses the existing project calibration and native fuel mass."""
+    residual = validate_residual_mass(values.get("tank_unusable_residual_kg", 0.), capacity_kg)
+    return FuelTankConfig(
+        capacity_kg=capacity_kg,
+        full_pressure_pa=float(values.get("tank_full_pressure_pa", FuelTankConfig.full_pressure_pa)),
+        dry_pressure_pa=float(values.get("tank_dry_pressure_pa", FuelTankConfig.dry_pressure_pa)),
+        unusable_residual_kg=residual,
+    )
+
+
 def initialize_fuel_tank(config: FuelTankConfig) -> FuelTankState:
     mass_kg = max(0.0, min(config.capacity_kg, config.initial_mass_kg))
     return FuelTankState(mass_kg, pressure_from_mass(mass_kg, config))
@@ -23,7 +41,10 @@ def initialize_fuel_tank(config: FuelTankConfig) -> FuelTankState:
 def step_fuel_tank(state: FuelTankState, config: FuelTankConfig, mass_flow_kg_s: float, dt_s: float) -> FuelTankState:
     if dt_s < 0:
         raise ValueError("dt_s")
-    propellant_mass_kg = max(0.0, min(config.capacity_kg, state.propellant_mass_kg - max(0.0, mass_flow_kg_s) * dt_s))
+    usable_kg = max(0., state.propellant_mass_kg - config.unusable_residual_kg)
+    withdrawn_kg = min(usable_kg, max(0., mass_flow_kg_s) * dt_s)
+    leaked_kg = max(0., config.leak_rate_kg_s) * dt_s
+    propellant_mass_kg = max(0., min(config.capacity_kg, state.propellant_mass_kg - withdrawn_kg - leaked_kg))
     return FuelTankState(propellant_mass_kg, pressure_from_mass(propellant_mass_kg, config))
 
 

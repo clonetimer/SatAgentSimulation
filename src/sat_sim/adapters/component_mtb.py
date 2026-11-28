@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Sequence
 
+import numpy as np
+
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -79,6 +81,7 @@ def _params(event: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 class MtbAdapter:
+    target_name = "mtb"
     capability_id = "component.mtb.v1"
     target_name = "mtb"
 
@@ -94,14 +97,48 @@ class MtbAdapter:
         params = _mapping(spec.get("parameters"))
         if _float(params.get("lag_tau_s"), 0.0) < 0:
             issues.append(ValidationIssue("error", "$.parameters.lag_tau_s", "must be non-negative", "range"))
+        from components.mtb.builder import bar_alignment
+
+        try:
+            bar_alignment(params)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters", str(exc), "geometry"))
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from components.mtb.builder import MtbState, compute_mtb_torque_nm, map_torque_to_dipole, update_mtb_dipole
+        duration_s, sample_s, n_steps, times = _time_grid(spec)
+        rows = list(self.iter_samples(spec, n_steps, times))
+        faults = _normalized_events(spec, "faults", "fault_type")
+        degradations = _normalized_events(spec, "degradations", "degradation_type")
+        any_fault = any(r["label.fault_active"] for r in rows)
+        any_degradation = any(r["label.degradation_active"] for r in rows)
+        qoi = {
+            "adcs.mtb.max_torque_norm_nm": max(float(r["adcs.mtb.torque_norm_nm"]) for r in rows),
+            "adcs.mtb.final_dipole_norm_am2": math.sqrt(sum(float(rows[-1][f"adcs.mtb.actual_dipole_am2_{i}"])**2 for i in range(3))),
+            "adcs.mtb.saturation_count": sum(1 for r in rows if r["adcs.mtb.saturation_flag"]),
+        }
+        mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
+        summary = {
+            "task_id": str(spec.get("task_id", "component_mtb_task")), "case_id": str(_mapping(spec.get("metadata")).get("case_id", "case_000")),
+            "status": "complete", "duration_s": duration_s, "sample_s": sample_s, "target_level": "component", "target_name": "mtb",
+            "capability_id": self.capability_id, "mode": mode, "qoi": qoi,
+            "events": {"fault_registered": bool(faults), "degradation_registered": bool(degradations), "fault_effect_observed": any_fault, "degradation_effect_observed": any_degradation},
+            "trace_rows": len(rows),
+        }
+        labels = {"run_labels": [{"task_id": summary["task_id"], "mode": mode, "capability_id": self.capability_id}]}
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+
+    def iter_samples(self, spec, n_steps, times):
+        from components.mtb.builder import (
+            MtbState, allocate_bar_dipoles, bar_alignment, compute_mtb_torque_nm,
+            shape_mtb_command, update_mtb_dipole,
+        )
         from components.mtb.schemas import MtbConfig
 
         params = _mapping(spec.get("parameters"))
-        duration_s, sample_s, n_steps, times = _time_grid(spec)
+        alignment = bar_alignment(params)
+        body_to_bar = np.linalg.pinv(alignment)
+        sample_s = _float(_mapping(spec.get("simulation")).get("sample_s"), 1.0)
         base_limits = _vector3(params.get("dipole_limit_am2"), (0.2, 0.2, 0.2))
         base_lag = max(_float(params.get("lag_tau_s"), 0.2), 0.0)
         field_t = _vector3(params.get("magnetic_field_t"), (2.0e-5, -1.0e-5, 3.0e-5))
@@ -114,13 +151,10 @@ class MtbAdapter:
         degradations = _normalized_events(spec, "degradations", "degradation_type")
 
         state = MtbState(_vector3(params.get("initial_dipole_am2"), (0.0, 0.0, 0.0)))
-        rows: list[dict[str, Any]] = []
         previous_command = direct_command
-        any_fault = False
-        any_degradation = False
         for i, time_s in enumerate(times):
             idx = min(max(i - 1, 0), n_steps - 1)
-            desired = _vector3(profile[idx], direct_command) if profile else direct_command
+            desired = _vector3(profile[min(idx, len(profile)-1)], direct_command) if profile else direct_command
             limits = list(base_limits)
             lag_tau = base_lag
             fault_active = False
@@ -130,7 +164,6 @@ class MtbAdapter:
                 if not _event_active(event, time_s):
                     continue
                 fault_active = True
-                any_fault = True
                 effect = str(event.get("fault_type") or event.get("effect") or "")
                 ep = _params(event)
                 axis = max(0, min(2, int(_float(ep.get("axis_index"), 0))))
@@ -144,7 +177,6 @@ class MtbAdapter:
                 if not _event_active(event, time_s):
                     continue
                 degradation_active = True
-                any_degradation = True
                 effect = str(event.get("degradation_type") or event.get("effect") or "")
                 ep = _params(event)
                 if effect == "mtb_dipole_capacity_loss":
@@ -154,13 +186,13 @@ class MtbAdapter:
                     lag_tau *= max(_float(ep.get("lag_multiplier"), 2.0), 1.0)
             cfg = MtbConfig(num_axes=3, dipole_limit_am2=tuple(limits), lag_tau_s=lag_tau)
             if command_mode == "requested_torque":
-                desired = tuple(map_torque_to_dipole(requested_torque, field_t, cfg).dipole_am2)
+                desired = shape_mtb_command(allocate_bar_dipoles(requested_torque, field_t, body_to_bar, 1e-18), cfg)
             if communication_loss:
                 desired = previous_command
             if i > 0:
                 state = update_mtb_dipole(desired, state, cfg, sample_s)
             previous_command = desired
-            torque = compute_mtb_torque_nm(state.dipole_am2, field_t)
+            torque = compute_mtb_torque_nm(alignment @ state.dipole_am2, field_t)
             saturated = any(abs(state.dipole_am2[j]) >= max(limits[j] - 1.0e-12, 0.0) and abs(desired[j]) > limits[j] for j in range(3))
             row = {
                 "task_id": str(spec.get("task_id", "component_mtb_task")),
@@ -177,22 +209,7 @@ class MtbAdapter:
                 "label.fault_active": fault_active, "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             }
-            rows.append(row)
-        qoi = {
-            "adcs.mtb.max_torque_norm_nm": max(float(r["adcs.mtb.torque_norm_nm"]) for r in rows),
-            "adcs.mtb.final_dipole_norm_am2": math.sqrt(sum(float(rows[-1][f"adcs.mtb.actual_dipole_am2_{i}"])**2 for i in range(3))),
-            "adcs.mtb.saturation_count": sum(1 for r in rows if r["adcs.mtb.saturation_flag"]),
-        }
-        mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
-        summary = {
-            "task_id": str(spec.get("task_id", "component_mtb_task")), "case_id": str(_mapping(spec.get("metadata")).get("case_id", "case_000")),
-            "status": "complete", "duration_s": duration_s, "sample_s": sample_s, "target_level": "component", "target_name": "mtb",
-            "capability_id": self.capability_id, "mode": mode, "qoi": qoi,
-            "events": {"fault_registered": bool(faults), "degradation_registered": bool(degradations), "fault_effect_observed": any_fault, "degradation_effect_observed": any_degradation},
-            "trace_rows": len(rows),
-        }
-        labels = {"run_labels": [{"task_id": summary["task_id"], "mode": mode, "capability_id": self.capability_id}]}
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+            yield row
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         raise NotImplementedError("central script exporter should be used")

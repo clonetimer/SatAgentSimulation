@@ -15,6 +15,9 @@ implementation:
   model_modules: &id001
   - components.ground_station.builder
   - components.ground_station.model
+  - components.ground_station.availability
+  - components.ground_station.receiver
+  - components.link_budget.builder
   legacy_demo_runner: components.ground_station.runner
   uses_legacy_runner: false
   basilisk_required: false
@@ -28,6 +31,11 @@ modes:
     supported: true
     degradation_types: [gover_tdrift, pointing_accuracy_drift]
 parameters:
+  rf_station_receivers: {type: object, unit: none, required: false, label: 逐站接收设备}
+  rf_station_windows: {type: 'array[array[number]]', unit: none, required: false, label: 逐站可用窗口}
+  station_network: {type: 'array[array[number]]', label: 地面站配置, unit: none, required: false}
+  planet_radius_m: {type: number, unit: m, required: false, default: 6371000, min: 1}
+  angular_rate_rad_s: {type: number, unit: rad/s, required: false}
   min_elevation_deg:
     type: number
     unit: deg
@@ -105,6 +113,20 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: ground_station.selected_station, unit: count, dtype: integer}
+  - {name: ground_station.visible_station_count, unit: count, dtype: integer}
+  - {name: ground_station.station_1.has_access, unit: bool, dtype: bool}
+  - {name: ground_station.station_1.elevation_deg, unit: deg, dtype: number}
+  - {name: ground_station.station_1.slant_range_m, unit: m, dtype: number}
+  - {name: ground_station.station_2.has_access, unit: bool, dtype: bool}
+  - {name: ground_station.station_2.elevation_deg, unit: deg, dtype: number}
+  - {name: ground_station.station_2.slant_range_m, unit: m, dtype: number}
+  - {name: ground_station.station_3.has_access, unit: bool, dtype: bool}
+  - {name: ground_station.station_3.elevation_deg, unit: deg, dtype: number}
+  - {name: ground_station.station_3.slant_range_m, unit: m, dtype: number}
+  - {name: ground_station.station_4.has_access, unit: bool, dtype: bool}
+  - {name: ground_station.station_4.elevation_deg, unit: deg, dtype: number}
+  - {name: ground_station.station_4.slant_range_m, unit: m, dtype: number}
   - name: time_s
     unit: s
     dtype: number
@@ -126,6 +148,27 @@ outputs:
   - name: ground_station.max_range_m
     unit: m
     dtype: number
+  - {name: ground_station.eligible_station_count, unit: count, dtype: integer}
+  - {name: ground_station.station_1.available, unit: bool, dtype: bool}
+  - {name: ground_station.station_1.captured_power_fraction, unit: ratio, dtype: number}
+  - {name: ground_station.station_1.link_margin_db, unit: dB, dtype: number}
+  - {name: ground_station.station_1.link_active, unit: bool, dtype: bool}
+  - {name: ground_station.station_1.estimated_rate_bps, unit: bit/s, dtype: number}
+  - {name: ground_station.station_2.available, unit: bool, dtype: bool}
+  - {name: ground_station.station_2.captured_power_fraction, unit: ratio, dtype: number}
+  - {name: ground_station.station_2.link_margin_db, unit: dB, dtype: number}
+  - {name: ground_station.station_2.link_active, unit: bool, dtype: bool}
+  - {name: ground_station.station_2.estimated_rate_bps, unit: bit/s, dtype: number}
+  - {name: ground_station.station_3.available, unit: bool, dtype: bool}
+  - {name: ground_station.station_3.captured_power_fraction, unit: ratio, dtype: number}
+  - {name: ground_station.station_3.link_margin_db, unit: dB, dtype: number}
+  - {name: ground_station.station_3.link_active, unit: bool, dtype: bool}
+  - {name: ground_station.station_3.estimated_rate_bps, unit: bit/s, dtype: number}
+  - {name: ground_station.station_4.available, unit: bool, dtype: bool}
+  - {name: ground_station.station_4.captured_power_fraction, unit: ratio, dtype: number}
+  - {name: ground_station.station_4.link_margin_db, unit: dB, dtype: number}
+  - {name: ground_station.station_4.link_active, unit: bool, dtype: bool}
+  - {name: ground_station.station_4.estimated_rate_bps, unit: bit/s, dtype: number}
   summary:
   - name: qoi.*
     unit: mixed

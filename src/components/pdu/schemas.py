@@ -5,6 +5,7 @@ Configuration/specification dataclasses live here; builders only construct and w
 from __future__ import annotations
 
 from dataclasses import dataclass
+from .recovery import RecoveryPolicy
 
 @dataclass(frozen=True)
 class PduConfig:
@@ -22,3 +23,4 @@ class PduLoadSheddingConfig:
     adcs_min_soc: float = 0.20
     recovery_soc: float = 0.65
     fallback_initial_soc: float = 0.75
+    recovery_policy: RecoveryPolicy | None = None

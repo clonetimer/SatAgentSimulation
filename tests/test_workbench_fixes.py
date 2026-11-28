@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from sat_sim.capability_agent import CapabilityAgentRequest, _coerce_common_llm_aliases
 from sat_sim.capability_planner import plan_capability_for_request
 from sat_sim.form_schema import capability_form_schema
@@ -34,6 +36,16 @@ def test_mtb_is_independent_component_capability_and_runs():
     result = _run(instantiate_scenario_template("component_mtb_nominal"))
     assert result.summary["status"] == "complete"
     assert any("adcs.mtb.torque_norm_nm" in row for row in result.trace_rows)
+
+
+def test_mtb_effector_uses_alignment_columns_in_row_major_order():
+    pytest.importorskip("Basilisk")
+    from components.mtb.builder import bar_alignment, build_mtb_effector_bundle
+    from components.mtb.schemas import MtbSpec
+
+    alignment = bar_alignment({"bar_axis_1": [.8, .6, 0.], "bar_polarity_2": "reversed"})
+    bundle = build_mtb_effector_bundle(specs=[MtbSpec(tuple(axis)) for axis in alignment.T])
+    assert tuple(bundle.config_msg.read().GtMatrix_B[:9]) == (.8, 0., 0., .6, -1., 0., 0., 0., 1.)
 
 
 def test_explicit_mtb_request_is_not_blocked_as_advanced_adcs():

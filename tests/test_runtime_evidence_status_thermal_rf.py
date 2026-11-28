@@ -58,6 +58,23 @@ def _run(spec: dict):
     return get_adapter_for_capability(CAPABILITY_ID).run(spec, get_capability(CAPABILITY_ID).data)
 
 
+def test_native_rf_attenuation_and_receiver_tuning_change_recorded_cnr():
+    settings = {"downlink_frequency_hz": 22e9, "downlink_bandwidth_hz": 1e6,
+                "link_pointing_loss_enabled": False, "link_frequency_loss_enabled": True}
+
+    def curve(**changes):
+        result = _run(_spec("native_rf_frequency", values={**settings, **changes}))
+        return [row["comm.native_cnr"] for row in result.trace_rows]
+
+    nominal = curve()
+    assert min(nominal) > 0
+    assert curve(downlink_receiver_frequency_hz=22e9) == pytest.approx(nominal)
+    for changed in (curve(link_atmospheric_attenuation_enabled=True),
+                    curve(downlink_receiver_frequency_hz=22e9 + .5e6)):
+        assert len(changed) == len(nominal)
+        assert all(0 < b < a for a, b in zip(nominal, changed))
+
+
 def test_native_odh_is_the_only_production_downlink_and_nominal_statuses_pass() -> None:
     result = _run(_spec("v0565_native_odh_nominal", values={"payload_max_pointing_error_deg": 180.0}))
     tags = {item["tag"] for item in result.metadata["runtime_manifest"]["instantiated_modules"]}

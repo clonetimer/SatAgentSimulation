@@ -40,6 +40,11 @@ modes:
     - friction_increase_pct
     - bearing_wear_factor
 parameters:
+  rw_coulomb_friction_nm: {type: number, default: 0, min: 0, max: 0.01, unit: N*m}
+  rw_command_deadband_nm: {type: number, default: 0.0, min: 0.0, max: 0.2, unit: N*m}
+  rw_motor_response_time_constant_s: {type: number, default: 0.0, min: 0.0, max: 5.0, unit: s}
+  rw_motor_current_limit_a: {type: number, default: 10.0, min: 0, max: 20, unit: A}
+  rw_motor_torque_constant_nm_per_a: {type: number, default: 0.02, min: 1e-06, max: 0.2, unit: N*m/A}
   physics_backend:
     type: string
     enum: [project_reference, basilisk_native]
@@ -373,3 +378,14 @@ integration_contract:
     - '*'
   limitations:
   - source-native wrapper of existing src public API; no additional high-fidelity physics added
+
+backend_profiles:
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, num_wheels, wheel_inertia_kg_m2, max_motor_torque_nm, max_speed_rad_s, damping_nms, initial_wheel_speeds_rad_s, command_torque_nm, rw_coulomb_friction_nm, rw_command_deadband_nm, rw_motor_response_time_constant_s, rw_motor_current_limit_a, rw_motor_torque_constant_nm_per_a]
+    parameter_overrides:
+      num_wheels: {enum: [1, 3, 4]}
+    simulation_parameters:
+      duration_s: {unit: s, required: true, default: 10}
+      sample_s: {unit: s, required: true, default: 1}
+      solver.step_s: {unit: s, default: 1}

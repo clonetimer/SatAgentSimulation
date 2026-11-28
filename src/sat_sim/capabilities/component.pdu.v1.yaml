@@ -24,6 +24,10 @@ modes:
     supported: true
     degradation_types: [contact_resistance_growth, voltage_regulation_drift]
 parameters:
+  pdu_initial_off_branches: {type: "array[string]", label: 初始断开的支路, required: false}
+  pdu_restore_order: {type: "array[string]", label: 支路恢复顺序, required: false}
+  pdu_restore_delay_s: {type: number, label: 逐支路恢复延时, unit: s, min: 0, required: false}
+  branch_power_limits_w: {type: object, label: 支路功率上限, unit: W, required: false}
   bus_max_w: {type: number, unit: W, required: false, default: 100.0, min: 0.0}
   loads_w: {type: object, unit: W, required: false, default: {adcs: 35.0, payload: 55.0, comm: 25.0}}
   shed_order: {type: "array[string]", unit: none, required: false, default: [payload, comm, adcs]}
@@ -32,6 +36,28 @@ simulation_parameters:
   sample_s: {unit: s, required: true, min: 0.001}
 outputs:
   trace:
+  - {name: eps.pdu.bus_requested_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.bus_delivered_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.bus_limited_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.adcs_requested_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.adcs_delivered_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.adcs_limited_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.payload_requested_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.payload_delivered_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.payload_limited_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.comm_requested_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.comm_delivered_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.comm_limited_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.heater_requested_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.heater_delivered_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.heater_limited_power_w, unit: W, dtype: number}
+  - {name: eps.pdu.adcs_enabled, unit: '1', dtype: number}
+  - {name: eps.pdu.comm_enabled, unit: '1', dtype: number}
+  - {name: eps.pdu.heater_enabled, unit: '1', dtype: number}
+  - {name: eps.pdu.payload_enabled, unit: '1', dtype: number}
+  - name: eps.pdu.branch_limited_power_w
+    unit: W
+    dtype: number
   - name: eps.pdu.requested_power_w
     unit: W
     dtype: number

@@ -1,0 +1,34 @@
+{
+  "packages": {
+    "globe.gl": {
+      "version": "2.46.2",
+      "integrity": "sha512-oh5fx/sTVtFa06OrLXxgfZ5TV1xhDzLKw0muc0fxJfpHrvfDNRspGqrgURpEBBYWS7REzQA78vodUrjbpfYoqA==",
+      "license": "MIT"
+    },
+    "three-globe": {
+      "version": "2.45.6",
+      "integrity": "sha512-pVaHWVo5vUiFlLxc6gbQxwTTVjrscbpBfiOzuZlx1SHDXiV/yErhfMnivJkEPMRuw0n+lujrMQe8LWr4a01anw==",
+      "license": "MIT"
+    },
+    "three": {
+      "version": "0.186.1",
+      "integrity": "sha512-blFeqb49wRCSGUGj7gtpfnSGHy2lwDk94RhUmS1c/hTby70kvChbWpkJ4Pm1390LqzzvTmzgXKHPEafJwCb8jA==",
+      "license": "MIT"
+    }
+  },
+  "textures": {
+    "earth-blue-marble.jpg": {
+      "source": "NASA Blue Marble imagery redistributed in three-globe example assets",
+      "license": "NASA public-domain imagery",
+      "credit": "NASA Goddard Space Flight Center Scientific Visualization Studio; Blue Marble Next Generation data courtesy of Reto Stöckli",
+      "sha256": "228deba2e4b600146bdcb6cfa359b8ead6aacc2b1c13550a29cd82824cfa1c01",
+      "size_bytes": 1461877
+    }
+  },
+  "runtime_files": 11,
+  "runtime_bytes": 5667220,
+  "renderer": "globe.gl UMD bundle backed by Three.js",
+  "imagery": "Bundled earth-blue-marble texture from three-globe example assets",
+  "network_policy": "All runtime scripts and imagery served locally; no CDN or external requests.",
+  "csp_policy": "No unsafe-eval, worker eval exception, or wasm-unsafe-eval required."
+}

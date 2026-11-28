@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from components.thruster.schemas import TRANSIENT_FIELDS
 from sat_sim_kernel import (
     BindingSet,
     ConnectionKind,
@@ -131,28 +132,41 @@ EPS_PROJECTION_ID = lid("eps-unified-native-projection-v1")
 EPS_OBJECT_REF = ObjectRef("spacecraft.eps")
 
 EPS_PARAMETERS = (
+    _param("battery_charge_efficiency", DataType.NUMBER, 1.0, unit="1", minimum=0.0, maximum=1.0),
+    _param("battery_discharge_efficiency", DataType.NUMBER, 1.0, unit="1", minimum=0.0, maximum=1.0),
+    ParameterSpec(lid("battery_max_charge_power_w"), DataType.NUMBER, unit="W", minimum=0.0),
+    ParameterSpec(lid("battery_max_discharge_power_w"), DataType.NUMBER, unit="W", minimum=0.0),
+    _param("min_soc", DataType.NUMBER, 0.0, unit="1", minimum=0.0, maximum=1.0),
+    _param("max_soc", DataType.NUMBER, 1.0, unit="1", minimum=0.0, maximum=1.0),
     _param("battery_capacity_wh", DataType.NUMBER, 160.0, unit="Wh", minimum=0.1),
     _param("initial_soc", DataType.NUMBER, 0.62, unit="1", minimum=0.0, maximum=1.0),
     _param("solar_power_w", DataType.NUMBER, 95.0, unit="W", minimum=0.0),
     _param("solar_efficiency", DataType.NUMBER, 0.25, unit="1", minimum=0.0, maximum=1.0),
     _param("bus_power_w", DataType.NUMBER, 18.0, unit="W", minimum=0.0),
+    _param("power_sink_branch", DataType.STRING, "off"),
+    _param("power_sink_mode", DataType.STRING, "standby"),
+    ParameterSpec(lid("power_sink_base_w"), DataType.NUMBER, unit="W", minimum=0.),
+    ParameterSpec(lid("power_sink_nominal_power_w"), DataType.NUMBER, unit="W", minimum=0.),
+    ParameterSpec(lid("power_sink_mode_power_w"), DataType.OBJECT, unit="W"),
+    ParameterSpec(lid("power_sink_startup_power_w"), DataType.NUMBER, unit="W", minimum=0.),
+    ParameterSpec(lid("power_sink_startup_duration_s"), DataType.NUMBER, unit="s", minimum=0.),
     _param("payload_power_w", DataType.NUMBER, 38.0, unit="W", minimum=0.0),
     _param("adcs_power_w", DataType.NUMBER, 20.0, unit="W", minimum=0.0),
     _param("comm_power_w", DataType.NUMBER, 12.0, unit="W", minimum=0.0),
     _param("payload_min_soc", DataType.NUMBER, 0.55, unit="1", minimum=0.0, maximum=1.0),
     _param("comm_min_soc", DataType.NUMBER, 0.50, unit="1", minimum=0.0, maximum=1.0),
-    # Existing implementation defaults are governed but intentionally not exposed.
     _param("use_simple_solar_panel", DataType.BOOLEAN, True),
     _param("heater_power_w", DataType.NUMBER, 0.0, unit="W", minimum=0.0),
     _param("heater_min_soc", DataType.NUMBER, 0.30, unit="1", minimum=0.0, maximum=1.0),
     _param("adcs_min_soc", DataType.NUMBER, 0.20, unit="1", minimum=0.0, maximum=1.0),
     _param("recovery_soc", DataType.NUMBER, 0.65, unit="1", minimum=0.0, maximum=1.0),
+    ParameterSpec(lid("pdu_initial_off_branches"), DataType.ARRAY),
+    ParameterSpec(lid("pdu_branch_power_limits_w"), DataType.OBJECT, unit="W"),
+    ParameterSpec(lid("pdu_restore_order"), DataType.ARRAY),
+    ParameterSpec(lid("pdu_restore_delay_s"), DataType.NUMBER, unit="s", minimum=0.),
 )
-EPS_PUBLIC_PARAMETERS = (
-    "battery_capacity_wh", "initial_soc", "solar_power_w", "solar_efficiency",
-    "bus_power_w", "payload_power_w", "adcs_power_w", "comm_power_w",
-    "payload_min_soc", "comm_min_soc",
-)
+EPS_PUBLIC_PARAMETERS = tuple(str(item.name) for item in EPS_PARAMETERS)
+
 
 EPS_POWER_SOURCE_REF = mref("component.eps_native_power_source@1")
 EPS_PDU_REF = mref("component.eps_native_pdu@1")
@@ -229,7 +243,7 @@ EPS_GRAPH = ModelGraphDefinition(
     ),
 )
 EPS_PARAMETER_SET = ParameterSet(
-    EPS_PARAMETER_SET_ID, EPS_ROOT_REF, {str(p.name): p.default for p in EPS_PARAMETERS},
+    EPS_PARAMETER_SET_ID, EPS_ROOT_REF, {str(p.name): p.default for p in EPS_PARAMETERS if p.default is not None},
     source_refs=(
         "src/sat_sim/capabilities/subsystem.eps.unified_native.v1.yaml",
         "sat_sim.adapters.subsystem_eps_unified_native.EpsUnifiedNativeAdapter",
@@ -297,6 +311,75 @@ COMM_PROJECTION_ID = lid("comm-data-unified-native-projection-v1")
 COMM_OBJECT_REF = ObjectRef("spacecraft.comm_data")
 
 COMM_PARAMETERS = (
+    ParameterSpec(lid("rf_station_network"), DataType.ARRAY),
+    ParameterSpec(lid("rf_station_windows"), DataType.ARRAY),
+    ParameterSpec(lid("rf_station_receivers"), DataType.OBJECT),
+    ParameterSpec(lid("rf_antenna_transmit_band_hz"), DataType.ARRAY, unit="Hz"),
+    ParameterSpec(lid("rf_antenna_polarization"), DataType.STRING),
+    ParameterSpec(lid("rf_antenna_peer_polarization"), DataType.STRING),
+    ParameterSpec(lid("rf_antenna_polarization_offset_deg"), DataType.NUMBER, unit="deg", minimum=0.0, maximum=180.0),
+    ParameterSpec(lid("rf_antenna_measured_pattern"), DataType.ARRAY),
+    ParameterSpec(lid("rf_required_ebn0_db"), DataType.NUMBER, unit="dB", minimum=-100.0, maximum=100.0),
+    ParameterSpec(lid("rf_required_margin_db"), DataType.NUMBER, unit="dB", minimum=0.0),
+    _param("rf_modcod_mode", DataType.STRING, "legacy"),
+    _param("rf_modcod_profile", DataType.INTEGER, 3, minimum=1, maximum=3),
+    _param("rf_modcod_symbol_rate", DataType.NUMBER, 200_000.0, unit="Bd", minimum=1.0),
+    *(_param("rf_modcod_" + key, DataType.NUMBER, default, unit="dB", minimum=-100.0, maximum=100.0)
+      for key, default in (("bpsk_half_db", 0.0), ("qpsk_half_db", 4.0), ("qpsk_three_quarter_db", 8.0))),
+    _param("rf_modcod_upgrade_margin_db", DataType.NUMBER, 2.0, unit="dB", minimum=0.0, maximum=100.0),
+    _param("rf_waveform_enabled", DataType.BOOLEAN, False),
+    _param("downlink_waveform_packet_sequence", DataType.INTEGER, 1, minimum=1),
+    _param("rf_fec_delivery_enabled", DataType.BOOLEAN, False),
+    _param("downlink_packet_size_bits", DataType.INTEGER, 256, unit="bit", minimum=1),
+    _param("downlink_max_retransmissions", DataType.INTEGER, 10, minimum=0),
+    _param("downlink_feedback_delay_s", DataType.NUMBER, 0.0, unit="s", minimum=0.0),
+    _param("downlink_window_size", DataType.INTEGER, 1, unit="count", minimum=1, maximum=256),
+    _param("downlink_fail_first_sequence", DataType.INTEGER, 0, minimum=0),
+    _param("downlink_lose_first_ack_sequence", DataType.INTEGER, 0, minimum=0),
+    _param("downlink_ground_buffer_packets", DataType.INTEGER, 256, unit="count", minimum=0, maximum=256),
+    _param("downlink_ground_gap_wait_s", DataType.NUMBER, 0.0, unit="s", minimum=0.0),
+    _param("downlink_ground_flow_control", DataType.BOOLEAN, False),
+    _param("downlink_window_probe_interval_s", DataType.NUMBER, 0.0, unit="s", minimum=0.0),
+    _param("downlink_drop_first_window_reopen", DataType.BOOLEAN, False),
+    _param("downlink_missing_sequence", DataType.INTEGER, 0, minimum=0),
+    _param("downlink_retransmission_timeout_s", DataType.NUMBER, 1.0, unit="s", minimum=0.000001),
+    ParameterSpec(lid("rf_transmitter_startup_delay_s"), DataType.NUMBER, unit="s", minimum=0.0),
+    ParameterSpec(lid("storage_partitions"), DataType.ARRAY),
+    ParameterSpec(lid("storage_full_disk_policy"), DataType.STRING),
+    ParameterSpec(lid("storage_max_write_rate_bps"), DataType.NUMBER, unit="bit/s", minimum=0.0),
+    ParameterSpec(lid("storage_max_read_rate_bps"), DataType.NUMBER, unit="bit/s", minimum=0.0),
+    ParameterSpec(lid("storage_queue_routes"), DataType.ARRAY),
+    _param("storage_queue_scheduler", DataType.STRING, "strict_priority"),
+    _param("storage_queue_overflow_policy", DataType.STRING, "drop_newest"),
+    ParameterSpec(lid("storage_queue_packet_size_bits"), DataType.INTEGER, unit="bit", minimum=1),
+    _param("storage_write_partition", DataType.INTEGER, 1, minimum=1),
+    _param("storage_read_partition", DataType.INTEGER, 1, minimum=1),
+    *(ParameterSpec(lid(f"rf_{name}"), DataType.NUMBER, unit=unit, minimum=minimum, maximum=maximum)
+      for name, unit, minimum, maximum in (
+          ("peak_gain_dbi", "dBi", 0., None),
+          ("half_power_beamwidth_deg", "deg", 1e-6, None),
+          ("max_pointing_loss_db", "dB", 0., None),
+          ("max_tx_power_w", "W", 0., None),
+          ("max_rate_bps", "bit/s", 0., None),
+          ("gain_db", "dB", None, None),
+          ("efficiency", "ratio", 0., 1.),
+          ("standby_power_w", "W", 0., None),
+          ("input_power_w", "W", 0., None),
+          ("available_power_w", "W", 0., None),
+          ("ground_lat_deg", "deg", -90., 90.),
+          ("ground_lon_deg", "deg", -180., 180.),
+          ("ground_alt_m", "m", 0., None),
+          ("min_elevation_deg", "deg", -90., 90.),
+          ("max_range_m", "m", 0., None),
+          ("raw_rate_bps", "bit/s", 0., None),
+          ("freq_hz", "Hz", 1., None),
+          ("rx_gain_dbi", "dBi", None, None),
+          ("misc_loss_db", "dB", None, None),
+          ("noise_temp_k", "K", 1e-6, None),
+          ("downlink_eff", "ratio", 0., 1.),
+      )),
+    _param("downlink_requested", DataType.BOOLEAN, True),
+    _param("data_name", DataType.STRING, "payload_science"),
     _param("instrument_baud_bps", DataType.NUMBER, 2_500_000.0, unit="bit/s", minimum=0.0),
     _param("storage_capacity_bits", DataType.NUMBER, 6_000_000_000.0, unit="bit", minimum=1.0),
     _param("transmitter_baud_bps", DataType.NUMBER, 1_500_000.0, unit="bit/s", minimum=0.0),
@@ -363,7 +446,7 @@ COMM_GRAPH = ModelGraphDefinition(
     ),
 )
 COMM_PARAMETER_SET = ParameterSet(
-    COMM_PARAMETER_SET_ID, COMM_ROOT_REF, {str(p.name): p.default for p in COMM_PARAMETERS},
+    COMM_PARAMETER_SET_ID, COMM_ROOT_REF, {str(p.name): p.default for p in COMM_PARAMETERS if p.default is not None},
     source_refs=(
         "src/sat_sim/capabilities/subsystem.comm_data.unified_native.v1.yaml",
         "sat_sim.adapters.subsystem_comm_data_unified_native.CommDataUnifiedNativeAdapter",
@@ -565,9 +648,28 @@ PROPULSION_PROJECTION_ID = lid("propulsion-unified-native-projection-v1")
 PROPULSION_OBJECT_REF = ObjectRef("spacecraft.propulsion")
 
 PROPULSION_PARAMETERS = (
+    _param("burn_requested", DataType.BOOLEAN, True),
+    _param("ignition_permitted", DataType.BOOLEAN, True),
+    _param("pulse_schedule", DataType.ARRAY, []),
+    _param("propulsion_min_pulse_s", DataType.NUMBER, 0.05, unit="s", minimum=0.000001, maximum=10.),
+    _param("propulsion_thruster_count", DataType.INTEGER, 2, minimum=1, maximum=2),
+    _param("propulsion_thrust_n", DataType.NUMBER, 1., unit="N", minimum=0.),
+    _param("propulsion_isp_s", DataType.NUMBER, 200., unit="s", minimum=.001),
+    *(ParameterSpec(lid(f"propulsion_thruster_{i}_{quantity}"), DataType.NUMBER, unit=unit, minimum=minimum)
+      for i in range(2) for quantity, unit, minimum in (("thrust_n", "N", 0.), ("isp_s", "s", .001))),
+    *(ParameterSpec(lid(prefix + name), DataType.NUMBER, unit="s", minimum=0.)
+      for prefix in ("propulsion_", "propulsion_thruster_0_", "propulsion_thruster_1_")
+      for name in TRANSIENT_FIELDS),
+    *(ParameterSpec(lid(f"propulsion_thruster_{i}_direction_b_{axis}"), DataType.NUMBER, unit="ratio", minimum=-1., maximum=1.)
+      for i in range(2) for axis in "xyz"),
+    *(ParameterSpec(lid(f"propulsion_thruster_{i}_location_b_{axis}_m"), DataType.NUMBER, unit="m", minimum=-2., maximum=2.)
+      for i in range(2) for axis in "xyz"),
     _param("spacecraft_mass_kg", DataType.NUMBER, 10.0, unit="kg", minimum=0.1),
     _param("initial_propellant_kg", DataType.NUMBER, 1.0, unit="kg", minimum=0.0),
     _param("tank_capacity_kg", DataType.NUMBER, 2.0, unit="kg", minimum=0.001),
+    _param("tank_full_pressure_pa", DataType.NUMBER, 2500000., unit="Pa", minimum=0.),
+    _param("tank_dry_pressure_pa", DataType.NUMBER, 150000., unit="Pa", minimum=0.),
+    ParameterSpec(lid("tank_unusable_residual_kg"), DataType.NUMBER, unit="kg", minimum=0.),
     _param("burn_start_s", DataType.NUMBER, 0.0, unit="s", minimum=0.0),
     _param("burn_on_time_s", DataType.NUMBER, 0.5, unit="s", minimum=0.0),
 )
@@ -637,7 +739,7 @@ PROPULSION_GRAPH = ModelGraphDefinition(
     ),
 )
 PROPULSION_PARAMETER_SET = ParameterSet(
-    PROPULSION_PARAMETER_SET_ID, PROPULSION_ROOT_REF, {str(p.name): p.default for p in PROPULSION_PARAMETERS},
+    PROPULSION_PARAMETER_SET_ID, PROPULSION_ROOT_REF, {str(p.name): p.default for p in PROPULSION_PARAMETERS if p.default_is_set},
     source_refs=(
         "src/sat_sim/capabilities/subsystem.propulsion.unified_native.v1.yaml",
         "sat_sim.adapters.subsystem_propulsion_unified_native.PropulsionUnifiedNativeAdapter",

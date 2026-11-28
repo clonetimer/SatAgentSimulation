@@ -28,6 +28,16 @@ modes:
     supported: true
     degradation_types: [capacity_loss, bit_error_growth]
 parameters:
+  storage_partitions: {type: 'array[array[number]]', label: 存储分区, unit: none, required: false}
+  full_disk_policy:
+    type: string
+    label: 满盘策略
+    unit: none
+    default: drop_newest
+    enum: [drop_newest, overwrite_oldest]
+    enum_labels: {drop_newest: 拒收新数据, overwrite_oldest: 覆盖最旧数据}
+  max_write_rate_bps: {type: number, label: 最大写入速率, unit: bit/s, required: false, min: 0}
+  max_read_rate_bps: {type: number, label: 最大读取速率, unit: bit/s, required: false, min: 0}
   capacity_bits:
     type: number
     unit: bit
@@ -108,6 +118,40 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: comm.storage.partition_1.stored_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.written_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.read_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.overwritten_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.full, unit: bool, dtype: bool}
+  - {name: comm.storage.partition_2.stored_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.written_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.read_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.overwritten_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.full, unit: bool, dtype: bool}
+  - {name: comm.storage.partition_3.stored_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.written_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.read_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.overwritten_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.full, unit: bool, dtype: bool}
+  - {name: comm.storage.partition_4.stored_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.written_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.read_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.overwritten_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.full, unit: bool, dtype: bool}
+  - {name: comm.storage.partition_1.initial_remaining_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_1.initial_downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.initial_remaining_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_2.initial_downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.initial_remaining_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_3.initial_downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.initial_remaining_bits, unit: bit, dtype: number}
+  - {name: comm.storage.partition_4.initial_downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.storage.overwritten_bits, unit: bit, dtype: number}
+  - {name: comm.storage.rejected_bits, unit: bit, dtype: number}
   - name: task_id
     unit: none
     dtype: string
@@ -141,6 +185,9 @@ outputs:
   - name: comm.storage.overflow_bits
     unit: bit
     dtype: number
+  - {name: comm.storage.total_written_bits, unit: bit, dtype: number}
+  - {name: comm.storage.total_read_bits, unit: bit, dtype: number}
+  - {name: comm.storage.total_write_limited_bits, unit: bit, dtype: number}
   - name: comm.storage.downlinked_bits
     unit: bit
     dtype: number

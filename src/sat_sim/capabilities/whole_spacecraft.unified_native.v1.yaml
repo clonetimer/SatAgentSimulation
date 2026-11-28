@@ -81,6 +81,289 @@ modes:
     - adcs_reaction_wheel_speed_limit
     - power_safe_mode_threshold
 parameters:
+  pdu_initial_off_branches: {type: "array[string]", label: 初始断开的支路, required: false}
+  pdu_branch_power_limits_w: {type: object, label: 支路功率上限, unit: W, required: false}
+  pdu_restore_order: {type: "array[string]", label: 支路恢复顺序, required: false}
+  pdu_restore_delay_s: {type: number, label: 逐支路恢复延时, unit: s, min: 0, required: false}
+  rf_peak_gain_dbi: {type: number, unit: dBi, min: 0.0, required: false, label: 峰值增益}
+  rf_half_power_beamwidth_deg: {type: number, unit: deg, min: 1e-06, required: false, label: 半功率波束宽度}
+  rf_max_pointing_loss_db: {type: number, unit: dB, min: 0.0, required: false, label: 最大指向损失}
+  rf_max_tx_power_w: {type: number, unit: W, min: 0.0, required: false, label: 最大发射功率}
+  rf_max_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 最大发射码率}
+  rf_gain_db: {type: number, unit: dB, required: false, label: 功放增益}
+  rf_efficiency: {type: number, unit: ratio, min: 0, max: 1, required: false, label: 功放效率}
+  rf_standby_power_w: {type: number, unit: W, min: 0.0, required: false, label: 待机功耗}
+  rf_input_power_w: {type: number, unit: W, min: 0, required: false, label: 射频输入功率}
+  rf_available_power_w: {type: number, unit: W, min: 0.0, required: false, label: 可用电功率}
+  storage_queue_routes: {type: 'array[array[number]]', unit: none, required: false, label: 装机下传队列}
+  storage_queue_scheduler: {type: string, unit: none, default: strict_priority, enum: [strict_priority, round_robin], enum_labels: {strict_priority: 严格优先级, round_robin: 轮询}, label: 下传调度}
+  storage_queue_overflow_policy: {type: string, unit: none, default: drop_newest, enum: [drop_newest, drop_oldest], enum_labels: {drop_newest: 丢弃最新数据, drop_oldest: 丢弃最旧数据}, label: 溢出策略}
+  storage_queue_packet_size_bits: {type: integer, unit: bit, min: 1, required: false, label: 固定包长, input_hint: 留空时沿用数据队列单机设置，单机未设置时采用连续比特流。}
+  storage_partitions: {type: 'array[array[number]]', unit: none, required: false, label: 存储分区}
+  storage_full_disk_policy: {type: string, label: 满盘策略, required: false, enum: [drop_newest, overwrite_oldest], enum_labels: {drop_newest: 拒收新数据, overwrite_oldest: 覆盖最旧数据}, input_hint: "分区物理容量用尽时生效。设置了更小的队列容量时，队列先按自身溢出策略处理。"}
+  storage_max_write_rate_bps: {type: number, unit: bit/s, required: false, min: 0, label: 最大写入速率, input_hint: 全部存储分区共用此上限。留空沿用单机设置。}
+  storage_max_read_rate_bps: {type: number, unit: bit/s, required: false, min: 0, label: 最大读取速率, input_hint: 全部存储分区共用此上限。留空沿用单机设置。}
+  storage_write_partition: {type: integer, unit: count, min: 1, max: 4, default: 1, required: false, label: 载荷写入分区}
+  storage_read_partition: {type: integer, unit: count, min: 1, max: 4, default: 1, required: false, label: 下传读取分区}
+  rf_transmitter_startup_delay_s: {type: number, label: 发射机启动延时, unit: s, min: 0, required: false, input_hint: 从开机请求得到供电后计时。撤销开机或断电会重新计时。留空或填 0 可立即就绪。}
+  rf_modcod_mode: {type: string, label: 调制编码模式, default: legacy, enum: [legacy, fixed, adaptive], enum_labels: {legacy: 沿用原有速率模型, fixed: 固定档位, adaptive: 自适应档位}}
+  rf_modcod_profile: {type: integer, label: 固定档位或自适应最高档, default: 3, enum: [1, 2, 3], enum_labels: {'1': BPSK 1/2, '2': QPSK 1/2, '3': QPSK 3/4}}
+  rf_modcod_symbol_rate: {type: number, label: 符号率, unit: Bd, default: 200000.0, min: 1}
+  rf_modcod_bpsk_half_db: {type: number, label: BPSK 1/2 所需 Eb/N₀, unit: dB, default: 0, min: -100, max: 100}
+  rf_modcod_qpsk_half_db: {type: number, label: QPSK 1/2 所需 Eb/N₀, unit: dB, default: 4, min: -100, max: 100}
+  rf_modcod_qpsk_three_quarter_db: {type: number, label: QPSK 3/4 所需 Eb/N₀, unit: dB, default: 8, min: -100, max: 100}
+  rf_modcod_upgrade_margin_db: {type: number, label: 升档附加余量, unit: dB, default: 2, min: 0, max: 100, input_hint: 升档须额外满足此余量。当前档低于最低链路余量时降档。}
+  rf_waveform_enabled: {type: bool, label: 记录调制解调波形, default: false, input_hint: 启用业务纠错与重传时记录指定业务包。其他固定或自适应工况记录诊断短帧。}
+  downlink_waveform_packet_sequence: {type: integer, label: 波形记录包序号, default: 1, min: 1, input_hint: 同时启用波形记录和业务纠错与重传时生效。记录此序号的所有发送尝试。}
+  rf_fec_delivery_enabled: {type: bool, label: 业务纠错与重传, default: false, input_hint: 固定或自适应档位下实际调制和译码每个业务包。只有确认成功的业务数据才从星上存储移除。}
+  downlink_feedback_delay_s: {type: number, label: 确认延时, unit: s, default: 0.0, min: 0.0, input_hint: 从发完一个包到收到 ACK 或 NACK 的往返反馈等待时间。启用业务纠错与重传后生效。}
+  downlink_window_size: {type: integer, label: 下传窗口大小, unit: count, default: 1, min: 1, max: 256, input_hint: 1 为逐包等待。增大后可在等待反馈时发送后续包，仅重传收到 NACK 或超时的包。}
+  downlink_fail_first_sequence: {type: integer, label: 首发失败包序号, default: 0, min: 0, input_hint: 让指定包首次发送失败，重传恢复正常判定。0 表示关闭。启用业务纠错与重传后生效。}
+  downlink_lose_first_ack_sequence: {type: integer, label: 首次 ACK 丢失包序号, default: 0, min: 0, input_hint: 丢弃指定包的第一个 ACK，地面仍保留已收到的包。0 表示关闭。启用业务纠错与重传后生效。}
+  downlink_ground_buffer_packets: {type: integer, label: 地面乱序缓存上限, unit: count, default: 256, min: 0, max: 256, input_hint: 缓存满时拒收新到的乱序包并回 NACK。0 表示仅接收下一待交付包。}
+  downlink_ground_gap_wait_s: {type: number, label: 缺包等待超时, unit: s, default: 0.0, min: 0.0, input_hint: 观察到后续包后开始计时。到期跳过缺包，迟到包丢弃。0 表示关闭接收端计时。}
+  downlink_ground_flow_control: {type: bool, label: 地面接收流控, default: false, input_hint: ACK 通告地面接收窗口。窗口用尽时暂停发新包，已发送的缺包仍可重传。}
+  downlink_window_probe_interval_s: {type: number, label: 零窗口探测间隔, unit: s, default: 0.0, min: 0.0, input_hint: 发新包受窗口阻塞时按此间隔请求地面重报窗口。0 表示关闭探测。}
+  downlink_drop_first_window_reopen: {type: bool, label: 首次恢复窗口通告丢失, default: false, input_hint: 丢弃首次能恢复发新包的普通窗口通告。若通告随数据 ACK 返回，仍保留该 ACK。}
+  downlink_missing_sequence: {type: integer, label: 持续丢失包序号, default: 0, min: 0, input_hint: 让指定包的首发和重传均失败。0 表示关闭。}
+  downlink_retransmission_timeout_s: {type: number, label: 重传超时, unit: s, default: 1.0, min: 0.000001, input_hint: 从发完一个包开始计时。期限内未收到反馈便触发超时。启用业务纠错与重传后生效。}
+  rf_required_ebn0_db: {type: number, unit: dB, min: -100, max: 100, required: false, label: 所需 Eb/N₀, input_hint: 留空时关闭余量判定。}
+  rf_required_margin_db: {type: number, unit: dB, min: 0, required: false, label: 最低链路余量, input_hint: 默认 0 dB。设置正值时须填写所需 Eb/N₀。}
+  rf_station_receivers: {type: object, unit: none, required: false, label: 逐站接收设备}
+  rf_station_windows: {type: 'array[array[number]]', unit: none, required: false, label: 逐站可用窗口}
+  rf_station_network: {type: 'array[array[number]]', unit: none, required: false, label: 地面站列表}
+  rf_ground_lat_deg: {type: number, unit: deg, min: -90, max: 90, required: false, label: 地面站纬度}
+  rf_ground_lon_deg: {type: number, unit: deg, min: -180, max: 180, required: false, label: 地面站经度}
+  rf_ground_alt_m: {type: number, unit: m, min: 0.0, required: false, label: 地面站海拔}
+  rf_min_elevation_deg: {type: number, unit: deg, min: -90, max: 90, required: false, label: 最低仰角}
+  rf_max_range_m: {type: number, unit: m, min: 0.0, required: false, label: 最大作用距离}
+  rf_antenna_transmit_band_hz: {type: 'array[number]', label: 天线发射频段, unit: Hz, required: false}
+  rf_antenna_polarization: {type: string, label: 星上天线极化, enum: [linear, rhcp, lhcp], enum_labels: {linear: 线极化, rhcp: 右旋圆极化, lhcp: 左旋圆极化}, required: false}
+  rf_antenna_peer_polarization: {type: string, label: 对端天线极化, enum: [linear, rhcp, lhcp], enum_labels: {linear: 线极化, rhcp: 右旋圆极化, lhcp: 左旋圆极化}, required: false}
+  rf_antenna_polarization_offset_deg: {type: number, label: 线极化夹角, unit: deg, required: false, min: 0, max: 180}
+  rf_antenna_measured_pattern: {type: 'array[array[number]]', label: 实测方向图切面, required: false}
+  rf_freq_hz: {type: number, unit: Hz, min: 1.0, required: false, label: 下行载波频率}
+  rf_raw_rate_bps: {type: number, unit: bit/s, min: 0.0, required: false, label: 链路原始码率}
+  rf_rx_gain_dbi: {type: number, unit: dBi, required: false, label: 接收增益}
+  rf_misc_loss_db: {type: number, unit: dB, required: false, label: 链路杂项损耗}
+  rf_noise_temp_k: {type: number, unit: K, min: 1e-06, required: false, label: 系统噪声温度}
+  rf_downlink_eff: {type: number, unit: ratio, min: 0, max: 1, required: false, label: 下行效率}
+  battery_charge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  battery_discharge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  battery_max_charge_power_w: {type: number, label: 最大充电功率, unit: W, required: false, min: 0}
+  battery_max_discharge_power_w: {type: number, label: 最大放电功率, unit: W, required: false, min: 0}
+  min_soc: {type: number, unit: ratio, required: false, default: 0, min: 0, max: 1}
+  max_soc: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  imu_gyro_scale: {type: "array[number]", unit: ratio, required: false, min_items: 3, max_items: 3}
+  second_imu_gyro_scale: {type: "array[number]", unit: ratio, required: false, min_items: 3, max_items: 3}
+  imu_accel_scale: {type: "array[number]", unit: ratio, required: false, min_items: 3, max_items: 3}
+  second_imu_accel_scale: {type: "array[number]", unit: ratio, required: false, min_items: 3, max_items: 3}
+  gyro_base_noise_std_rad_s: {min: 0.0, required: false, type: number, unit: rad/s}
+  rw_max_torque_nm: {max: 0.2, min: 1.0e-06, required: false, type: number, unit: N*m}
+  mission_schedule: {type: "array[array[number]]", required: false, default: []}
+  pulse_schedule: {type: "array[array[number]]", required: false, default: []}
+  propulsion_thruster_0_thrust_n: {type: number, unit: N, required: false, min: 0}
+  propulsion_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_0_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_0_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_0_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thruster_0_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_1_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_n: {type: number, unit: N, required: false, min: 0}
+  propulsion_thruster_0_isp_s: {type: number, unit: s, required: false, min: 0.001}
+  propulsion_thruster_1_isp_s: {type: number, unit: s, required: false, min: 0.001}
+  propulsion_thruster_count: {type: integer, default: 2, min: 1, max: 2}
+  adcs_control_mode: {type: string, required: false, default: inertial_pointing, enum: [inertial_pointing, coast]}
+  reference_mrp_x: {type: number, unit: '1', required: false, default: 0, min: -1, max: 1}
+  reference_mrp_y: {type: number, unit: '1', required: false, default: 0, min: -1, max: 1}
+  reference_mrp_z: {type: number, unit: '1', required: false, default: 0, min: -1, max: 1}
+  mission_mode: {type: string, required: false, default: observation, enum: [standby, observation, downlink, safe]}
+  mission_payload_request: {type: string, required: false, default: auto, enum: [auto, on_request, off_request]}
+  mission_downlink_request: {type: string, required: false, default: auto, enum: [auto, on_request, off_request]}
+  comm_thermal_mass_kg: {type: number, unit: kg, required: false, default: 2.5, min: 0}
+  comm_specific_heat_j_kg_k: {type: number, unit: J/(kg*K), required: false, default: 700.0, min: 0}
+  comm_radiating_area_m2: {type: number, unit: m^2, required: false, default: 0.08, min: 0}
+  comm_emissivity: {type: number, unit: ratio, required: false, default: 0.8, min: 0, max: 1}
+  comm_absorptivity: {type: number, unit: ratio, required: false, default: 0.25, min: 0, max: 1}
+  comm_min_temp_k: {type: number, unit: K, required: false, default: 230.0, min: 0}
+  comm_max_temp_k: {type: number, unit: K, required: false, default: 335.0, min: 0}
+  comm_structure_conductance_w_k: {type: number, unit: W/K, required: false, default: 0.35, min: 0}
+  initial_comm_temp_k: {type: number, unit: K, required: false, default: 295.0, min: 0}
+  propulsion_thermal_mass_kg: {type: number, unit: kg, required: false, default: 4.0, min: 0}
+  propulsion_specific_heat_j_kg_k: {type: number, unit: J/(kg*K), required: false, default: 650.0, min: 0}
+  propulsion_radiating_area_m2: {type: number, unit: m^2, required: false, default: 0.1, min: 0}
+  propulsion_emissivity: {type: number, unit: ratio, required: false, default: 0.8, min: 0, max: 1}
+  propulsion_absorptivity: {type: number, unit: ratio, required: false, default: 0.25, min: 0, max: 1}
+  propulsion_min_temp_k: {type: number, unit: K, required: false, default: 220.0, min: 0}
+  propulsion_max_temp_k: {type: number, unit: K, required: false, default: 350.0, min: 0}
+  propulsion_structure_conductance_w_k: {type: number, unit: W/K, required: false, default: 0.45, min: 0}
+  initial_propulsion_temp_k: {type: number, unit: K, required: false, default: 292.0, min: 0}
+  link_atmospheric_attenuation_enabled: {type: boolean, default: false, required: false}
+  link_frequency_loss_enabled: {type: boolean, default: true, required: false}
+  link_pointing_loss_enabled: {type: boolean, default: true, required: false}
+  rw_viscous_friction_nms: {type: number, unit: N*m*s/rad, required: false, default: 0, min: 0, max: 0.01}
+  rw_coulomb_friction_nm: {type: number, unit: N*m, required: false, default: 0, min: 0, max: 0.01}
+  rw_mount_radius_m: {type: number, unit: m, required: false, default: 0, min: 0, max: 0.25}
+  adcs_min_soc: {type: number, unit: ratio, required: false, default: 0.2, min: 0, max: 1}
+  heater_min_soc: {type: number, unit: ratio, required: false, default: 0.3, min: 0, max: 1}
+  pdu_recovery_soc: {type: number, unit: ratio, required: false, default: 0.65, min: 0, max: 1}
+  comm_min_soc: {type: number, unit: ratio, required: false, default: 0.5, min: 0, max: 1}
+  payload_min_soc: {type: number, unit: ratio, required: false, default: 0.55, min: 0, max: 1}
+  third_body_gravity:
+    type: string
+    default: profile_default
+    enum: [profile_default, none, sun, moon, sun_moon]
+  fusion_imu_units: {type: string, default: "installed", enum: [installed, first, second, both]}
+  fusion_star_units: {type: string, default: "installed", enum: [installed, first, second, both]}
+  fusion_mag_units: {type: string, default: "first", enum: [first, second, both]}
+  fusion_css_units: {type: string, default: "off", enum: ["off", first, second, both]}
+  navigation_initial_yaw_deg: {type: number, required: false, unit: deg, min: -180, max: 180}
+  navigation_initial_pitch_deg: {type: number, required: false, unit: deg, min: -90, max: 90}
+  navigation_initial_roll_deg: {type: number, required: false, unit: deg, min: -180, max: 180}
+  attitude_sensor_combination:
+    type: string
+    default: automatic
+    enum: [automatic, vectors, star, sun_magnetic, earth_magnetic, imu_only, star_imu]
+  installed_sun_sensors: {type: integer, default: 1, min: 1, max: 2}
+  installed_magnetometers: {type: integer, default: 1, min: 1, max: 2}
+  second_imu_position_b_x_m: {type: number, unit: m, min: -2, max: 2}
+  second_imu_position_b_y_m: {type: number, unit: m, min: -2, max: 2}
+  second_imu_position_b_z_m: {type: number, unit: m, min: -2, max: 2}
+  second_imu_gyro_white_noise_std_rad_s: {type: number, unit: rad/s, min: 0, max: 0.1}
+  second_imu_accel_white_noise_std_m_s2: {type: number, unit: m/s^2, min: 0, max: 1}
+  second_imu_gyro_bias_random_walk_std_rad_s_sqrt_s: {type: number, unit: rad/s/√s, min: 0, max: 0.01}
+  second_imu_accel_bias_random_walk_std_m_s2_sqrt_s: {type: number, unit: m/s²/√s, min: 0, max: 0.1}
+  second_imu_gyro_quantization_lsb_rad_s: {type: number, unit: rad/s, min: 0, max: 0.1}
+  second_imu_accel_quantization_lsb_m_s2: {type: number, unit: m/s^2, min: 0, max: 1}
+  second_imu_gyro_max_rad_s: {type: number, unit: rad/s, min: 0, max: 1000}
+  second_imu_accel_max_m_s2: {type: number, unit: m/s^2, min: 0, max: 1000}
+  second_sun_sensor_fov_deg: {type: number, unit: deg, min: 0.001, max: 180.0}
+  second_sun_sensor_bias_normalized: {type: number, unit: 1, min: -0.5, max: 0.5}
+  second_sun_sensor_kelly_factor: {type: number, unit: 1, min: 0.0, max: 1.0}
+  second_sun_sensor_min_output: {type: number, unit: 1, min: 0.0, max: 4.0}
+  second_sun_sensor_max_output: {type: number, unit: 1, min: 1.0e-06, max: 1000000.0}
+  second_star_tracker_earth_occlusion_half_fov_deg: {type: number, unit: deg, min: 0.0, max: 89.0}
+  second_magnetometer_scale_factor: {type: number, unit: 1, min: 1.0e-06, max: 2}
+  magnetometer_measurement_range_t: {type: number, label: 单轴量程, unit: T, required: false, min: 0}
+  magnetometer_resolution_t: {type: number, label: 测量分辨率, unit: T, required: false, min: 0}
+  magnetometer_noise_std_t: {type: number, label: 测量噪声标准差, unit: T, required: false, min: 0}
+  magnetometer_noise_seed: {type: integer, label: 噪声随机种子, unit: none, required: false, min: 0}
+  second_magnetometer_measurement_range_t: {type: number, label: 单轴量程, unit: T, required: false, min: 0}
+  second_magnetometer_resolution_t: {type: number, label: 测量分辨率, unit: T, required: false, min: 0}
+  second_magnetometer_noise_std_t: {type: number, label: 测量噪声标准差, unit: T, required: false, min: 0}
+  second_magnetometer_noise_seed: {type: integer, label: 噪声随机种子, unit: none, required: false, min: 0}
+  second_imu_mount_yaw_deg: {type: number, required: false, label: "IMU 2 航向角", unit: "deg", min: -180, max: 180}
+  second_imu_mount_pitch_deg: {type: number, required: false, label: "IMU 2 俯仰角", unit: "deg", min: -89, max: 89}
+  second_imu_mount_roll_deg: {type: number, required: false, label: "IMU 2 横滚角", unit: "deg", min: -180, max: 180}
+  second_star_tracker_mount_yaw_deg: {type: number, required: false, label: "星敏感器 2 航向角", unit: "deg", min: -180, max: 180}
+  second_star_tracker_mount_pitch_deg: {type: number, required: false, label: "星敏感器 2 俯仰角", unit: "deg", min: -89, max: 89}
+  second_star_tracker_mount_roll_deg: {type: number, required: false, label: "星敏感器 2 横滚角", unit: "deg", min: -180, max: 180}
+  second_magnetometer_mount_yaw_deg: {type: number, required: false, label: "磁强计 2 航向角", unit: "deg", min: -180, max: 180}
+  second_magnetometer_mount_pitch_deg: {type: number, required: false, label: "磁强计 2 俯仰角", unit: "deg", min: -89, max: 89}
+  second_magnetometer_mount_roll_deg: {type: number, required: false, label: "磁强计 2 横滚角", unit: "deg", min: -180, max: 180}
+  second_sun_sensor_normal_b_x: {type: number, required: false, label: "太阳敏感器 2 法线 X", unit: "1", min: -1, max: 1}
+  second_sun_sensor_normal_b_y: {type: number, required: false, label: "太阳敏感器 2 法线 Y", unit: "1", min: -1, max: 1}
+  second_sun_sensor_normal_b_z: {type: number, required: false, label: "太阳敏感器 2 法线 Z", unit: "1", min: -1, max: 1}
+  second_imu_gyro_bias_rad_s_x: {type: number, required: false, unit: "rad/s", min: -0.1, max: 0.1}
+  second_imu_gyro_bias_rad_s_y: {type: number, required: false, unit: "rad/s", min: -0.1, max: 0.1}
+  second_imu_gyro_bias_rad_s_z: {type: number, required: false, unit: "rad/s", min: -0.1, max: 0.1}
+  second_imu_accel_bias_m_s2_x: {type: number, required: false, unit: "m/s^2", min: -1, max: 1}
+  second_imu_accel_bias_m_s2_y: {type: number, required: false, unit: "m/s^2", min: -1, max: 1}
+  second_imu_accel_bias_m_s2_z: {type: number, required: false, unit: "m/s^2", min: -1, max: 1}
+  second_magnetometer_bias_tesla_x: {type: number, required: false, unit: "T", min: -0.0001, max: 0.0001}
+  second_magnetometer_bias_tesla_y: {type: number, required: false, unit: "T", min: -0.0001, max: 0.0001}
+  second_magnetometer_bias_tesla_z: {type: number, required: false, unit: "T", min: -0.0001, max: 0.0001}
+  second_star_tracker_noise_std_arcsec: {type: number, required: false, unit: "arcsec", min: 0, max: 3600}
+  second_sun_sensor_scale_factor: {type: number, required: false, unit: "1", min: 0.001, max: 4}
+  installed_imus: {type: integer, default: 1, min: 1, max: 2}
+  installed_star_trackers:
+    type: integer
+    default: 1
+    min: 0
+    max: 2
+  adcs_actuator_installation:
+    type: string
+    default: auto
+    enum: [auto, wheels_only, wheels_and_cmg]
+    label: 姿控执行机构装机
+  active_attitude_actuator:
+    type: string
+    default: wheels
+    enum: [wheels, magnetic_bars, cmg_pyramid]
+  adcs_auto_handover: {type: boolean, default: false}
+  adcs_cmg_enter_error_deg: {type: number, default: 25, min: 0, max: 180, unit: deg}
+  adcs_wheels_return_error_deg: {type: number, default: 5, min: 0, max: 180, unit: deg}
+  adcs_actuator_min_hold_s: {type: number, default: 10, min: 0.1, max: 86400, unit: s}
+  cmg_initial_gimbal_angle_rad: {type: number, default: 0, unit: rad}
+  cmg_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
+  cmg_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
+  cmg_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
+  cmg_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false, default: 0.01}
+  cmg_0_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
+  cmg_0_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
+  cmg_0_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
+  cmg_0_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_1_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
+  cmg_1_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
+  cmg_1_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
+  cmg_1_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_2_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
+  cmg_2_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
+  cmg_2_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
+  cmg_2_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_3_gimbal_travel_limit_rad: {type: number, unit: "rad", label: 框架角行程上限, min: 0, required: false}
+  cmg_3_gimbal_accel_limit_rad_s2: {type: number, unit: "rad/s²", label: 框架角加速度上限, min: 0, required: false}
+  cmg_3_gimbal_drive_torque_limit_nm: {type: number, unit: "N*m", label: 框架驱动力矩上限, min: 0, required: false}
+  cmg_3_gimbal_inertia_kg_m2: {type: number, unit: "kg*m^2", label: 框架转动惯量, min: 1e-06, required: false}
+  cmg_0_wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", min: 0.000001}
+  cmg_0_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
+  cmg_0_wheel_speed_rad_s: {type: number, unit: rad/s}
+  cmg_0_gimbal_rate_limit_rad_s: {type: number, unit: rad/s, min: 0}
+  cmg_0_initial_gimbal_angle_rad: {type: number, unit: rad}
+  cmg_1_wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", min: 0.000001}
+  cmg_1_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
+  cmg_1_wheel_speed_rad_s: {type: number, unit: rad/s}
+  cmg_1_gimbal_rate_limit_rad_s: {type: number, unit: rad/s, min: 0}
+  cmg_1_initial_gimbal_angle_rad: {type: number, unit: rad}
+  cmg_2_wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", min: 0.000001}
+  cmg_2_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
+  cmg_2_wheel_speed_rad_s: {type: number, unit: rad/s}
+  cmg_2_gimbal_rate_limit_rad_s: {type: number, unit: rad/s, min: 0}
+  cmg_2_initial_gimbal_angle_rad: {type: number, unit: rad}
+  cmg_3_wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", min: 0.000001}
+  cmg_3_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
+  cmg_3_wheel_speed_rad_s: {type: number, unit: rad/s}
+  cmg_3_gimbal_rate_limit_rad_s: {type: number, unit: rad/s, min: 0}
+  cmg_3_initial_gimbal_angle_rad: {type: number, unit: rad}
+  cmg_wheel_inertia_kg_m2: {type: number, default: 1.0, min: 0.000001, unit: "kg*m^2"}
+  cmg_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
+  cmg_wheel_speed_rad_s: {type: number, default: 10.0, unit: rad/s}
+  cmg_gimbal_rate_limit_rad_s: {type: number, default: 1.0, min: 0, unit: rad/s}
+  magnetic_bar_lag_s: {type: number, min: 0, unit: s, default: 0}
+  magnetic_bar_axis_1: {type: "array[number]", required: false, label: "1 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  magnetic_bar_polarity_1: {type: string, required: false, label: "1 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
+  magnetic_bar_axis_2: {type: "array[number]", required: false, label: "2 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  magnetic_bar_polarity_2: {type: string, required: false, label: "2 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
+  magnetic_bar_axis_3: {type: "array[number]", required: false, label: "3 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  magnetic_bar_polarity_3: {type: string, required: false, label: "3 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
+  magnetic_bar_limit_am2_x: {type: number, min: 0, max: 100, unit: A*m^2}
+  magnetic_bar_initial_am2_x: {type: number, unit: A*m^2, default: 0}
+  magnetic_bar_limit_am2_y: {type: number, min: 0, max: 100, unit: A*m^2}
+  magnetic_bar_initial_am2_y: {type: number, unit: A*m^2, default: 0}
+  magnetic_bar_limit_am2_z: {type: number, min: 0, max: 100, unit: A*m^2}
+  magnetic_bar_initial_am2_z: {type: number, unit: A*m^2, default: 0}
+  magnetic_bar_limit_am2:
+    type: number
+    unit: A*m^2
+    default: 0.2
+    min: 0.000001
+    max: 100
   environment_profile:
     type: string
     default: simplified
@@ -432,6 +715,18 @@ parameters:
     min: 0
     max: 0.1
     description: Project Basilisk-scheduled accelerometer bias random-walk increment standard deviation coefficient. Applied to official ImuSensor bias before its measurement update; 0 disables; not OEM calibration.
+  star_tracker_frame_period_s: {type: number, unit: s, min: 0.001, required: false, label: 曝光周期}
+  star_tracker_exposure_time_s: {type: number, unit: s, min: 0.001, required: false, label: 单帧曝光时间}
+  star_tracker_output_delay_s: {type: number, unit: s, min: 0, required: false, label: 曝光后输出延迟}
+  star_tracker_sun_exclusion_angle_deg: {type: number, unit: deg, min: 0, max: 180, required: false, label: 太阳规避半角}
+  second_star_tracker_frame_period_s: {type: number, unit: s, min: 0.001, required: false, label: 曝光周期}
+  second_star_tracker_exposure_time_s: {type: number, unit: s, min: 0.001, required: false, label: 单帧曝光时间}
+  second_star_tracker_output_delay_s: {type: number, unit: s, min: 0, required: false, label: 曝光后输出延迟}
+  second_star_tracker_sun_exclusion_angle_deg: {type: number, unit: deg, min: 0, max: 180, required: false, label: 太阳规避半角}
+  imu_measurement_period_s: {type: number, unit: s, min: 0.001, required: false, label: 测量周期}
+  imu_measurement_delay_s: {type: number, unit: s, min: 0, required: false, label: 测量输出延迟}
+  second_imu_measurement_period_s: {type: number, unit: s, min: 0.001, required: false, label: 测量周期}
+  second_imu_measurement_delay_s: {type: number, unit: s, min: 0, required: false, label: 测量输出延迟}
   imu_gyro_quantization_lsb_rad_s:
     type: number
     unit: rad/s
@@ -974,6 +1269,12 @@ parameters:
     default: 0.0
     min: 0.0
     max: 1.0
+  power_sink_branch: {type: string, label: 功率负载接入支路, default: "off", enum: ["off", bus, adcs, payload, comm, heater], enum_labels: {"off": 未安装, bus: 平台, adcs: 姿控, payload: 载荷, comm: 通信, heater: 热控}}
+  power_sink_base_w: {type: number, label: 基础功率, unit: W, required: false, min: 0}
+  power_sink_nominal_power_w: {type: number, label: 标称功率, unit: W, required: false, min: 0}
+  power_sink_mode_power_w: {type: object, label: 各模式功率表, unit: W, required: false}
+  power_sink_startup_power_w: {type: number, label: 启动功率, unit: W, required: false, min: 0}
+  power_sink_startup_duration_s: {type: number, label: 启动持续时间, unit: s, required: false, min: 0}
   bus_power_w:
     type: number
     unit: W
@@ -1002,6 +1303,16 @@ parameters:
     default: 120.0
     min: 0.1
     description: Fail-closed monitoring envelope for total native ADCS power draw; exceeding it fails resource feedback acceptance and does not clamp wheel torque or dynamics.
+  payload_sensor_boresight_b: {type: 'array[number]', label: 星体系视轴, unit: unit_vector, required: false}
+  payload_sensor_target_direction_b: {type: 'array[number]', label: 星体系目标方向, unit: unit_vector, required: false}
+  payload_sensor_field_of_view_half_angle_deg: {type: number, label: 视场半角, unit: deg, required: false, min: 0, max: 180}
+  payload_sensor_frame_rate_hz: {type: number, label: 帧率, unit: Hz, required: false, min: 0.000001, max: 1000000}
+  payload_sensor_bits_per_frame: {type: integer, label: 每帧数据量, unit: bit, required: false, min: 1}
+  payload_sensor_integration_time_s: {type: number, label: 积分时间, unit: s, required: false, min: 0.000001}
+  payload_warmup_s: {type: number, label: 开机预热时间, unit: s, required: false, min: 0}
+  payload_mode_transition_s: {type: number, label: 模式切换时间, unit: s, required: false, min: 0}
+  payload_observation_limit_s: {type: number, label: 单次观测时长上限, unit: s, required: false, min: 0}
+  payload_standby_power_w: {type: number, label: 载荷待机功耗, unit: W, required: false, min: 0}
   payload_power_w:
     type: number
     unit: W
@@ -1052,6 +1363,8 @@ parameters:
     default: 295.0
     min: 220.0
     max: 340.0
+  payload_surface_area_m2: {type: number, unit: m^2, required: false, default: 0.06, min: 0.000001}
+  payload_thermal_absorptivity: {type: number, unit: ratio, required: false, default: 0.35, min: 0, max: 1}
   payload_thermal_mass_kg:
     type: number
     unit: kg
@@ -1113,6 +1426,11 @@ parameters:
     default: 0.75
     min: 0
     max: 1
+  radiator_normal_b: {type: "array[number]", label: 散热面法线, unit: none, required: false}
+  radiator_space_view_factor: {type: number, label: 对空间可见比例, unit: ratio, required: false, min: 0, max: 1}
+  radiator_earth_view_factor: {type: number, label: 对地可见比例, unit: ratio, required: false, min: 0, max: 1}
+  radiator_contact_conductance_w_k: {type: number, label: 接触热导, unit: W/K, required: false, min: 0}
+  payload_radiator_emissivity: {type: number, label: 散热器发射率, unit: ratio, required: false, min: 0, max: 1}
   payload_radiator_area_m2:
     type: number
     unit: m2
@@ -1120,6 +1438,7 @@ parameters:
     default: 0.25
     min: 0
     max: 5
+  initial_battery_temp_k: {type: number, unit: K, required: false, default: 290, min: 220, max: 320}
   battery_heater_power_w:
     type: number
     unit: W
@@ -1127,6 +1446,17 @@ parameters:
     default: 12
     min: 0
     max: 100
+  heater_initial_on: {type: boolean, label: 初始开关状态, required: false}
+  heater_thermal_efficiency: {type: number, label: 电热转换效率, unit: ratio, required: false, min: 0, max: 1}
+  heater_deadband_k: {type: number, label: 控温回差半宽, unit: K, required: false, min: 0}
+  heater_sensor_node: {type: string, label: 控温测点, required: false, enum: [structure, battery, payload, electronics, adcs, solar_panel, comm, propulsion], enum_labels: {bus: 母线, structure: 星体结构, battery: 蓄电池, payload: 有效载荷, electronics: 电子设备, adcs: 姿控, solar_panel: 太阳电池阵, comm: 通信, propulsion: 推进}}
+  heater_target_node: {type: string, label: 受热节点, required: false, enum: [structure, battery, payload, electronics, adcs, solar_panel, comm, propulsion], enum_labels: {bus: 母线, structure: 星体结构, battery: 蓄电池, payload: 有效载荷, electronics: 电子设备, adcs: 姿控, solar_panel: 太阳电池阵, comm: 通信, propulsion: 推进}}
+  thermal_bus_heat_node: {type: string, label: 平台用电热源, required: false, default: distributed, enum: [distributed, battery, electronics, payload, adcs, structure, solar_panel, comm, propulsion], enum_labels: &thermal_node_labels {distributed: 按默认比例分配, battery: 蓄电池, electronics: 电子设备, payload: 载荷, adcs: 姿控, structure: 星体结构, solar_panel: 太阳电池阵, comm: 通信, propulsion: 推进}}
+  thermal_payload_heat_node: {type: string, label: 载荷发热, required: false, default: payload, enum: &thermal_destination_nodes [battery, electronics, payload, adcs, structure, solar_panel, comm, propulsion], enum_labels: *thermal_node_labels}
+  thermal_comm_heat_node: {type: string, label: 通信发热, required: false, default: comm, enum: *thermal_destination_nodes, enum_labels: *thermal_node_labels}
+  thermal_adcs_heat_node: {type: string, label: 姿控执行机构发热, required: false, default: adcs, enum: *thermal_destination_nodes, enum_labels: *thermal_node_labels}
+  thermal_propulsion_heat_node: {type: string, label: 推进单机发热, required: false, default: propulsion, enum: *thermal_destination_nodes, enum_labels: *thermal_node_labels}
+  thermal_conduction_overrides_w_k: {type: object, label: 节点间热导, unit: W/K, required: false}
   battery_heater_setpoint_k:
     type: number
     unit: K
@@ -1176,6 +1506,9 @@ parameters:
     required: false
     default: 1.0
     min: 0.0
+  tank_full_pressure_pa: {type: number, unit: Pa, min: 0, default: 2500000, required: false}
+  tank_unusable_residual_kg: {type: number, unit: kg, min: 0, required: false, label: 不可用残余量}
+  tank_dry_pressure_pa: {type: number, unit: Pa, min: 0, default: 150000, required: false}
   propulsion_tank_capacity_kg:
     type: number
     unit: kg
@@ -1301,6 +1634,7 @@ parameters:
     default: 2200000000.0
     min: 30000000.0
     max: 60000000000.0
+  downlink_receiver_frequency_hz: {type: number, unit: Hz, min: 30000000, max: 60000000000, required: false, label: "地面接收中心频率（留空跟随下行频率）"}
   downlink_bandwidth_hz:
     type: number
     unit: Hz
@@ -1315,11 +1649,203 @@ parameters:
     min: 1.0
   downlink_max_retransmissions:
     type: integer
+    label: 最大重传次数
     required: false
     default: 10
-    min: 1
+    min: 0
 outputs:
   trace_metadata:
+    comm.radio.selected_station_position_m_x: {unit: m, dtype: number}
+    comm.radio.selected_station_position_m_y: {unit: m, dtype: number}
+    comm.radio.selected_station_position_m_z: {unit: m, dtype: number}
+    comm.radio.slant_range_m: {label: 星地斜距, unit: 'm', dtype: number}
+    comm.radio.elevation_deg: {label: 地面站仰角, unit: '°', dtype: number}
+    comm.radio.off_boresight_deg: {label: 发射天线离轴角, unit: '°', dtype: number}
+    comm.radio.gain_dbi: {label: 发射天线增益, unit: 'dBi', dtype: number}
+    comm.radio.tx_power_w: {label: 射频发射功率, unit: 'W', dtype: number}
+    comm.radio.ebn0_db: {label: 原始速率估算 Eb/N₀, unit: 'dB', dtype: number}
+    comm.radio.effective_rate_bps: {label: 链路可用速率, unit: 'bit/s', dtype: number}
+    comm.radio.has_access: {label: 地面站可见状态, unit: '', dtype: number}
+    comm.link_budget.carrier_frequency_hz: {label: 载波频率, unit: 'Hz', dtype: number}
+    comm.link_budget.free_space_path_loss_db: {label: 自由空间路径损耗, unit: 'dB', dtype: number}
+    comm.link_budget.predicted_ebn0_db: {label: 下行估算 Eb/N₀, unit: 'dB', dtype: number}
+    comm.link_budget.margin_db: {label: 下行链路余量, unit: 'dB', dtype: number}
+    comm.waveform.packet_sequence: {label: 波形记录包序号, unit: 'count', dtype: number}
+    comm.waveform.attempt: {label: 波形记录发送次序, unit: 'count', dtype: number}
+    comm.waveform.packet_tx_end_s: {label: 波形记录发送完成时刻, unit: 's', dtype: number}
+    comm.waveform.packet_attempts: {label: 业务包波形记录, unit: '1', dtype: array}
+    comm.fec.window_probe_count: {label: 累计零窗口探测次数, unit: 'count', dtype: number}
+    comm.fec.window_probe_reply_count: {label: 累计收到探测应答次数, unit: 'count', dtype: number}
+    comm.fec.window_probe_recovery_count: {label: 累计探测恢复次数, unit: 'count', dtype: number}
+    comm.fec.window_reopen_loss_count: {label: 累计恢复窗口通告丢失次数, unit: 'count', dtype: number}
+    comm.fec.first_window_probe_time_s: {label: 首次零窗口探测时刻, unit: 's', dtype: number}
+    comm.fec.last_window_probe_time_s: {label: 最近零窗口探测时刻, unit: 's', dtype: number}
+    comm.fec.first_window_probe_reply_time_s: {label: 首次探测应答到达时刻, unit: 's', dtype: number}
+    comm.fec.last_window_probe_reply_time_s: {label: 最近探测应答到达时刻, unit: 's', dtype: number}
+    comm.fec.first_window_reopen_loss_time_s: {label: 首次恢复窗口通告丢失时刻, unit: 's', dtype: number}
+    comm.fec.last_window_reopen_loss_time_s: {label: 最近恢复窗口通告丢失时刻, unit: 's', dtype: number}
+    comm.fec.flow_paused: {label: 发新包流控状态, unit: 'count', dtype: number}
+    comm.fec.flow_pause_count: {label: 累计流控暂停次数, unit: 'count', dtype: number}
+    comm.fec.flow_resume_count: {label: 累计流控恢复次数, unit: 'count', dtype: number}
+    comm.fec.first_flow_pause_time_s: {label: 首次流控暂停时刻, unit: 's', dtype: number}
+    comm.fec.last_flow_pause_time_s: {label: 最近流控暂停时刻, unit: 's', dtype: number}
+    comm.fec.first_flow_resume_time_s: {label: 首次流控恢复时刻, unit: 's', dtype: number}
+    comm.fec.last_flow_resume_time_s: {label: 最近流控恢复时刻, unit: 's', dtype: number}
+    comm.fec.advertised_buffer_free_packets: {label: 地面通告剩余缓存, unit: 'count', dtype: number}
+    comm.fec.advertised_window_right_sequence: {label: 地面通告的窗口末序号, unit: 'count', dtype: number}
+    comm.ground_rx.overflow_packets: {label: 累计缓存溢出包数, unit: 'count', dtype: number}
+    comm.ground_rx.gap_timeout_packets: {label: 累计缺包等待超时数, unit: 'count', dtype: number}
+    comm.ground_rx.late_packets: {label: 累计迟到丢弃包数, unit: 'count', dtype: number}
+    comm.ground_rx.first_overflow_time_s: {label: 首次缓存溢出时刻, unit: 's', dtype: number}
+    comm.ground_rx.first_skip_time_s: {label: 首次跳过缺包时刻, unit: 's', dtype: number}
+    comm.ground_rx.last_skip_time_s: {label: 最近跳过缺包时刻, unit: 's', dtype: number}
+    comm.ground_rx.last_skipped_sequence: {label: 最近跳过的包序号, unit: 'count', dtype: number}
+    comm.ground_rx.first_late_time_s: {label: 首次迟到丢弃时刻, unit: 's', dtype: number}
+    comm.ground_rx.last_late_sequence: {label: 最近迟到丢弃包序号, unit: 'count', dtype: number}
+    comm.ground_rx.buffered_packets: {label: 乱序缓存占用, unit: 'count', dtype: number}
+    comm.ground_rx.peak_buffered_packets: {label: 乱序缓存峰值, unit: 'count', dtype: number}
+    comm.ground_rx.duplicate_packets: {label: 累计去重包数, unit: 'count', dtype: number}
+    comm.ground_rx.delivered_packets: {label: 累计按序交付包数, unit: 'count', dtype: number}
+    comm.ground_rx.delivered_bits: {label: 累计按序交付量, unit: 'bit', dtype: number}
+    comm.ground_rx.skipped_packets: {label: 累计跳过缺失包数, unit: 'count', dtype: number}
+    comm.ground_rx.lost_acks: {label: 累计注入 ACK 丢失次数, unit: 'count', dtype: number}
+    comm.ground_rx.first_delivery_time_s: {label: 首次按序交付时刻, unit: 's', dtype: number}
+    comm.ground_rx.last_delivery_time_s: {label: 最近按序交付时刻, unit: 's', dtype: number}
+    comm.ground_rx.first_buffer_time_s: {label: 首次乱序入缓存时刻, unit: 's', dtype: number}
+    comm.ground_rx.first_duplicate_time_s: {label: 首次去重时刻, unit: 's', dtype: number}
+    comm.ground_rx.last_delivered_sequence: {label: 最近按序交付包序号, unit: 'count', dtype: number}
+    comm.fec.window_slots_used: {label: 发送窗口占用包数, unit: 'count', dtype: number}
+    comm.fec.waiting_feedback_packets: {label: 等待反馈包数, unit: 'count', dtype: number}
+    comm.fec.peak_waiting_feedback_packets: {label: 等待反馈峰值包数, unit: 'count', dtype: number}
+    comm.fec.last_ack_sequence: {label: 最近 ACK 包序号, unit: 'count', dtype: number}
+    comm.fec.last_nack_sequence: {label: 最近 NACK 包序号, unit: 'count', dtype: number}
+    comm.fec.last_timeout_sequence: {label: 最近超时包序号, unit: 'count', dtype: number}
+    comm.fec.last_retransmission_sequence: {label: 最近重传包序号, unit: 'count', dtype: number}
+    comm.fec.ack_count: {label: 累计收到 ACK 次数, unit: 'count', dtype: number}
+    comm.fec.nack_count: {label: 累计收到 NACK 次数, unit: 'count', dtype: number}
+    comm.fec.timeout_count: {label: 累计重传超时次数, unit: 'count', dtype: number}
+    comm.fec.first_ack_time_s: {label: 首次ACK时刻, unit: 's', dtype: number}
+    comm.fec.last_ack_time_s: {label: 最近ACK时刻, unit: 's', dtype: number}
+    comm.fec.first_nack_time_s: {label: 首次NACK时刻, unit: 's', dtype: number}
+    comm.fec.last_nack_time_s: {label: 最近NACK时刻, unit: 's', dtype: number}
+    comm.fec.first_timeout_time_s: {label: 首次重传超时时刻, unit: 's', dtype: number}
+    comm.fec.last_timeout_time_s: {label: 最近重传超时时刻, unit: 's', dtype: number}
+    comm.fec.first_retransmission_time_s: {label: 首次重传启动时刻, unit: 's', dtype: number}
+    comm.fec.last_retransmission_time_s: {label: 最近重传启动时刻, unit: 's', dtype: number}
+    comm.fec.post_fec_ber: {label: 译码后业务误码率, unit: 'ratio', dtype: number}
+    comm.fec.pre_fec_ber: {label: 译码前业务误码率, unit: 'ratio', dtype: number}
+    comm.fec.pre_fec_bit_errors: {label: 译码前业务累计错误比特数, unit: 'bit', dtype: number}
+    comm.fec.pre_fec_bit_count: {label: 译码前业务累计统计比特数, unit: 'bit', dtype: number}
+    comm.fec.post_fec_bit_errors: {label: 译码后业务累计错误比特数, unit: 'bit', dtype: number}
+    comm.fec.post_fec_bit_count: {label: 译码后业务累计统计比特数, unit: 'bit', dtype: number}
+    comm.fec.attempted_packets: {label: 累计分包发送次数, unit: 'count', dtype: number}
+    comm.fec.retransmitted_packets: {label: 累计重传次数, unit: 'count', dtype: number}
+    comm.fec.failed_attempts: {label: 累计译码失败次数, unit: 'count', dtype: number}
+    comm.fec.dropped_packets: {label: 累计丢包次数, unit: 'count', dtype: number}
+    comm.fec.delivered_packets: {label: 累计成功包数, unit: 'count', dtype: number}
+    comm.fec.delivered_bits: {label: 累计成功下传量, unit: 'bit', dtype: number}
+    comm.fec.backlog_bits: {label: 业务下传队列积压, unit: 'bit', dtype: number}
+    comm.waveform.ber: {label: 译码前误码率, unit: 'ratio', dtype: number}
+    comm.waveform.bit_errors: {label: 译码前错误比特数, unit: 'bit', dtype: number}
+    comm.waveform.bit_count: {label: 译码前统计比特数, unit: 'bit', dtype: number}
+    comm.waveform.post_fec_ber: {label: 译码后误码率, unit: 'ratio', dtype: number}
+    comm.waveform.post_fec_bit_errors: {label: 译码后错误比特数, unit: 'bit', dtype: number}
+    comm.waveform.post_fec_bit_count: {label: 译码后统计比特数, unit: 'bit', dtype: number}
+    comm.waveform.sample_rate_hz: {label: 波形采样率, unit: 'Hz', dtype: number}
+    comm.waveform.tx_i: {label: 发射 I 波形, unit: '1', dtype: array}
+    comm.waveform.tx_q: {label: 发射 Q 波形, unit: '1', dtype: array}
+    comm.waveform.rx_i: {label: 接收 I 波形, unit: '1', dtype: array}
+    comm.waveform.rx_q: {label: 接收 Q 波形, unit: '1', dtype: array}
+    comm.waveform.constellation_i: {label: 接收星座 I, unit: '1', dtype: array}
+    comm.waveform.constellation_q: {label: 接收星座 Q, unit: '1', dtype: array}
+    adcs.fusion.css_sun_direction_b_x: {unit: '1', dtype: number}
+    adcs.fusion.css_sun_direction_b_y: {unit: '1', dtype: number}
+    adcs.fusion.css_sun_direction_b_z: {unit: '1', dtype: number}
+    comm.storage.total_written_bits: {unit: bit, dtype: number}
+    comm.storage.total_read_bits: {unit: bit, dtype: number}
+    comm.storage.total_write_limited_bits: {unit: bit, dtype: number}
+    comm.data_queue.packet_delivered_bps: {unit: bit/s, dtype: number}
+    comm.data_queue.link_serviced_bps: {unit: bit/s, dtype: number}
+    comm.data_queue.stream_1.assembly_bits: {unit: bit, dtype: number}
+    comm.data_queue.stream_1.downlinked_packets: {unit: count, dtype: number}
+    comm.data_queue.stream_2.assembly_bits: {unit: bit, dtype: number}
+    comm.data_queue.stream_2.downlinked_packets: {unit: count, dtype: number}
+    comm.data_queue.stream_3.assembly_bits: {unit: bit, dtype: number}
+    comm.data_queue.stream_3.downlinked_packets: {unit: count, dtype: number}
+    comm.data_queue.stream_4.assembly_bits: {unit: bit, dtype: number}
+    comm.data_queue.stream_4.downlinked_packets: {unit: count, dtype: number}
+    comm.storage.partition_1.written_bits: {unit: bit, dtype: number}
+    comm.storage.partition_1.read_bits: {unit: bit, dtype: number}
+    comm.storage.partition_1.rejected_bits: {unit: bit, dtype: number}
+    comm.storage.partition_1.overwritten_bits: {unit: bit, dtype: number}
+    comm.storage.partition_1.initial_remaining_bits: {unit: bit, dtype: number}
+    comm.storage.partition_1.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.written_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.read_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.rejected_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.overwritten_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.initial_remaining_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.written_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.read_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.rejected_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.overwritten_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.initial_remaining_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.written_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.read_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.rejected_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.overwritten_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.initial_remaining_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.initial_downlinked_bits: {unit: bit, dtype: number}
+    eps.pdu.branch_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_limited_power_w: {unit: W, dtype: number}
+    thermal.node_heat_input_battery_w: {unit: W, dtype: number, label: 蓄电池接收热功率}
+    thermal.node_conduction_net_battery_w: {unit: W, dtype: number, label: 蓄电池净导热功率}
+    thermal.node_heat_input_electronics_w: {unit: W, dtype: number, label: 电子设备接收热功率}
+    thermal.node_conduction_net_electronics_w: {unit: W, dtype: number, label: 电子设备净导热功率}
+    thermal.node_heat_input_payload_w: {unit: W, dtype: number, label: 载荷接收热功率}
+    thermal.node_conduction_net_payload_w: {unit: W, dtype: number, label: 载荷净导热功率}
+    thermal.node_heat_input_adcs_w: {unit: W, dtype: number, label: 姿控接收热功率}
+    thermal.node_conduction_net_adcs_w: {unit: W, dtype: number, label: 姿控净导热功率}
+    thermal.node_heat_input_structure_w: {unit: W, dtype: number, label: 星体结构接收热功率}
+    thermal.node_conduction_net_structure_w: {unit: W, dtype: number, label: 星体结构净导热功率}
+    thermal.node_heat_input_solar_panel_w: {unit: W, dtype: number, label: 太阳电池阵接收热功率}
+    thermal.node_conduction_net_solar_panel_w: {unit: W, dtype: number, label: 太阳电池阵净导热功率}
+    thermal.node_heat_input_comm_w: {unit: W, dtype: number, label: 通信接收热功率}
+    thermal.node_conduction_net_comm_w: {unit: W, dtype: number, label: 通信净导热功率}
+    thermal.node_heat_input_propulsion_w: {unit: W, dtype: number, label: 推进接收热功率}
+    thermal.node_conduction_net_propulsion_w: {unit: W, dtype: number, label: 推进净导热功率}
+    eps.battery.terminal_power_w: {unit: W, dtype: number}
+    eps.battery.rejected_charge_w: {unit: W, dtype: number}
+    eps.battery.unserved_demand_w: {unit: W, dtype: number}
+    comm.antenna.in_band: {unit: bool, dtype: bool}
+    comm.antenna.pattern_covered: {unit: bool, dtype: bool}
+    comm.antenna.rf_usable: {unit: bool, dtype: bool}
+    comm.antenna.polarization_loss_db: {unit: dB, dtype: number}
+    payload.sensor.off_axis_deg:
+      unit: deg
+      dtype: number
+    payload.sensor.target_in_fov:
+      unit: bool
+      dtype: bool
+    payload.sensor.cumulative_frames:
+      unit: count
+      dtype: integer
     orbit.drag_input_density_kg_m3:
       unit: kg/m^3
       dtype: number
@@ -1358,7 +1884,20 @@ outputs:
   - orbit.drag_direction_b_*
   - orbit.drag_acceleration_m_s2
   - adcs.star_tracker.valid
+  - adcs.magnetometer_2.field_sensor_t_*
+  - adcs.sun_sensor_2.cosine_output
+  - adcs.cmg.body_torque_nm_*
+  - adcs.cmg.gimbal_angle_rad_*
+  - adcs.cmg.gimbal_rate_rad_s_*
+  - adcs.magnetic_bars.torque_nm_*
+  - adcs.imu_2.gyro_rad_s_*
+  - adcs.star_tracker_2.q*
+  - adcs.magnetic_bars.dipole_am2_*
   - adcs.fusion.source_mode
+  - adcs.fusion.css_used_mask
+  - adcs.fusion.css_sun_direction_b_x
+  - adcs.fusion.css_sun_direction_b_y
+  - adcs.fusion.css_sun_direction_b_z
   - adcs.pointing_error_deg
   - attitude.truth.pointing_error_deg
   - adcs.body_rate_rad_s_*
@@ -1368,10 +1907,40 @@ outputs:
   - eps.battery_energy_j
   - eps.battery_soc
   - eps.net_power_w
+  - eps.pdu.branch_limited_power_w
+  - eps.pdu.bus_requested_power_w
+  - eps.pdu.bus_delivered_power_w
+  - eps.pdu.bus_limited_power_w
+  - eps.pdu.adcs_requested_power_w
+  - eps.pdu.adcs_delivered_power_w
+  - eps.pdu.adcs_limited_power_w
+  - eps.pdu.payload_requested_power_w
+  - eps.pdu.payload_delivered_power_w
+  - eps.pdu.payload_limited_power_w
+  - eps.pdu.comm_requested_power_w
+  - eps.pdu.comm_delivered_power_w
+  - eps.pdu.comm_limited_power_w
+  - eps.pdu.heater_requested_power_w
+  - eps.pdu.heater_delivered_power_w
+  - eps.pdu.heater_limited_power_w
+  - eps.battery.terminal_power_w
+  - eps.battery.rejected_charge_w
+  - eps.battery.unserved_demand_w
+  - eps.power_sink.demand_w
   - eps.pdu.comm_enabled
+  - eps.pdu_charge_recovery_required
   - eps.loads.comm_power_w
+  - mission.mode_code
+  - mission.payload_requested
+  - mission.downlink_requested
   - payload.active
   - payload.generated_bps
+  - payload.observation_phase
+  - payload.sensor.off_axis_deg
+  - payload.sensor.target_in_fov
+  - payload.sensor.cumulative_frames
+  - payload.observation_duty
+  - payload.cumulative_observation_data_bits
   - comm.active
   - comm.tx_enabled
   - comm.idle_enabled
@@ -1385,8 +1954,38 @@ outputs:
   - data.cumulative_withdrawn_bits
   - data.max_abs_storage_balance_error_bits
   - thermal.payload_temp_k
+  - thermal.node_heat_input_battery_w
+  - thermal.node_conduction_net_battery_w
+  - thermal.node_heat_input_electronics_w
+  - thermal.node_conduction_net_electronics_w
+  - thermal.node_heat_input_payload_w
+  - thermal.node_conduction_net_payload_w
+  - thermal.node_heat_input_adcs_w
+  - thermal.node_conduction_net_adcs_w
+  - thermal.node_heat_input_structure_w
+  - thermal.node_conduction_net_structure_w
+  - thermal.node_heat_input_solar_panel_w
+  - thermal.node_conduction_net_solar_panel_w
+  - thermal.node_heat_input_comm_w
+  - thermal.node_conduction_net_comm_w
+  - thermal.node_heat_input_propulsion_w
+  - thermal.node_conduction_net_propulsion_w
   - thermal.radiator_rejection_ratio
   - adcs.sensor.gyro_measured_rad_s_*
+  - adcs.imu_1.sample_time_s
+  - adcs.imu_1.sample_age_s
+  - adcs.imu_2.sample_time_s
+  - adcs.imu_2.sample_age_s
+  - adcs.star_tracker_1.sample_time_s
+  - adcs.star_tracker_1.sample_age_s
+  - adcs.star_tracker_1.sun_separation_deg
+  - adcs.star_tracker_1.valid
+  - adcs.star_tracker_1.sun_excluded
+  - adcs.star_tracker_2.sample_time_s
+  - adcs.star_tracker_2.sample_age_s
+  - adcs.star_tracker_2.sun_separation_deg
+  - adcs.star_tracker_2.valid
+  - adcs.star_tracker_2.sun_excluded
   - adcs.sensor.gyro_bias_norm_rad_s
   - adcs.sensor.gyro_bias_rad_s_*
   - adcs.sensor.gyro_noise_norm_rad_s
@@ -1417,6 +2016,8 @@ outputs:
   - propulsion.burn_command_on_time_s
   - propulsion.nominal_burn_command_on_time_s
   - propulsion.fuel_mass_kg
+  - propulsion.fuel_tank.usable_mass_kg
+  - propulsion.fuel_tank.pressure_pa
   - propulsion.initial_propellant_kg
   - propulsion.propellant_used_kg
   - propulsion.fuel_mass_dot_kg_s
@@ -1427,11 +2028,203 @@ outputs:
   - propulsion.thrust_factor_*
   - propulsion.thrust_force_n_*
   - comm.geometric_access
+  - comm.cumulative_delivered_bits
+  - comm.radio.slant_range_m
+  - comm.radio.elevation_deg
+  - comm.radio.off_boresight_deg
+  - comm.radio.gain_dbi
+  - comm.antenna.in_band
+  - comm.antenna.pattern_covered
+  - comm.antenna.rf_usable
+  - comm.antenna.polarization_loss_db
+  - comm.radio.tx_power_w
+  - comm.radio.ebn0_db
+  - comm.radio.effective_rate_bps
+  - comm.radio.has_access
+  - comm.link_budget.carrier_frequency_hz
+  - comm.link_budget.free_space_path_loss_db
+  - comm.link_budget.predicted_ebn0_db
+  - comm.link_budget.margin_db
+  - comm.link_budget.margin_ok
+  - comm.link_budget.link_active
+  - comm.transmitter.modcod_profile
+  - comm.waveform.ber
+  - comm.waveform.packet_sequence
+  - comm.waveform.attempt
+  - comm.waveform.packet_tx_end_s
+  - comm.waveform.packet_attempts
+  - comm.fec.post_fec_ber
+  - comm.fec.pre_fec_ber
+  - comm.fec.pre_fec_bit_errors
+  - comm.fec.pre_fec_bit_count
+  - comm.fec.post_fec_bit_errors
+  - comm.fec.post_fec_bit_count
+  - comm.fec.attempted_packets
+  - comm.fec.window_probe_count
+  - comm.fec.window_probe_reply_count
+  - comm.fec.window_probe_recovery_count
+  - comm.fec.window_reopen_loss_count
+  - comm.fec.first_window_probe_time_s
+  - comm.fec.last_window_probe_time_s
+  - comm.fec.first_window_probe_reply_time_s
+  - comm.fec.last_window_probe_reply_time_s
+  - comm.fec.first_window_reopen_loss_time_s
+  - comm.fec.last_window_reopen_loss_time_s
+  - comm.fec.flow_paused
+  - comm.fec.flow_pause_count
+  - comm.fec.flow_resume_count
+  - comm.fec.first_flow_pause_time_s
+  - comm.fec.last_flow_pause_time_s
+  - comm.fec.first_flow_resume_time_s
+  - comm.fec.last_flow_resume_time_s
+  - comm.fec.advertised_buffer_free_packets
+  - comm.fec.advertised_window_right_sequence
+  - comm.ground_rx.buffered_packets
+  - comm.ground_rx.overflow_packets
+  - comm.ground_rx.gap_timeout_packets
+  - comm.ground_rx.late_packets
+  - comm.ground_rx.first_overflow_time_s
+  - comm.ground_rx.first_skip_time_s
+  - comm.ground_rx.last_skip_time_s
+  - comm.ground_rx.last_skipped_sequence
+  - comm.ground_rx.first_late_time_s
+  - comm.ground_rx.last_late_sequence
+  - comm.ground_rx.peak_buffered_packets
+  - comm.ground_rx.duplicate_packets
+  - comm.ground_rx.delivered_packets
+  - comm.ground_rx.delivered_bits
+  - comm.ground_rx.skipped_packets
+  - comm.ground_rx.lost_acks
+  - comm.ground_rx.first_delivery_time_s
+  - comm.ground_rx.last_delivery_time_s
+  - comm.ground_rx.first_buffer_time_s
+  - comm.ground_rx.first_duplicate_time_s
+  - comm.ground_rx.last_delivered_sequence
+  - comm.fec.window_slots_used
+  - comm.fec.waiting_feedback_packets
+  - comm.fec.peak_waiting_feedback_packets
+  - comm.fec.last_ack_sequence
+  - comm.fec.last_nack_sequence
+  - comm.fec.last_timeout_sequence
+  - comm.fec.last_retransmission_sequence
+  - comm.fec.ack_count
+  - comm.fec.nack_count
+  - comm.fec.timeout_count
+  - comm.fec.first_ack_time_s
+  - comm.fec.last_ack_time_s
+  - comm.fec.first_nack_time_s
+  - comm.fec.last_nack_time_s
+  - comm.fec.first_timeout_time_s
+  - comm.fec.last_timeout_time_s
+  - comm.fec.first_retransmission_time_s
+  - comm.fec.last_retransmission_time_s
+  - comm.fec.retransmitted_packets
+  - comm.fec.failed_attempts
+  - comm.fec.dropped_packets
+  - comm.fec.delivered_packets
+  - comm.fec.delivered_bits
+  - comm.fec.backlog_bits
+  - comm.waveform.bit_errors
+  - comm.waveform.bit_count
+  - comm.waveform.post_fec_ber
+  - comm.waveform.post_fec_bit_errors
+  - comm.waveform.post_fec_bit_count
+  - comm.waveform.sample_rate_hz
+  - comm.waveform.tx_i
+  - comm.waveform.tx_q
+  - comm.waveform.rx_i
+  - comm.waveform.rx_q
+  - comm.waveform.constellation_i
+  - comm.waveform.constellation_q
+  - comm.transmitter.modcod_rate_bps
+  - comm.transmitter.startup_requested
+  - comm.transmitter.startup_powered
+  - comm.transmitter.startup_ready
+  - comm.transmitter.startup_elapsed_s
+  - comm.radio.selected_station
+  - comm.radio.selected_station_position_m_x
+  - comm.radio.selected_station_position_m_y
+  - comm.radio.selected_station_position_m_z
+  - comm.data_queue.stream_1.queue_bits
+  - comm.data_queue.stream_1.downlinked_bits
+  - comm.data_queue.stream_1.rejected_bits
+  - comm.data_queue.stream_1.evicted_bits
+  - comm.data_queue.stream_2.queue_bits
+  - comm.data_queue.stream_2.downlinked_bits
+  - comm.data_queue.stream_2.rejected_bits
+  - comm.data_queue.stream_2.evicted_bits
+  - comm.data_queue.stream_3.queue_bits
+  - comm.data_queue.stream_3.downlinked_bits
+  - comm.data_queue.stream_3.rejected_bits
+  - comm.data_queue.stream_3.evicted_bits
+  - comm.data_queue.stream_4.queue_bits
+  - comm.data_queue.stream_4.downlinked_bits
+  - comm.data_queue.stream_4.rejected_bits
+  - comm.data_queue.stream_4.evicted_bits
+  - comm.data_queue.packet_delivered_bps
+  - comm.data_queue.link_serviced_bps
+  - comm.data_queue.stream_1.assembly_bits
+  - comm.data_queue.stream_1.downlinked_packets
+  - comm.data_queue.stream_2.assembly_bits
+  - comm.data_queue.stream_2.downlinked_packets
+  - comm.data_queue.stream_3.assembly_bits
+  - comm.data_queue.stream_3.downlinked_packets
+  - comm.data_queue.stream_4.assembly_bits
+  - comm.data_queue.stream_4.downlinked_packets
+  - comm.storage.total_written_bits
+  - comm.storage.total_read_bits
+  - comm.storage.total_write_limited_bits
+  - comm.storage.partition_1.stored_bits
+  - comm.storage.partition_2.stored_bits
+  - comm.storage.partition_3.stored_bits
+  - comm.storage.partition_4.stored_bits
+  - comm.storage.partition_1.written_bits
+  - comm.storage.partition_1.read_bits
+  - comm.storage.partition_1.rejected_bits
+  - comm.storage.partition_1.overwritten_bits
+  - comm.storage.partition_1.initial_remaining_bits
+  - comm.storage.partition_1.initial_downlinked_bits
+  - comm.storage.partition_2.written_bits
+  - comm.storage.partition_2.read_bits
+  - comm.storage.partition_2.rejected_bits
+  - comm.storage.partition_2.overwritten_bits
+  - comm.storage.partition_2.initial_remaining_bits
+  - comm.storage.partition_2.initial_downlinked_bits
+  - comm.storage.partition_3.written_bits
+  - comm.storage.partition_3.read_bits
+  - comm.storage.partition_3.rejected_bits
+  - comm.storage.partition_3.overwritten_bits
+  - comm.storage.partition_3.initial_remaining_bits
+  - comm.storage.partition_3.initial_downlinked_bits
+  - comm.storage.partition_4.written_bits
+  - comm.storage.partition_4.read_bits
+  - comm.storage.partition_4.rejected_bits
+  - comm.storage.partition_4.overwritten_bits
+  - comm.storage.partition_4.initial_remaining_bits
+  - comm.storage.partition_4.initial_downlinked_bits
+  - comm.radio.visible_station_count
+  - comm.radio.eligible_station_count
+  - ground_station.station_1.available
+  - ground_station.station_1.has_access
+  - ground_station.station_2.available
+  - ground_station.station_2.has_access
+  - ground_station.station_3.available
+  - ground_station.station_3.has_access
+  - ground_station.station_4.available
+  - ground_station.station_4.has_access
   - comm.native_cnr
   - comm.gated_cnr
   - comm.ber
   - comm.per
   - thermal.*_temp_k
+  - thermal.radiator.surface_temperature_k
+  - thermal.radiator.net_heat_rejection_w
+  - thermal.radiator.earth_view_factor
+  - thermal.radiator.space_view_factor
+  - thermal.heater.power_w
+  - thermal.heater.delivered_heat_w
+  - thermal.heater.heater_on
+  - thermal.heater.node_temp_k
   - thermal.*_safe
   - thermal.*_heat_input_w
   - thermal.*_direct_solar_heat_w
@@ -1505,6 +2298,8 @@ operator:
     evidence_fields:
     - adcs.star_tracker.valid
     - adcs.fusion.source_mode
+    - adcs.fusion.css_used_mask
+    - adcs.fusion.css_sun_direction_b_*
     verification: declared
   - effect_id: gyro_bias_step
     kind: fault
@@ -1646,6 +2441,7 @@ operator:
     - adcs.*
     - attitude.truth.pointing_error_deg
     - eps.*
+    - mission.*
     - payload.*
     - comm.*
     - data.*
