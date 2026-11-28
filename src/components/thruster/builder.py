@@ -25,24 +25,6 @@ from .schemas import (
 )
 
 
-_messaging = None
-_sysModel = None
-
-try:
-    from Basilisk.architecture import messaging, sysModel
-
-    _messaging = messaging
-    _sysModel = sysModel
-except ImportError as exc:
-    record_runtime_diagnostic(
-        code='OPTIONAL_DEPENDENCY_IMPORT_UNAVAILABLE',
-        category=DiagnosticCategory.OPTIONAL_DEPENDENCY_PROBE,
-        location='src/components/thruster/builder.py:<module>:01',
-        exception=exc,
-        strict=False,
-    )
-
-
 @dataclass(frozen=True)
 class ThrusterDynamicEffectorBuild:
     effector: Any
@@ -51,7 +33,18 @@ class ThrusterDynamicEffectorBuild:
 
 
 def basilisk_available() -> bool:
-    return _messaging is not None and _sysModel is not None
+    try:
+        from Basilisk.architecture import messaging, sysModel  # noqa: F401
+    except ImportError as exc:
+        record_runtime_diagnostic(
+            code='OPTIONAL_DEPENDENCY_IMPORT_UNAVAILABLE',
+            category=DiagnosticCategory.OPTIONAL_DEPENDENCY_PROBE,
+            location='src/components/thruster/builder.py:basilisk_available',
+            exception=exc,
+            strict=False,
+        )
+        return False
+    return True
 
 
 def require_basilisk_thruster() -> None:
@@ -131,7 +124,12 @@ def build_thruster_dynamic_effector_bundle(model_tag: str, thruster_specs: list[
     effector = thrusterDynamicEffector.ThrusterDynamicEffector()
     effector.ModelTag = model_tag
     refs = tuple(factory.thrusterList.values())
-    for thruster in refs:
+    for thruster, spec in zip(refs, thruster_specs, strict=True):
+        _, _, rise, fall = spec.get("valve_transient", (0., 0., 0., 0.))
+        if rise:
+            thruster.ThrusterOnRamp = _native_thrust_ramp(thrusterDynamicEffector, rise, 0., 1.)
+        if fall:
+            thruster.ThrusterOffRamp = _native_thrust_ramp(thrusterDynamicEffector, fall, 1., 0.)
         effector.addThruster(thruster)
     return ThrusterDynamicEffectorBuild(effector=effector, factory=factory, thruster_refs=refs)
 
@@ -144,6 +142,7 @@ def build_thruster_specs_from_configs(
 
     specs: list[dict[str, Any]] = []
     count = int(command_config.num_thrusters)
+    delayed = any(open_s or close_s for open_s, close_s, _, _ in physical_config.valve_transients)
     for idx in range(count):
         thrust = _seq_get(physical_config.thrust_n, idx, _seq_get(physical_config.thrust_n, -1, 1.0))
         isp = _seq_get(physical_config.isp_s, idx, _seq_get(physical_config.isp_s, -1, 200.0))
@@ -157,8 +156,11 @@ def build_thruster_specs_from_configs(
             "direction": [float(x) for x in direction],
             "max_thrust_n": float(thrust),
             "isp_s": float(isp),
-            "min_on_time_s": float(command_config.min_pulse_s),
-            "use_min_pulse_time": bool(command_config.use_min_pulse_time),
+            # The delay controller enforces the minimum on the original
+            # request. The remaining open interval may be shorter.
+            "min_on_time_s": 0.0 if delayed else float(command_config.min_pulse_s),
+            "use_min_pulse_time": not delayed and bool(command_config.use_min_pulse_time),
+            "valve_transient": _seq_get(physical_config.valve_transients, idx, (0., 0., 0., 0.)),
             "label": str(label)[:5],
         }
         for attr in (
@@ -174,6 +176,17 @@ def build_thruster_specs_from_configs(
                 spec[attr] = value
         specs.append(spec)
     return specs
+
+
+def _native_thrust_ramp(native, duration, initial, final):
+    points = []
+    for time_s, fraction in ((0., initial), (duration, final)):
+        point = native.THRTimePair()
+        point.TimeDelta = time_s
+        point.ThrustFactor = fraction
+        point.IspFactor = 1.0
+        points.append(point)
+    return native.ThrusterTimeVector(points)
 
 
 def build_thruster_dynamic_effector(model_tag: str, thruster_specs: list[dict]):

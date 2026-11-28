@@ -21,7 +21,10 @@ from .faults import apply_mtb_faults
 from .faults import FaultSpec
 
 from dataclasses import dataclass
+import math
 from typing import Iterable
+
+import numpy as np
 
 from ..dynamic_models import v3, cross, dot, norm, unit, expand
 
@@ -80,6 +83,33 @@ def update_mtb_dipole(raw, s, c, dt_s):
 
 def compute_mtb_torque_nm(m, b):
     return cross(m, b)
+
+
+DEFAULT_BAR_AXES = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
+
+
+def bar_alignment(values, *, prefix="bar_"):
+    """Return body-frame alignment columns, including each coil's polarity."""
+    axes = []
+    for unit, nominal in enumerate(DEFAULT_BAR_AXES, 1):
+        axis = values.get(f"{prefix}axis_{unit}", nominal)
+        polarity = values.get(f"{prefix}polarity_{unit}", "normal")
+        if not (isinstance(axis, (list, tuple)) and len(axis) == 3
+                and all(type(value) in (int, float) and math.isfinite(value) for value in axis)
+                and math.isclose(math.hypot(*axis), 1., rel_tol=1e-6)):
+            raise ValueError(f"{unit} 号磁棒的安装方向须为三维单位向量")
+        if polarity not in ("normal", "reversed"):
+            raise ValueError(f"{unit} 号磁棒的极性须为正向或反向")
+        sign = -1. if polarity == "reversed" else 1.
+        axes.append(tuple(sign * value for value in axis))
+    return np.asarray(axes).T
+
+
+def allocate_bar_dipoles(torque, field, body_to_bar, min_field_squared):
+    field_squared = float(np.dot(field, field))
+    if field_squared <= min_field_squared:
+        return np.zeros(body_to_bar.shape[0])
+    return body_to_bar @ (np.cross(field, torque) / field_squared)
 
 
 def simulate_dipole_profile(s, c, profile, b, dt_s):
@@ -233,13 +263,10 @@ def build_mtb_effector_bundle(
 
     cfg = messaging.MTBArrayConfigMsgPayload()
     cfg.numMTB = len(bars)
-    gt_vals = []
-    max_vals = []
-    for bar in bars:
-        gt_vals.extend([float(x) for x in bar.axis_b])
-        max_vals.append(float(bar.max_dipole_am2))
-    cfg.GtMatrix_B = gt_vals
-    cfg.maxMtbDipoles = max_vals
+    # Each column is a bar direction. Basilisk expects the 3×N matrix in
+    # row-major order, including when the array is asymmetric.
+    cfg.GtMatrix_B = [float(bar.axis_b[component]) for component in range(3) for bar in bars]
+    cfg.maxMtbDipoles = [float(bar.max_dipole_am2) for bar in bars]
     config_msg = messaging.MTBArrayConfigMsg().write(cfg)
     effector.mtbParamsInMsg.subscribeTo(config_msg)
 

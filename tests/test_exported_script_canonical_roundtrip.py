@@ -35,7 +35,8 @@ def _args(*items,**values):
 def test_recorded_actual_ai_canonical_export_is_identity_without_edits(tmp_path):
     spec=json.loads(FIXTURE.read_text(encoding='utf-8'));expected=canonicalize_task_spec(spec)
     before=plan_task_spec(expected);assert before.ok
-    assert before.execution_plan.plan_sha256=='d7499066174fc195d1ceb90e40df5da8dc613009d80bdfcfac16ce92592220c7'
+    # The recorded input is fixed; the resolved plan also binds the current registry.
+    assert before.execution_plan.canonical_task_spec_sha256=='4a865c20ad44888a136314c4189909bff08e1e4482c526abce0500f89555d22b'
     module=_module(tmp_path,spec)
     actual=module.build_task_spec(_args())
     assert actual==expected

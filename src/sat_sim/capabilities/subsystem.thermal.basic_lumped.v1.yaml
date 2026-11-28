@@ -65,6 +65,7 @@ operator:
     - thermal.*
     - label.*
 parameters:
+  heater_permitted: {type: boolean, required: false, default: true}
   initial_bus_temp_c:
     type: number
     unit: degC
@@ -142,6 +143,10 @@ parameters:
     unit: degC
     required: false
     default: -35.0
+  radiator_normal_b: {type: "array[number]", label: 散热面法线, unit: none, required: false}
+  radiator_space_view_factor: {type: number, label: 对空间可见比例, unit: ratio, required: false, min: 0, max: 1}
+  radiator_earth_view_factor: {type: number, label: 对地可见比例, unit: ratio, required: false, min: 0, max: 1}
+  radiator_contact_conductance_w_k: {type: number, label: 接触热导, unit: W/K, required: false, min: 0}
   radiator_area_m2:
     type: number
     unit: m^2
@@ -164,16 +169,24 @@ parameters:
     default: 1.0
   thermal_conductance_bus_battery_w_k:
     type: number
+    label: 母线与蓄电池间热导
     unit: W/K
     required: false
-    min: 1.0e-06
+    min: 0
     default: 0.45
+  thermal_internal_heat_node: {type: string, label: 平台内部发热, required: false, default: bus, enum: [bus, battery], enum_labels: {bus: 母线, battery: 蓄电池}}
+  thermal_battery_heat_node: {type: string, label: 蓄电池内部发热, required: false, default: battery, enum: [bus, battery], enum_labels: {bus: 母线, battery: 蓄电池}}
   heater_power_w:
     type: number
     unit: W
     required: false
     min: 0.0
     default: 20.0
+  heater_initial_on: {type: boolean, label: 初始开关状态, required: false}
+  heater_thermal_efficiency: {type: number, label: 电热转换效率, unit: ratio, required: false, min: 0, max: 1}
+  heater_deadband_k: {type: number, label: 控温回差半宽, unit: K, required: false, min: 0}
+  heater_sensor_node: {type: string, label: 控温测点, required: false, enum: [bus, battery], enum_labels: {bus: 母线, structure: 星体结构, battery: 蓄电池, payload: 有效载荷, electronics: 电子设备, adcs: 姿控, solar_panel: 太阳电池阵, comm: 通信, propulsion: 推进}}
+  heater_target_node: {type: string, label: 受热节点, required: false, enum: [bus, battery], enum_labels: {bus: 母线, structure: 星体结构, battery: 蓄电池, payload: 有效载荷, electronics: 电子设备, adcs: 姿控, solar_panel: 太阳电池阵, comm: 通信, propulsion: 推进}}
   heater_setpoint_c:
     type: number
     unit: degC
@@ -246,6 +259,12 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: thermal.node_heat_input_bus_w, unit: W, dtype: number, label: 母线接收热功率}
+  - {name: thermal.node_heat_input_battery_w, unit: W, dtype: number, label: 蓄电池接收热功率}
+  - {name: thermal.radiator.surface_temperature_k, unit: K, dtype: number}
+  - {name: thermal.radiator.net_heat_rejection_w, unit: W, dtype: number}
+  - {name: thermal.radiator.earth_view_factor, unit: ratio, dtype: number}
+  - {name: thermal.radiator.space_view_factor, unit: ratio, dtype: number}
   - name: time_s
     unit: s
     dtype: number
@@ -272,7 +291,10 @@ outputs:
   - name: thermal.heater.power_w
     unit: W
     dtype: number
-    description: 热控加热器功率功率。运行器实际输出字段；技术字段为 thermal.heater.power_w，单位 W。
+    description: 加热器工作时消耗的电功率，单位 W。
+  - {name: thermal.heater.delivered_heat_w, unit: W, dtype: number}
+  - {name: thermal.heater.heater_on, unit: bool, dtype: bool}
+  - {name: thermal.heater.node_temp_k, unit: K, dtype: number}
   - name: thermal.radiator.heat_reject_w
     unit: W
     dtype: number

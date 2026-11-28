@@ -7,7 +7,8 @@ solvers and curve-only proxies.
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from operator import attrgetter
 from dataclasses import dataclass, replace
 from typing import Any, Mapping
 
@@ -206,7 +207,7 @@ def _native_payload_power_health(
         powers.append(power)
         rates.append(rate)
         pdu_states.append(pdu_enabled)
-        expected = float(active_power_w) if active else 0.0
+        expected = float(row.get("payload.observation_expected_power_w", active_power_w if active else 0.))
         if abs(power - expected) > tolerance_w:
             violations.append({"time_s": float(row.get("time_s", 0.0)), "reason": "payload_power_does_not_match_instrument_and_pdu_state", "expected_power_w": expected, "actual_power_w": power, "pdu_enabled": pdu_enabled, "generated_rate_bps": rate})
     positive_activity_count = sum(1 for value in rates if value > 1.0e-9)
@@ -296,7 +297,7 @@ def _native_propulsion_power_health(
     }
 
 
-def _propulsion_health_rows(recorder_map: Mapping[str, Any], thruster_count: int) -> list[dict[str, Any]]:
+def _propulsion_health_rows(recorder_map: Mapping[str, Any], thruster_count: int, require_positive_thrust=False) -> list[dict[str, Any]]:
     """Read per-tick official evidence, including short burns between export samples."""
     if not thruster_count:
         return []
@@ -308,7 +309,10 @@ def _propulsion_health_rows(recorder_map: Mapping[str, Any], thruster_count: int
         state_rec = recorder_map[f"propulsion_health_state_{index}"]
         if not np.array_equal(times, power_rec.times()) or not np.array_equal(times, state_rec.times()):
             raise RuntimeError("NATIVE_PROPULSION_HEALTH_RECORDERS_MISALIGNED")
-        factors.append(np.asarray(state_rec.thrustFactor))
+        factor = np.asarray(state_rec.thrustFactor)
+        if require_positive_thrust:
+            factor = np.where(np.asarray(state_rec.thrustForce) > 0., factor, 0.)
+        factors.append(factor)
         powers.append(-np.asarray(power_rec.netPower))
     rows = []
     for sample_index, time_ns in enumerate(times):
@@ -716,6 +720,16 @@ def _required_coupling_evidence(required: tuple[str, ...], bridge_health: Mappin
 
 
 
+def _overlay_pdu_decisions(rows, pdu):
+    decisions = pdu.trace
+    for row in rows:
+        t = row["time_s"]
+        index = bisect_right(decisions, t + 0.5e-9, key=attrgetter("time_s")) - 1
+        if index >= 0 and abs(decisions[index].time_s - t) <= 0.5e-9:
+            item = decisions[index]
+            row["eps.pdu_charge_recovery_required"] = int("charge_recovery_required" in item.shed_reason.split("|"))
+
+
 def _overlay_exact_thermal_trace(rows: list[dict[str, Any]], thermal_network: Any, *, tolerance_s: float) -> None:
     """Replace integer DeviceStatus temperature recordings with exact node trace values."""
     trace = list(getattr(thermal_network, "trace", ()))
@@ -750,6 +764,11 @@ def _overlay_exact_thermal_trace(rows: list[dict[str, Any]], thermal_network: An
             row[f"thermal.{node_name}_radiator_on"] = int(
                 bool(getattr(nearest, "radiator_on", False))
             )
+            radiator_surface = getattr(nearest, "radiator_surface", None)
+            if node_name == "payload" and radiator_surface is not None:
+                from components.radiator.surface import radiator_surface_row
+
+                row.update(radiator_surface_row(*radiator_surface))
             for heat_field in ('direct_solar_heat_w', 'albedo_heat_w', 'earth_ir_heat_w', 'electrical_extracted_w'):
                 row[f"thermal.{node_name}_{heat_field}"] = float(getattr(nearest, heat_field, 0.))
         if "thermal.payload_temp_k" in row:
@@ -835,6 +854,38 @@ class _RecorderSnapshot:
         return self._fields[name]
 
 
+def _downlink_carrier_hz(values: Mapping[str, Any]) -> float:
+    return float(values.get("rf_freq_hz", values.get("downlink_frequency_hz", 2.2e9)))
+
+def _attitude_actuator_setup(values: Mapping[str, Any]) -> tuple[str, bool]:
+    primary = str(values.get("active_attitude_actuator", "wheels"))
+    installation = values.get("adcs_actuator_installation", "auto")
+    if primary not in ("wheels", "magnetic_bars", "cmg_pyramid"):
+        raise ValueError("主用执行机构无效")
+    if installation not in ("auto", "wheels_only", "wheels_and_cmg"):
+        raise ValueError("姿控执行机构装机组合无效")
+    if installation == "wheels_only" and primary == "cmg_pyramid":
+        raise ValueError("请先装机 CMG，再选择 CMG 主用")
+    if installation != "auto" and primary == "magnetic_bars":
+        raise ValueError("磁力矩器主用需选择「随初始主用装机」")
+    return primary, installation == "wheels_and_cmg" or primary == "cmg_pyramid"
+
+
+def _automatic_actuator_thresholds(values: Mapping[str, Any], cmg_installed: bool) -> tuple[float, float, int] | None:
+    if not values.get("adcs_auto_handover", False):
+        return None
+    if not cmg_installed:
+        raise ValueError("自动切换需要同时装机反作用轮与 CMG")
+    enter = float(values.get("adcs_cmg_enter_error_deg", 25.0))
+    leave = float(values.get("adcs_wheels_return_error_deg", 5.0))
+    hold = float(values.get("adcs_actuator_min_hold_s", 10.0))
+    if not 0.0 <= leave < enter <= 180.0:
+        raise ValueError("反作用轮回切门限须低于 CMG 接管门限")
+    if not math.isfinite(hold) or not 0.1 <= hold <= 86400.0:
+        raise ValueError("最短保持时间须为 0.1 至 86400 秒")
+    return enter, leave, round(hold * 1e9)
+
+
 def _build_unified_rows(
     recorder_map: Mapping[str, Any],
     cfg: "UnifiedRuntimeConfig",
@@ -845,6 +896,11 @@ def _build_unified_rows(
 ) -> list[dict[str, Any]]:
     from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
     recorder_map = {name: _RecorderSnapshot(recorder) for name, recorder in recorder_map.items()}
+    from components.fuel_tank.model import installed_tank_config, pressure_from_mass
+    from components.link_budget.builder import free_space_path_loss_db
+    from components.pdu.native_branch_limits import branch_power_trace
+    if "propulsion_fuel" in recorder_map:
+        pressure_config = installed_tank_config(cfg.values, float(cfg.values.get("propulsion_tank_capacity_kg", 2.0)))
     rows: list[dict[str, Any]] = []
     times = recorder_map["state"].times()
     eclipse_input = recorder_map.get("eclipse_spacecraft_input")
@@ -865,6 +921,13 @@ def _build_unified_rows(
     ]
     mag_dcm_sb = np.asarray(RigidBodyKinematics.euler3212C(mag_mount_321), dtype=float).reshape(3, 3)
     rw_power_wheel_count = len(_reaction_wheel_axes(str(cfg.values.get("rw_configuration", "orthogonal_3"))))
+    from .rw_geometry import resolve_rw_geometry
+    rw_axes, _ = resolve_rw_geometry(cfg.values, _reaction_wheel_axes(str(cfg.values.get("rw_configuration", "orthogonal_3"))))
+    initial_primary, cmg_installed = _attitude_actuator_setup(cfg.values)
+    initial_primary_code = {"wheels": 1, "cmg_pyramid": 2, "magnetic_bars": 3}[initial_primary]
+    switch_reason = recorder_map.get("actuator_switch_reason")
+    switch_times = switch_reason.timesWritten() if switch_reason is not None else ()
+    carrier_hz = _downlink_carrier_hz(cfg.values) if not cfg.adcs_only else None
     for index in range(start_index, len(times)):
         nanos = times[index]
         state = recorder_map["state"]
@@ -873,14 +936,16 @@ def _build_unified_rows(
         position = state.r_BN_N[index]
         attitude_truth = _attitude_truth_from_mrp(state.sigma_BN[index])
         row: dict[str, Any] = {
-            "time_s": float(nanos) * 1.0e-9,
+            "time_s": float(nanos) / 1.0e9,
             "orbit.radius_m": _norm3(position),
             "orbit.phase_rad": math.atan2(float(position[1]), float(position[0])),
             "orbit.eclipse_factor": float(recorder_map["eclipse"].shadowFactor[index]),
             "adcs.pointing_error_deg": _pointing_error_deg(guide.sigma_BR[index]),
             # This is the actual Basilisk spacecraft attitude relative to the
             # inertial reference, independent of the sensor-fused estimate.
-            "attitude.truth.pointing_error_deg": _pointing_error_deg(state.sigma_BN[index]),
+            "attitude.truth.pointing_error_deg": _pointing_error_deg(RigidBodyKinematics.subMRP(
+                state.sigma_BN[index], recorder_map["reference"].sigma_RN[index]
+            )),
             # Body rates come from the estimator NavAttMsg (frame B), not the
             # raw IMU platform-frame recorder (frame P).
             "adcs.body_rate_rad_s_x": float(recorder_map["fusion_attitude"].omega_BN_B[index][0]),
@@ -976,6 +1041,7 @@ def _build_unified_rows(
             "adcs.earth_sensor.direction_b_y": float(recorder_map["earth_sensor"].tam_S[index][1]),
             "adcs.earth_sensor.direction_b_z": float(recorder_map["earth_sensor"].tam_S[index][2]),
             "adcs.fusion.source_mode": int(recorder_map["fusion_source_mode"].deviceStatus[index]),
+            "adcs.fusion.css_used_mask": int(recorder_map["fusion_css_used"].deviceStatus[index]),
             "adcs.fusion.magnetometer_used": int(recorder_map["fusion_mag_used"].deviceStatus[index]),
             "adcs.fusion.body_rate_valid": int(recorder_map["fusion_body_rate_valid"].deviceStatus[index]),
             "adcs.fusion.estimated_mrp_BN_x": float(recorder_map["fusion_attitude"].sigma_BN[index][0]),
@@ -985,6 +1051,10 @@ def _build_unified_rows(
             "adcs.fusion.estimated_omega_BN_B_y": float(recorder_map["fusion_attitude"].omega_BN_B[index][1]),
             "adcs.fusion.estimated_omega_BN_B_z": float(recorder_map["fusion_attitude"].omega_BN_B[index][2]),
         }
+        css_used = row["adcs.fusion.css_used_mask"]
+        css_direction = recorder_map["fusion_attitude"].vehSunPntBdy[index] if css_used else (None, None, None)
+        for axis, value in zip("xyz", css_direction, strict=True):
+            row[f"adcs.fusion.css_sun_direction_b_{axis}"] = float(value) if css_used else None
         if "imu_bias_walk" in recorder_map:
             for axis, component in enumerate("xyz"):
                 row[f"adcs.sensor.gyro_bias_walk_rad_s_{component}"] = float(
@@ -1011,6 +1081,30 @@ def _build_unified_rows(
             )
             for axis, component in enumerate("xyz"):
                 row[f"orbit.eclipse_spacecraft_position_m_{component}"] = float(input_position[axis])
+        if "sun_sensor_2" in recorder_map:
+            row["adcs.sun_sensor_2.cosine_output"] = float(recorder_map["sun_sensor_2"].OutputData[index])
+        if "mag_2" in recorder_map:
+            for axis, value in zip("xyz", recorder_map["mag_2"].tam_S[index]):
+                row[f"adcs.magnetometer_2.field_sensor_t_{axis}"] = float(value)
+        if "cmg_motion" in recorder_map:
+            motion = recorder_map["cmg_motion"]
+            for unit in range(4):
+                row[f"adcs.cmg.gimbal_angle_rad_{unit}"] = float(motion.gimbalAngles[index][unit])
+                row[f"adcs.cmg.gimbal_rate_rad_s_{unit}"] = float(motion.gimbalRates[index][unit])
+            for axis, value in zip("xyz", recorder_map["cmg_torque"].torqueRequestBody[index]):
+                row[f"adcs.cmg.body_torque_nm_{axis}"] = float(value)
+        if "bar_torque" in recorder_map:
+            for axis, value in zip("xyz", recorder_map["bar_torque"].mtbNetTorque_B[index]):
+                row[f"adcs.magnetic_bars.torque_nm_{axis}"] = float(value)
+        if "imu_2_raw" in recorder_map:
+            for axis, value in zip("xyz", recorder_map["imu_2_raw"].AngVelPlatform[index]):
+                row[f"adcs.imu_2.gyro_rad_s_{axis}"] = float(value)
+        if "star_2_raw" in recorder_map:
+            for component, value in enumerate(recorder_map["star_2_raw"].qInrtl2Case[index]):
+                row[f"adcs.star_tracker_2.q{component}"] = float(value)
+        if "bar_command" in recorder_map:
+            for axis, dipole in zip("xyz", recorder_map["bar_command"].mtbDipoleCmds[index]):
+                row[f"adcs.magnetic_bars.dipole_am2_{axis}"] = float(dipole)
         if "srp_force" in recorder_map:
             srp_n = np.asarray(recorder_map["srp_force"].forceExternal_N[index], dtype=float).reshape(3)
             sun_n = np.asarray(recorder_map["sun_ephemeris"].PositionVector[index], dtype=float).reshape(3)
@@ -1115,8 +1209,25 @@ def _build_unified_rows(
             actual_torque = float(wheel_state.u_current[index])
             actual_speed = float(wheel_state.Omega[index])
             row[f"adcs.rw.actual_applied_torque_nm_{wheel_index}"] = actual_torque
+            row[f"adcs.rw.actual_friction_torque_nm_{wheel_index}"] = float(wheel_state.frictionTorque[index])
             row[f"adcs.rw.actual_speed_rad_s_{wheel_index}"] = actual_speed
             row[f"adcs.rw.actual_mechanical_power_w_{wheel_index}"] = actual_torque * actual_speed
+        wheel_body = -np.asarray(rw_axes).T @ [
+            row[f"adcs.rw.actual_applied_torque_nm_{i}"] for i in range(rw_power_wheel_count)
+        ]
+        for axis, torque in zip("xyz", wheel_body):
+            row[f"adcs.rw.body_motor_torque_nm_{axis}"] = float(torque)
+        row["adcs.rw.body_motor_torque_norm_nm"] = float(np.linalg.norm(wheel_body))
+        row["adcs.cmg.body_torque_norm_nm"] = math.hypot(*(row.get(f"adcs.cmg.body_torque_nm_{axis}", 0.) for axis in "xyz"))
+        row["adcs.actuator.cmg_installed"] = cmg_installed
+        row["adcs.actuator.primary_code"] = (
+            int(recorder_map["primary_actuator_mode"].deviceStatus[index])
+            if "primary_actuator_mode" in recorder_map else initial_primary_code
+        )
+        if switch_reason is not None:
+            row["adcs.actuator.switch_reason_code"] = int(switch_reason.deviceStatus[index])
+            row["adcs.actuator.switch_time_s"] = float(switch_times[index]) / 1.0e9
+            row["adcs.actuator.automatic_enabled"] = bool(recorder_map["actuator_automatic"].deviceStatus[index])
         row["label.fault_active"] = bool(recorder_map["event_fault"].deviceStatus[index])
         row["label.degradation_active"] = bool(recorder_map["event_degradation"].deviceStatus[index])
         row["label.constraint_active"] = bool(recorder_map["event_constraint"].deviceStatus[index])
@@ -1126,10 +1237,27 @@ def _build_unified_rows(
         if not cfg.adcs_only:
             battery = recorder_map["battery"]
             storage = recorder_map["storage"]
+            native_link = recorder_map["native_link_budget"]
+            link_range_m = float(native_link.distance[index])
             capacity = float(battery.storageCapacity[index])
             if not math.isfinite(capacity) or capacity < 0:
                 raise ValueError("NATIVE_BATTERY_STATUS_CAPACITY_INVALID")
+            if "battery_power_flow" in recorder_map:
+                flow = recorder_map["battery_power_flow"]
+                for field in ("terminal_power_w", "rejected_charge_w", "unserved_demand_w"):
+                    row[f"eps.battery.{field}"] = float(getattr(flow, field)[index])
+            row.update(branch_power_trace(recorder_map, index))
             payload_active = int(recorder_map["payload_status"].deviceStatus[index])
+            timing_log = recorder_map.get("payload_sensor_acquisition", recorder_map.get("payload_observation_timing"))
+            if timing_log is not None:
+                row["payload.observation_phase"] = int(timing_log.phase[index])
+                row["payload.observation_duty"] = float(timing_log.duty[index])
+                row["payload.observation_expected_power_w"] = float(timing_log.average_power_w[index])
+                row["payload.cumulative_observation_data_bits"] = float(timing_log.cumulative_bits[index])
+                if "payload_sensor_acquisition" in recorder_map:
+                    row["payload.sensor.off_axis_deg"] = float(timing_log.sensor_angle_deg[index])
+                    row["payload.sensor.target_in_fov"] = bool(timing_log.sensor_in_view[index])
+                    row["payload.sensor.cumulative_frames"] = int(timing_log.frames[index])
             downlink_active = int(recorder_map["downlink_status"].deviceStatus[index])
             row.update({
                 "eps.solar_array_power_w": float(recorder_map["panel"].netPower[index]),
@@ -1151,6 +1279,8 @@ def _build_unified_rows(
                 # A complete capacity-loss event leaves no usable charge.
                 "eps.battery_soc": float(battery.storageLevel[index]) / capacity if capacity else 0.0,
                 "eps.net_power_w": float(battery.currentNetPower[index]),
+                "eps.power_sink.demand_w": -float(recorder_map["installed_power_load"].netPower[index])
+                    if "installed_power_load" in recorder_map else 0.,
                 "eps.loads.adcs_power_w": sum(
                     max(0.0, -float(recorder_map[f"adcs_power_{wheel_index}"].netPower[index]))
                     for wheel_index in range(rw_power_wheel_count)
@@ -1164,12 +1294,18 @@ def _build_unified_rows(
                 "eps.pdu.adcs_enabled": int(recorder_map["pdu_adcs_status"].deviceStatus[index]),
                 "eps.pdu.comm_enabled": int(recorder_map["pdu_comm_status"].deviceStatus[index]),
                 "eps.pdu.heater_enabled": int(recorder_map["pdu_heater_status"].deviceStatus[index]),
+                "mission.mode_code": int(recorder_map["mission_mode"].deviceStatus[index]),
+                "mission.payload_requested": int(recorder_map["payload_request"].deviceCmd[index]),
+                "mission.downlink_requested": int(recorder_map["downlink_request"].deviceCmd[index]),
                 "payload.active": payload_active,
                 "payload.generated_bps": max(float(recorder_map["instrument"].baudRate[index]), 0.0),
                 "payload.generated_data_bits": max(float(recorder_map["instrument"].baudRate[index]), 0.0) * sample_interval_s,
                 "comm.command_permitted": downlink_active,
                 "comm.geometric_access": int(recorder_map["ground_access"].hasAccess[index]),
-                "comm.native_cnr": max(float(recorder_map["native_link_budget"].CNR1[index]), float(recorder_map["native_link_budget"].CNR2[index])),
+                "comm.native_cnr": max(float(native_link.CNR1[index]), float(native_link.CNR2[index])),
+                "comm.link_budget.carrier_frequency_hz": carrier_hz,
+                "comm.link_budget.free_space_path_loss_db": free_space_path_loss_db(link_range_m, carrier_hz)
+                    if math.isfinite(link_range_m) and link_range_m > 0 else None,
                 "comm.gated_cnr": max(float(recorder_map["gated_link_budget"].CNR1[index]), float(recorder_map["gated_link_budget"].CNR2[index])),
                 "comm.active": int(recorder_map["downlink_handling"].linkActive[index]),
                 "comm.tx_enabled": int(recorder_map["comm_tx_status"].deviceStatus[index]),
@@ -1181,14 +1317,15 @@ def _build_unified_rows(
                 "comm.ber": max(float(recorder_map["downlink_handling"].ber[index]), 0.0),
                 "comm.per": max(float(recorder_map["downlink_handling"].per[index]), 0.0),
                 "comm.downlinked_bits": max(float(recorder_map["downlink_handling"].deliveredDataRate[index]), 0.0) * sample_interval_s,
+                "comm.cumulative_delivered_bits": float(recorder_map["downlink_handling"].cumulativeDeliveredBits[index]),
                 "label.power_safe_mode_engaged": bool(recorder_map["safe_mode_status"].deviceStatus[index]),
                 "data.storage_bits": float(storage.storageLevel[index]),
                 "data.storage_capacity_bits": float(storage.storageCapacity[index]),
                 "data.net_baud_bps": float(storage.currentNetBaud[index]),
                 "data.downlink_node_baud_bps": float(recorder_map["downlink_node"].baudRate[index]),
                 "thermal.safe": int(recorder_map["thermal_status"].deviceStatus[index]),
-                "thermal.payload_temp_k": float(recorder_map["thermal_temp_payload"].deviceStatus[index]),
-                "thermal.payload_temp_c": float(recorder_map["thermal_temp_payload"].deviceStatus[index]) - 273.15,
+                "thermal.payload_temp_k": float(recorder_map["thermal_temp_payload"].temperature[index]),
+                "thermal.payload_temp_c": float(recorder_map["thermal_temp_payload"].temperature[index]) - 273.15,
             })
             ledger = recorder_map["storage_balance"]
             if ledger.valid[index]:
@@ -1202,6 +1339,57 @@ def _build_unified_rows(
             else:
                 # A missed dynamics tick invalidates the cumulative evidence until reset.
                 row["data.max_abs_storage_balance_error_bits"] = None
+            if "installed_radio" in recorder_map:
+                from subsystems.comm_data.installed_radio import InstalledRadio, antenna_trace, station_trace
+                radio_log = recorder_map["installed_radio"]
+                row.update({f"comm.radio.{key}": float(getattr(radio_log, key)[index]) for key in InstalledRadio.quantities})
+                row.update(antenna_trace(radio_log, index))
+                row.update(station_trace(radio_log, index))
+                row["comm.geometric_access"] = int(radio_log.visible_station_count[index] > 0)
+            station_selection = recorder_map.get("ground_station_selector")
+            selected_station = int(station_selection.selected_station[index]) if station_selection is not None else int(
+                bool(recorder_map["ground_access"].hasAccess[index])
+            )
+            row["comm.radio.selected_station"] = selected_station
+            # The selector forwards site 1's position when no station is eligible.
+            # Keep it out of the public telemetry until a station is selected.
+            position = recorder_map["selected_ground_state"].r_LN_N[index] if selected_station else (None, None, None)
+            for axis, value in zip("xyz", position, strict=True):
+                row[f"comm.radio.selected_station_position_m_{axis}"] = float(value) if value is not None else None
+            if "rf_margin" in recorder_map:
+                from components.link_budget.margin import margin_trace
+                from components.transmitter.modcod import modcod_trace
+                row.update(margin_trace(recorder_map["rf_margin"], index))
+                row.update(modcod_trace(recorder_map["rf_margin"], index))
+                if cfg.values.get("rf_transmitter_startup_delay_s") is not None:
+                    from components.transmitter.startup import startup_trace
+                    row.update(startup_trace(recorder_map["rf_margin"], index))
+            if "fec_delivery" in recorder_map:
+                from subsystems.comm_data.fec_delivery import delivery_trace
+                row.update(delivery_trace(recorder_map["fec_delivery"], index, row["data.storage_bits"]))
+            if hasattr(ledger, "write_limited_bits"):
+                from subsystems.comm_data.installed_storage import STORAGE_TOTAL_FIELDS, storage_counter_fields
+
+                row.update({f"comm.storage.partition_{n}.stored_bits": float(bits)
+                            for n, bits in enumerate(storage.storedData[index], 1)})
+                row.update({field: float(getattr(ledger, attr)[index])
+                            for field, attr in (*storage_counter_fields(len(storage.storedData[index])),
+                                                *STORAGE_TOTAL_FIELDS)})
+            if cfg.values.get("storage_queue_routes"):
+                from subsystems.comm_data.installed_queues import queue_counter_fields
+                packet_mode = cfg.values.get("storage_queue_packet_size_bits") is not None
+                row.update({field: float(getattr(ledger, attr)[index])
+                            for field, attr in queue_counter_fields(len(cfg.values["storage_queue_routes"]), packet_mode)})
+                if packet_mode:
+                    rate = float(ledger.packet_delivered_bps[index])
+                    delivered = float(ledger.withdrawn_bits[index])
+                    previous = float(ledger.withdrawn_bits[index - 1]) if index else 0.0
+                    row.update({
+                        "comm.downlink_bps": rate,
+                        "comm.downlink_rate_bps": rate,
+                        "comm.downlinked_bits": delivered - previous,
+                        "comm.cumulative_delivered_bits": delivered,
+                    })
             heater_electrical_power_w = 0.0
             for thermal_node_name in ("battery", "electronics", "payload", "adcs", "structure", "solar_panel", "comm", "propulsion"):
                 heater_key = f"thermal_heater_electrical_{thermal_node_name}"
@@ -1212,11 +1400,45 @@ def _build_unified_rows(
                 temp_key = f"thermal_temp_{thermal_node_name}"
                 safe_key = f"thermal_safe_{thermal_node_name}"
                 if temp_key in recorder_map:
-                    row[f"thermal.{thermal_node_name}_temp_k"] = float(recorder_map[temp_key].deviceStatus[index])
+                    row[f"thermal.{thermal_node_name}_temp_k"] = float(recorder_map[temp_key].temperature[index])
                     row[f"thermal.{thermal_node_name}_safe"] = int(recorder_map[safe_key].deviceStatus[index])
+                flow_key = f"thermal_flow_{thermal_node_name}"
+                if flow_key in recorder_map:
+                    flow = recorder_map[flow_key]
+                    row[f"thermal.node_heat_input_{thermal_node_name}_w"] = float(flow.last_heat_input_w[index])
+                    row[f"thermal.node_conduction_net_{thermal_node_name}_w"] = float(flow.last_conduction_net_w[index])
             # Heater electrical load is the sum of the actual thermal heater
             # electricalPowerOutMsg recorders, not a parallel PDU-status proxy.
             row["eps.loads.heater_power_w"] = heater_electrical_power_w
+            for branch in ("bus", "adcs", "payload", "comm", "heater"):
+                row[f"eps.branch.{branch}_power_w"] = 0.0
+            for key, recorder in recorder_map.items():
+                if key.startswith("branch_actual_"):
+                    branch = key.removeprefix("branch_actual_").split("_", 1)[0]
+                    field = f"eps.branch.{branch}_power_w"
+                    row[field] += max(0.0, -float(recorder.netPower[index]))
+            row["eps.branch.total_power_w"] = max(
+                0.0, float(recorder_map["panel"].netPower[index]) - row["eps.net_power_w"]
+            )
+            if "thermal_installed_heater_heat" in recorder_map:
+                sensor = cfg.values.get("heater_sensor_node", "battery")
+                row["thermal.heater.node_temp_k"] = float(recorder_map[f"thermal_temp_{sensor}"].temperature[index])
+                row["thermal.heater.heater_on"] = bool(recorder_map["thermal_installed_heater_on"].deviceStatus[index])
+                row["thermal.heater.power_w"] = max(0., -float(recorder_map["thermal_heater_electrical_battery"].netPower[index]))
+                row["thermal.heater.delivered_heat_w"] = max(0., -float(recorder_map["thermal_installed_heater_heat"].netPower[index]))
+            battery_flow = recorder_map["thermal_flow_battery"]
+            battery_heat_bridge = recorder_map.get("thermal_flow_battery_bridge")
+            heater_heat = float(battery_heat_bridge.last_heater_heat_w[index]) if battery_heat_bridge is not None else 0.0
+            conduction = float(battery_flow.last_conduction_net_w[index])
+            radiation = float(battery_flow.last_radiation_net_w[index])
+            net_heat = float(battery_flow.last_net_heat_w[index])
+            row.update({
+                "thermal.battery.heater_heat_w": heater_heat,
+                "thermal.battery.conduction_net_w": conduction,
+                "thermal.battery.radiation_net_w": radiation,
+                "thermal.battery.other_heat_w": net_heat - heater_heat - conduction - radiation,
+                "thermal.battery.net_heat_w": net_heat,
+            })
             if "propulsion_fuel" in recorder_map:
                 fuel_rec = recorder_map["propulsion_fuel"]
                 thrust_forces = []
@@ -1224,7 +1446,11 @@ def _build_unified_rows(
                 for key in sorted(name for name in recorder_map if name.startswith("propulsion_thruster_")):
                     thruster_rec = recorder_map[key]
                     thrust_forces.append(float(thruster_rec.thrustForce[index]))
-                    thrust_factors.append(float(thruster_rec.thrustFactor[index]))
+                    factor = float(thruster_rec.thrustFactor[index])
+                    if pressure_config.unusable_residual_kg:
+                        rating = float(thruster_rec.maxThrust[index])
+                        factor = float(thruster_rec.thrustForce[index]) / rating if rating > 0. else 0.
+                    thrust_factors.append(factor)
                 row.update({
                     "propulsion.enabled": 1,
                     "propulsion.burn_active": int(recorder_map["propulsion_burn_status"].deviceStatus[index]),
@@ -1238,6 +1464,8 @@ def _build_unified_rows(
                         0.0,
                     ),
                     "propulsion.fuel_mass_kg": float(fuel_rec.fuelMass[index]),
+                    "propulsion.fuel_tank.usable_mass_kg": max(0., float(fuel_rec.fuelMass[index]) - pressure_config.unusable_residual_kg),
+                    "propulsion.fuel_tank.pressure_pa": pressure_from_mass(float(fuel_rec.fuelMass[index]), pressure_config),
                     "propulsion.initial_propellant_kg": float(fuel_rec.fuelMass[0]),
                     "propulsion.propellant_used_kg": max(0.0, float(fuel_rec.fuelMass[0]) - float(fuel_rec.fuelMass[index])),
                     "propulsion.fuel_mass_dot_kg_s": float(fuel_rec.fuelMassDot[index]),
@@ -1257,9 +1485,43 @@ def _build_unified_rows(
                     )
             else:
                 row["propulsion.enabled"] = 0
+        for unit in (1, 2):
+            timing_key = f"imu_timing_{unit}"
+            if timing_key in recorder_map:
+                timing = recorder_map[timing_key]
+                for metric in ("sample_time_s", "sample_age_s"):
+                    value = float(getattr(timing, metric)[index])
+                    row[f"adcs.imu_{unit}.{metric}"] = value if value >= 0 else None
+            exposure_key = f"star_exposure_{unit}"
+            if exposure_key in recorder_map:
+                exposure = recorder_map[exposure_key]
+                for metric in ("sample_time_s", "sample_age_s", "sun_separation_deg"):
+                    value = float(getattr(exposure, metric)[index])
+                    row[f"adcs.star_tracker_{unit}.{metric}"] = value if value >= 0 else None
+                for metric in ("valid", "sun_excluded"):
+                    row[f"adcs.star_tracker_{unit}.{metric}"] = bool(getattr(exposure, metric)[index])
         rows.append(row)
 
     return rows
+
+
+def _star_exposure_settings(values, tracker_index, step_s):
+    def setting(name, default=None):
+        key = "star_tracker_" + name
+        return values.get(("second_" if tracker_index else "") + key, values.get(key, default))
+
+    exposure = setting("exposure_time_s", 0.)
+    delay = setting("output_delay_s", 0.)
+    period = setting("frame_period_s")
+    exclusion = setting("sun_exclusion_angle_deg")
+    if period is None and not exposure and not delay and exclusion is None:
+        return None
+    period = period if period is not None else exposure or step_s
+    if (not all(math.isfinite(value) for value in (period, exposure, delay)) or
+            period <= 0 or not 0 <= exposure <= period or delay < 0 or
+            (exclusion is not None and (not math.isfinite(exclusion) or not 0 <= exclusion <= 180))):
+        raise ValueError(f"{tracker_index + 1} 号星敏的曝光时间须不超过曝光周期，延迟须非负，太阳规避半角须在 0 至 180° 之间")
+    return period, exposure, delay, exclusion
 
 
 def validate_native_sampling(step_s: float, sample_s: float) -> None:
@@ -1296,6 +1558,25 @@ class UnifiedRuntimeConfig:
         validate_native_sampling(self.step_s, self.sample_s)
         for stream in self.telemetry_streams:
             validate_native_sampling(self.step_s, float(stream.get('sample_s', self.sample_s)))
+
+
+def _fusion_units(values):
+    result = {}
+    for sensor, count_key, default in (
+        ("imu", "installed_imus", "installed"), ("star", "installed_star_trackers", "installed"),
+        ("mag", "installed_magnetometers", "first"), ("css", "installed_sun_sensors", "off"),
+    ):
+        selection = values.get(f"fusion_{sensor}_units", default)
+        count = values.get(count_key, 1)
+        choices = {"first": (1,), "second": (2,), "both": (1, 2)}
+        if default == "installed":
+            choices["installed"] = tuple(range(1, count + 1))
+        if default == "off":
+            choices["off"] = ()
+        if selection not in choices or any(n > count for n in choices[selection]):
+            raise ValueError(f"fusion_{sensor}_units：所选编号超出装机范围")
+        result[sensor] = choices[selection]
+    return result
 
 
 class UnifiedNativeRuntime:
@@ -1356,7 +1637,6 @@ class UnifiedNativeRuntime:
         from .project_native_modules import (
             AdcsSensorFusion,
             EarthHorizonSensor,
-            ImuBiasRandomWalk,
             ImuFaultInjector,
             NativeEventStatus,
             NativeRfDownlinkGate,
@@ -1630,8 +1910,7 @@ class UnifiedNativeRuntime:
             # effector when moving rWB_B. Use official wheel.mass for the
             # incremental rigid-body mass relocation below.
             rw_actual_masses_kg.append(float(official_rw_device.mass))
-        if (values.get("rw_geometry_mode") == "per_wheel"
-                and any(any(abs(v) > 0. for v in loc) for loc in rw_positions)):
+        if any(any(abs(v) > 0. for v in loc) for loc in rw_positions):
             from .rw_geometry import relocated_rw_hub_mass_properties
             new_hub_com_b, new_hub_inertia_b = relocated_rw_hub_mass_properties(
                 total_mass_kg=float(sc.hub.mHub),
@@ -1649,6 +1928,14 @@ class UnifiedNativeRuntime:
             raise ValueError("NATIVE_RW4_INITIAL_SPEED_REQUIRES_PYRAMID_4")
         if len(rw_axes) != 4 and values.get("rw_max_momentum_nms_3") is not None:
             raise ValueError("NATIVE_RW4_MOMENTUM_REQUIRES_PYRAMID_4")
+        # Read the official device records before integration changes Omega.
+        installed_wheels = [
+            {"instance": index + 1,
+             "axis_b": np.asarray(device.gsHat_B).reshape(3).tolist(),
+             "position_b_m": np.asarray(device.rWB_B).reshape(3).tolist(),
+             "initial_speed_rad_s": float(device.Omega)}
+            for index, device in enumerate(rw_factory.rwList.values())
+        ]
         rw_factory.addToSpacecraft("reaction_wheels", rw, sc)
         add(rw, "reaction_wheels", "basilisk_official_native", 99)
         rw_config = rw_factory.getConfigMessage()
@@ -1673,8 +1960,6 @@ class UnifiedNativeRuntime:
         wind_model = None
         drag_effector = None
         if self._orbital_environment.drag_enabled:
-            if cfg.adcs_only:
-                raise ValueError("NRLMSISE00_REQUIRES_WHOLE_SPACECRAFT_RUNTIME")
             month_name = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[self._orbital_environment.epoch.month - 1]
             epoch_string = self._orbital_environment.epoch.strftime(f"%Y {month_name} %d %H:%M:%S.%f")
             epoch_message = simHelpers.timeStringToGregorianUTCMsg(epoch_string)
@@ -1765,25 +2050,48 @@ class UnifiedNativeRuntime:
             math.radians(float(values.get("star_tracker_mount_pitch_deg", 0.0))),
             math.radians(float(values.get("star_tracker_mount_roll_deg", 0.0))),
         ]
-        tracker = starTracker.StarTracker()
-        # dcm_CB maps body B -> star-tracker case C. The estimator composes
-        # its N->C measurement with dcm_CB.T to recover the N->B attitude.
-        tracker_dcm_cb = np.asarray(RigidBodyKinematics.euler3212C(tracker_euler_321), dtype=float).reshape(3, 3)
-        tracker.dcm_CB = tracker_dcm_cb.tolist()
+        def second_mount(sensor, defaults):
+            angles = []
+            for axis, default in zip(("yaw", "pitch", "roll"), defaults):
+                key = f"second_{sensor}_mount_{axis}_deg"
+                if key not in values:
+                    angles.append(default)
+                    continue
+                angle = values[key]
+                limit = 89 if axis == "pitch" else 180
+                if type(angle) not in (float, int) or not -limit <= angle <= limit:
+                    raise ValueError(f"{key} must be within ±{limit} degrees")
+                angles.append(math.radians(angle))
+            return angles
+
+        selected = _fusion_units(values)
+        tracker_count = values.get("installed_star_trackers", 1)
+        combination = values.get("attitude_sensor_combination", "automatic")
+        if type(tracker_count) is not int or not 0 <= tracker_count <= 2:
+            raise ValueError("NATIVE_STAR_TRACKER_COUNT_INVALID")
+        if combination not in ("automatic", "star", "vectors", "sun_magnetic", "earth_magnetic", "imu_only", "star_imu") or (combination in ("star", "star_imu") and tracker_count == 0):
+            raise ValueError("NATIVE_ATTITUDE_SENSOR_COMBINATION_INVALID")
+        tracker_dcm_cb = np.asarray(RigidBodyKinematics.euler3212C(tracker_euler_321)).reshape(3, 3)
         star_noise_std_arcsec = float(values.get("star_tracker_noise_std_arcsec", 0.0))
-        if not math.isfinite(star_noise_std_arcsec) or not 0 <= star_noise_std_arcsec <= 3600:
+        if not 0 <= star_noise_std_arcsec <= 3600:
             raise ValueError("NATIVE_STAR_TRACKER_NOISE_STD_OUT_OF_RANGE")
-        if star_noise_std_arcsec > 0:
-            # Official PMatrix is the *sqrt covariance*, not a variance.
-            # Explicit A=0 prevents earlier Basilisk versions from silently
-            # interpreting the operator's white-noise sigma as a random walk.
-            star_sigma_rad = math.radians(star_noise_std_arcsec / 3600.0)
-            tracker.PMatrix = (np.eye(3) * star_sigma_rad).tolist()
-            tracker.setAMatrix(np.zeros((3, 3)).tolist())
-            tracker.RNGSeed = int(values.get("simulation_seed", 0))
-        tracker.scStateInMsg.subscribeTo(sc.scStateOutMsg)
-        add(tracker, "star_tracker", "basilisk_official_native", 90)
-        connected("spacecraft.scStateOutMsg", "star_tracker")
+        trackers = []
+        for tracker_index in range(tracker_count):
+            tracker = starTracker.StarTracker()
+            tracker_mount = second_mount("star_tracker", tracker_euler_321) if tracker_index else tracker_euler_321
+            tracker.dcm_CB = RigidBodyKinematics.euler3212C(tracker_mount).tolist()
+            sensor_noise = values.get("second_star_tracker_noise_std_arcsec", star_noise_std_arcsec) if tracker_index else star_noise_std_arcsec
+            if sensor_noise:
+                sigma = math.radians(sensor_noise / 3600.0)
+                tracker.PMatrix = (np.eye(3) * sigma).tolist()
+                tracker.setAMatrix(np.zeros((3, 3)).tolist())
+                tracker.RNGSeed = (int(values.get("simulation_seed", 0)) + tracker_index) % 2**32
+            tracker.scStateInMsg.subscribeTo(sc.scStateOutMsg)
+            tag = "star_tracker" if tracker_index == 0 else "star_tracker_2"
+            add(tracker, tag, "basilisk_official_native", 90)
+            connected("spacecraft.scStateOutMsg", tag)
+            trackers.append(tracker)
+        star_raw = trackers[0].sensorOutMsg if trackers else messaging.STSensorMsg().write(messaging.STSensorMsgPayload())
 
         # Official IMU method accepts yaw, pitch, roll in radians. Sensor
         # location is a 3-D body-frame vector, not an Euler parameter.
@@ -1792,135 +2100,121 @@ class UnifiedNativeRuntime:
             math.radians(float(values.get("imu_mount_pitch_deg", 0.0))),
             math.radians(float(values.get("imu_mount_roll_deg", 0.0))),
         ]
-        imu = imuSensor.ImuSensor()
-        # dcm_PB maps body B -> IMU platform P. Fusion transforms measured
-        # angular velocity back to B using dcm_PB.T.
-        imu_dcm_pb = np.asarray(RigidBodyKinematics.euler3212C(imu_mount_321), dtype=float).reshape(3, 3)
-        imu.setBodyToPlatformDCM(*imu_mount_321)
-        imu.sensorPos_B = [
-            float(values.get("imu_position_b_x_m", 0.0)),
-            float(values.get("imu_position_b_y_m", 0.0)),
-            float(values.get("imu_position_b_z_m", 0.0)),
-        ]
-        # These are the official native sensor biases and saturation limits,
-        # NOT the separate event-triggered project IMU fault injector.
-        gyro_bias = [float(values.get(f"imu_gyro_bias_rad_s_{axis}", 0.0))
-                     for axis in "xyz"]
-        accel_bias = [float(values.get(f"imu_accel_bias_m_s2_{axis}", 0.0))
-                      for axis in "xyz"]
-        if not all(math.isfinite(v) for v in (*gyro_bias, *accel_bias)):
-            raise ValueError("NATIVE_IMU_BIAS_NOT_FINITE")
-        if any(abs(v) > 0.1 for v in gyro_bias) or any(abs(v) > 1.0 for v in accel_bias):
-            raise ValueError("NATIVE_IMU_BIAS_OUT_OF_RANGE")
-        imu.senRotBias = gyro_bias
-        imu.senTransBias = accel_bias
-        # Noise on the actual official Basilisk ImuSensor, distinct from
-        # event-conditioned project ImuFaultInjector's base_noise_std_rad_s.
-        # P is a square-root covariance (sigma), NOT variance (sigma^2).
-        # Explicit A=0 is required with pinned Basilisk 2.11: its gyro
-        # default is a random walk, not the operator-selected WHITE noise.
-        native_gyro_sigma = values.get("imu_gyro_white_noise_std_rad_s", 0.)
-        native_accel_sigma = values.get("imu_accel_white_noise_std_m_s2", 0.)
-        if any(type(v) not in (int, float) for v in (native_gyro_sigma, native_accel_sigma)):
-            raise ValueError("NATIVE_IMU_WHITE_NOISE_INVALID")
-        native_gyro_sigma, native_accel_sigma = float(native_gyro_sigma), float(native_accel_sigma)
-        if (not math.isfinite(native_gyro_sigma) or not 0. <= native_gyro_sigma <= .1
-                or not math.isfinite(native_accel_sigma) or not 0. <= native_accel_sigma <= 1.):
-            raise ValueError("NATIVE_IMU_WHITE_NOISE_INVALID")
-        if native_gyro_sigma > 0. or native_accel_sigma > 0.:
-            # No added noise or RNG state when both controls remain zero;
-            # old scenarios retain their original native call graph.
-            imu.RNGSeed = int(values.get("simulation_seed", 0))
-            zero = np.zeros((3, 3)).tolist()
-            if native_gyro_sigma > 0.:
-                imu.PMatrixGyro = (np.eye(3) * native_gyro_sigma).tolist()
-                imu.setAMatrixGyro(zero)
-            if native_accel_sigma > 0.:
-                imu.PMatrixAccel = (np.eye(3) * native_accel_sigma).tolist()
-                imu.setAMatrixAccel(zero)
-        # DT-2 native LSB quantization on the official ImuSensor output, not
-        # a Python telemetry post-processor. Basilisk setLSBs takes (accel, gyro)
-        # in that order; either zero argument disables that channel.
-        raw_gyro_lsb = values.get("imu_gyro_quantization_lsb_rad_s", 0.)
-        raw_accel_lsb = values.get("imu_accel_quantization_lsb_m_s2", 0.)
-        if any(type(v) not in (int, float) for v in (raw_gyro_lsb, raw_accel_lsb)):
-            raise ValueError("NATIVE_IMU_QUANTIZATION_INVALID")
-        gyro_lsb, accel_lsb = float(raw_gyro_lsb), float(raw_accel_lsb)
-        if (not math.isfinite(gyro_lsb) or not 0. <= gyro_lsb <= .1
-                or not math.isfinite(accel_lsb) or not 0. <= accel_lsb <= 1.):
-            raise ValueError("NATIVE_IMU_QUANTIZATION_INVALID")
-        # Omitted/zero controls leave Basilisk's original discretization
-        # configuration untouched, for strict legacy-default compatibility.
-        if gyro_lsb > 0. or accel_lsb > 0.:
-            imu.setLSBs(accel_lsb, gyro_lsb)
-        raw_gyro_walk = values.get("imu_gyro_bias_random_walk_std_rad_s_sqrt_s", 0.)
-        raw_accel_walk = values.get("imu_accel_bias_random_walk_std_m_s2_sqrt_s", 0.)
-        if any(type(v) not in (int, float) for v in (raw_gyro_walk, raw_accel_walk)):
-            raise ValueError("NATIVE_IMU_BIAS_RANDOM_WALK_INVALID")
-        gyro_walk_std = float(raw_gyro_walk)
-        accel_walk_std = float(raw_accel_walk)
-        if (not math.isfinite(gyro_walk_std) or not 0. <= gyro_walk_std <= .01
-                or not math.isfinite(accel_walk_std) or not 0. <= accel_walk_std <= .1):
-            raise ValueError("NATIVE_IMU_BIAS_RANDOM_WALK_INVALID")
-        gyro_max = float(values.get("imu_gyro_max_rad_s", 0.0))
-        accel_max = float(values.get("imu_accel_max_m_s2", 0.0))
-        if not all(math.isfinite(v) for v in (gyro_max, accel_max)) or not (
-            0 <= gyro_max <= 1000 and 0 <= accel_max <= 1000
-        ):
-            raise ValueError("NATIVE_IMU_SATURATION_OUT_OF_RANGE")
-        # Zero means 'do not overwrite the upstream module default', so the
-        # old nominal graph retains exactly its existing saturation behavior.
-        if gyro_max > 0:
-            imu.senRotMax = gyro_max
-        if accel_max > 0:
-            imu.senTransMax = accel_max
-        imu.scStateInMsg.subscribeTo(sc.scStateOutMsg)
-        add(imu, "imu", "basilisk_official_native", 90)
-        connected("spacecraft.scStateOutMsg", "imu")
-        imu_bias_walk = None
-        if gyro_walk_std > 0. or accel_walk_std > 0.:
-            imu_bias_walk = ImuBiasRandomWalk(
-                imu,
-                gyro_bias_rad_s=gyro_bias,
-                accel_bias_m_s2=accel_bias,
-                gyro_random_walk_std_rad_s_sqrt_s=gyro_walk_std,
-                accel_random_walk_std_m_s2_sqrt_s=accel_walk_std,
-                seed=int(values.get("simulation_seed", values.get("random_seed", 0))),
-            )
-            add(imu_bias_walk, "project_imu_bias_random_walk", "basilisk_project_native", 91)
+        imu_count = values.get("installed_imus", 1)
+        if type(imu_count) is not int or imu_count not in (1, 2):
+            raise ValueError("NATIVE_IMU_COUNT_INVALID")
+        imu_dcm_pb = np.asarray(RigidBodyKinematics.euler3212C(imu_mount_321))
+        imu_instances = []
+        imu_outputs = []
+        imu_timing = []
+        for imu_index in range(imu_count):
+            imu = imuSensor.ImuSensor()
+            calibration = values if not imu_index else {**values, **{
+                key.removeprefix("second_"): value for key, value in values.items() if key.startswith("second_imu_")
+            }}
+            # dcm_PB maps body B -> IMU platform P. Fusion transforms measured
+            # angular velocity back to B using dcm_PB.T.
+            platform_mount = second_mount("imu", imu_mount_321) if imu_index else imu_mount_321
+            imu.setBodyToPlatformDCM(*platform_mount)
+            imu.sensorPos_B = [
+                float(calibration.get("imu_position_b_x_m", 0.0)),
+                float(calibration.get("imu_position_b_y_m", 0.0)),
+                float(calibration.get("imu_position_b_z_m", 0.0)),
+            ]
+            # These are the official native sensor biases and saturation limits,
+            # NOT the separate event-triggered project IMU fault injector.
+            gyro_bias = [float(calibration.get(f"imu_gyro_bias_rad_s_{axis}", 0.0))
+                         for axis in "xyz"]
+            accel_bias = [float(calibration.get(f"imu_accel_bias_m_s2_{axis}", 0.0))
+                          for axis in "xyz"]
+            if not all(math.isfinite(v) for v in (*gyro_bias, *accel_bias)):
+                raise ValueError("NATIVE_IMU_BIAS_NOT_FINITE")
+            if any(abs(v) > 0.1 for v in gyro_bias) or any(abs(v) > 1.0 for v in accel_bias):
+                raise ValueError("NATIVE_IMU_BIAS_OUT_OF_RANGE")
+            imu.senRotBias = gyro_bias
+            imu.senTransBias = accel_bias
+            from .imu_calibration import configure_imu
+            for sensor, prop in (("gyro", "gyroScale"), ("accel", "accelScale")):
+                key = f"imu_{sensor}_scale"
+                if key in calibration:
+                    gains = calibration[key]
+                    if (not isinstance(gains, (list, tuple)) or len(gains) != 3 or
+                            not all(type(v) in (int, float) and math.isfinite(v) for v in gains)):
+                        raise ValueError("NATIVE_IMU_SCALE_VECTOR_INVALID")
+                    setattr(imu, prop, [[float(v)] for v in gains])
+            imu_bias_walk = configure_imu(imu, calibration, gyro_bias, accel_bias,
+                                          int(values.get("simulation_seed", 0)) + imu_index)
+            imu.scStateInMsg.subscribeTo(sc.scStateOutMsg)
+            tag = "imu" if imu_index == 0 else "imu_2"
+            add(imu, tag, "basilisk_official_native", 90)
+            connected("spacecraft.scStateOutMsg", tag)
+            if imu_bias_walk is not None:
+                add(imu_bias_walk, "project_imu_bias_random_walk" if imu_index == 0 else "project_imu_2_bias_random_walk", "basilisk_project_native", 91)
+
+            imu_instances.append((imu, imu_bias_walk))
+            period = calibration.get("imu_measurement_period_s")
+            delay = calibration.get("imu_measurement_delay_s") or 0.0
+            timing = None
+            if period is not None or delay:
+                from .imu_measurement_timing import ImuMeasurementTiming
+                timing = ImuMeasurementTiming(imu.sensorOutMsg, period, delay)
+                timing_tag = f"imu_timing_{imu_index + 1}"
+                add(timing, timing_tag, "basilisk_project_native", 88)
+                connected(f"{tag}.sensorOutMsg", timing_tag)
+            imu_timing.append(timing)
+            imu_outputs.append(timing.output if timing is not None else imu.sensorOutMsg)
+        imu, imu_bias_walk = imu_instances[0]
 
         sun_sensor = coarseSunSensor.CoarseSunSensor()
         from .sun_sensor_geometry import resolve_sun_sensor_boresight
-        sun_sensor.nHat_B = list(resolve_sun_sensor_boresight(values))
-        fov_deg = values.get("sun_sensor_fov_deg", 80.0)
-        if type(fov_deg) not in (int, float) or not math.isfinite(fov_deg) or not 0. < fov_deg <= 180.:
-            raise ValueError("NATIVE_SUN_SENSOR_FOV_INVALID")
-        sun_sensor.fov = math.radians(float(fov_deg))
-        css_calibration = (
-            ("sun_sensor_scale_factor", "scaleFactor", 1., .001, 4.),
-            ("sun_sensor_bias_normalized", "senBias", 0., -.5, .5),
-            ("sun_sensor_kelly_factor", "kellyFactor", 0., 0., 1.),
-            ("sun_sensor_min_output", "minOutput", 0., 0., 4.),
-            ("sun_sensor_max_output", "maxOutput", 1e6, 1e-12, 1e6),
-        )
-        css_values: dict[str, float] = {}
-        for key, native_attribute, default, minimum, maximum in css_calibration:
-            raw = values.get(key, default)
-            if type(raw) not in (int, float) or not math.isfinite(raw):
-                raise ValueError("NATIVE_SUN_SENSOR_CALIBRATION_INVALID")
-            numeric = float(raw)
-            if not minimum <= numeric <= maximum or (key == "sun_sensor_max_output" and numeric <= 0.):
-                raise ValueError("NATIVE_SUN_SENSOR_CALIBRATION_INVALID")
-            css_values[key] = numeric
-            setattr(sun_sensor, native_attribute, numeric)
-        if css_values["sun_sensor_min_output"] >= css_values["sun_sensor_max_output"]:
-            raise ValueError("NATIVE_SUN_SENSOR_OUTPUT_BOUNDS_INVALID")
+        def configure_css(sensor, second=False):
+            settings = values if not second else {**values, **{
+                key.removeprefix("second_"): value for key, value in values.items() if key.startswith("second_sun_sensor_")
+            }}
+            sensor.nHat_B = list(resolve_sun_sensor_boresight(values, second=second))
+            fov_deg = settings.get("sun_sensor_fov_deg", 80.0)
+            if type(fov_deg) not in (int, float) or not math.isfinite(fov_deg) or not 0. < fov_deg <= 180.:
+                raise ValueError("NATIVE_SUN_SENSOR_FOV_INVALID")
+            sensor.fov = math.radians(float(fov_deg))
+            css_calibration = (
+                ("sun_sensor_scale_factor", "scaleFactor", 1., .001, 4.),
+                ("sun_sensor_bias_normalized", "senBias", 0., -.5, .5),
+                ("sun_sensor_kelly_factor", "kellyFactor", 0., 0., 1.),
+                ("sun_sensor_min_output", "minOutput", 0., 0., 4.),
+                ("sun_sensor_max_output", "maxOutput", 1e6, 1e-12, 1e6),
+            )
+            css_values: dict[str, float] = {}
+            for key, native_attribute, default, minimum, maximum in css_calibration:
+                raw = settings.get(key, default)
+                if type(raw) not in (int, float) or not math.isfinite(raw):
+                    raise ValueError("NATIVE_SUN_SENSOR_CALIBRATION_INVALID")
+                numeric = float(raw)
+                if not minimum <= numeric <= maximum or (key == "sun_sensor_max_output" and numeric <= 0.):
+                    raise ValueError("NATIVE_SUN_SENSOR_CALIBRATION_INVALID")
+                css_values[key] = numeric
+                setattr(sensor, native_attribute, numeric)
+            if css_values["sun_sensor_min_output"] >= css_values["sun_sensor_max_output"]:
+                raise ValueError("NATIVE_SUN_SENSOR_OUTPUT_BOUNDS_INVALID")
+
+        configure_css(sun_sensor)
         sun_sensor.stateInMsg.subscribeTo(sc.scStateOutMsg)
         sun_sensor.sunInMsg.subscribeTo(sun_msg)
         sun_sensor.sunEclipseInMsg.subscribeTo(eclipse_model.eclipseOutMsgs[0])
         add(sun_sensor, "coarse_sun_sensor", "basilisk_official_native", 89)
         connected("spacecraft.scStateOutMsg", "coarse_sun_sensor")
         connected("eclipse.eclipseOutMsgs[0]", "coarse_sun_sensor")
+
+        css_count = values.get("installed_sun_sensors", 1)
+        if type(css_count) is not int or css_count not in (1, 2):
+            raise ValueError("NATIVE_CSS_COUNT_INVALID")
+        if css_count == 2:
+            second_css = coarseSunSensor.CoarseSunSensor()
+            configure_css(second_css, second=True)
+            second_css.stateInMsg.subscribeTo(sc.scStateOutMsg)
+            second_css.sunInMsg.subscribeTo(sun_msg)
+            second_css.sunEclipseInMsg.subscribeTo(eclipse_model.eclipseOutMsgs[0])
+            add(second_css, "coarse_sun_sensor_2", "basilisk_official_native", 89)
+            connected("spacecraft.scStateOutMsg", "coarse_sun_sensor_2")
 
         earth_sensor = EarthHorizonSensor()
         earth_sensor.stateInMsg.subscribeTo(sc.scStateOutMsg)
@@ -1979,28 +2273,113 @@ class UnifiedNativeRuntime:
         add(magnetometer_model, "magnetometer", "basilisk_official_native", 85)
         connected("magnetic_field.envOutMsgs[0]", "magnetometer")
 
+        mag_count = values.get("installed_magnetometers", 1)
+        if type(mag_count) is not int or mag_count not in (1, 2):
+            raise ValueError("NATIVE_MAGNETOMETER_COUNT_INVALID")
+        if mag_count == 2:
+            second_mag = magnetometer.Magnetometer()
+            # Rotate the spare about its sensor Z axis by 180 degrees.
+            spare_dcm = np.diag([-1., -1., 1.]) @ magnetometer_dcm_sb
+            second_angles = second_mount("magnetometer", RigidBodyKinematics.C2Euler321(spare_dcm))
+            second_mag.setBodyToSensorDCM(*second_angles)
+            second_mag.senBias = [values.get(f"second_magnetometer_bias_tesla_{axis}", bias) for axis, bias in zip("xyz", mag_bias)]
+            second_mag.scaleFactor = float(values.get("second_magnetometer_scale_factor", mag_scale))
+            second_mag.stateInMsg.subscribeTo(sc.scStateOutMsg)
+            second_mag.magInMsg.subscribeTo(magnetic.envOutMsgs[0])
+            add(second_mag, "magnetometer_2", "basilisk_official_native", 85)
+            connected("magnetic_field.envOutMsgs[0]", "magnetometer_2")
+
+        from components.magnetometer.readout import installed_readout_settings
+        from .project_native_modules import MagnetometerReadout
+
+        mag_models = [magnetometer_model] if mag_count == 1 else [magnetometer_model, second_mag]
+        mag_outputs = []
+        mag_output_names = []
+        for unit, sensor in enumerate(mag_models, 1):
+            sensor_name = "magnetometer" if unit == 1 else "magnetometer_2"
+            message_name = f"{sensor_name}.tamDataOutMsg"
+            settings = installed_readout_settings(values, unit)
+            if settings is None:
+                mag_outputs.append(sensor.tamDataOutMsg)
+                mag_output_names.append(message_name)
+                continue
+            readout = MagnetometerReadout(sensor.tamDataOutMsg, settings)
+            readout_name = f"{sensor_name}_readout"
+            add(readout, readout_name, "basilisk_project_native", 84)
+            connected(message_name, readout_name)
+            mag_outputs.append(readout.output)
+            mag_output_names.append(f"{readout_name}.output")
+
         imu_fault = ImuFaultInjector(
             cfg.events,
             seed=int(values.get("simulation_seed", values.get("random_seed", 0))),
             base_noise_std_rad_s=float(values.get("gyro_base_noise_std_rad_s", 1.0e-5)),
         )
-        imu_fault.imuInMsg.subscribeTo(imu.sensorOutMsg)
+        imu_primary = selected["imu"][0] - 1
+        imu_fault.imuInMsg.subscribeTo(imu_outputs[imu_primary])
+        imu_fault.primary_timing = imu_timing[imu_primary]
+        fusion_imu_dcm = RigidBodyKinematics.euler3212C(platform_mount) if imu_primary else imu_dcm_pb
+        if len(selected["imu"]) == 2:
+            imu_fault.second_to_first = imu_dcm_pb @ RigidBodyKinematics.euler3212C(platform_mount).T
+            imu_fault.second_imu = imu_outputs[1]
+            imu_fault.second_timing = imu_timing[1]
+            connected("imu_timing_2.output" if imu_timing[1] else "imu_2.sensorOutMsg", "project_imu_fault_injector")
         add(imu_fault, "project_imu_fault_injector", "basilisk_project_native", 84)
-        connected("imu.sensorOutMsg", "project_imu_fault_injector")
+        imu_source = (f"imu_timing_{imu_primary + 1}.output" if imu_timing[imu_primary]
+                      else "imu_2.sensorOutMsg" if imu_primary else "imu.sensorOutMsg")
+        connected(imu_source, "project_imu_fault_injector")
         connected("project_imu_fault_injector.imuValidOutMsg", "project_adcs_sensor_fusion")
 
         star_fault = StarTrackerFaultInjector(cfg.events, seed=int(values.get("simulation_seed", 0)))
-        star_fault.starInMsg.subscribeTo(tracker.sensorOutMsg)
+        star_secondary = selected["star"] == (2,)
+        fusion_star_dcm = np.asarray(trackers[1].dcm_CB) if star_secondary else tracker_dcm_cb
+        star_fault.installed = bool(trackers)
+        if len(selected["star"]) == 2:
+            second_dcm = np.asarray(trackers[1].dcm_CB)
+            star_fault.second_to_first = tracker_dcm_cb @ second_dcm.T
+            star_fault.second_boresight_b = second_dcm[2].copy()
         half_fov = float(values.get("star_tracker_earth_occlusion_half_fov_deg", 0.0))
         if not 0 <= half_fov <= 89:
             raise ValueError("star_tracker_earth_occlusion_half_fov_deg must be in [0, 89]")
-        if half_fov:
-            star_fault.earth_occultation_half_angle_rad = math.radians(half_fov)
-            star_fault.boresight_b = tracker_dcm_cb[2].copy()
+        second_half_fov = float(values.get("second_star_tracker_earth_occlusion_half_fov_deg", half_fov))
+        if not 0 <= second_half_fov <= 89:
+            raise ValueError("second_star_tracker_earth_occlusion_half_fov_deg must be in [0, 89]")
+        if half_fov or second_half_fov:
+            star_fault.earth_occultation_half_angle_rad = math.radians(second_half_fov if star_secondary else half_fov)
+            star_fault.second_half_angle_rad = math.radians(second_half_fov)
+            star_fault.boresight_b = fusion_star_dcm[2].copy()
             star_fault.spacecraftStateInMsg.subscribeTo(sc.scStateOutMsg)
             connected("spacecraft.scStateOutMsg", "project_star_tracker_fault_injector")
+        from .star_tracker_exposure import StarTrackerExposure
+        star_exposures, star_outputs = [], []
+        for tracker_index, tracker in enumerate(trackers):
+            settings = _star_exposure_settings(values, tracker_index, cfg.step_s)
+            exposure = None
+            if settings:
+                boresight = np.asarray(tracker.dcm_CB)[2].copy()
+                fov = math.radians(second_half_fov if tracker_index else half_fov)
+                exposure = StarTrackerExposure(settings, tracker.sensorOutMsg, sc.scStateOutMsg, sun_msg, boresight,
+                                               lambda now, axis=boresight, angle=fov: star_fault.optical_blocked(now, axis, angle))
+                tag = f"star_exposure_{tracker_index + 1}"
+                add(exposure, tag, "basilisk_project_native", 88)
+                connected("spacecraft.scStateOutMsg", tag)
+                connected("sun.PositionVector", tag)
+                connected("star_tracker_2.sensorOutMsg" if tracker_index else "star_tracker.sensorOutMsg", tag)
+            star_exposures.append(exposure)
+            star_outputs.append(exposure.output if exposure else tracker.sensorOutMsg)
+        primary = int(star_secondary)
+        star_fault.starInMsg.subscribeTo(star_outputs[primary] if trackers else star_raw)
+        if trackers:
+            star_fault.primary_exposure = star_exposures[primary]
+        if len(selected["star"]) == 2:
+            star_fault.second_tracker = star_outputs[1]
+            star_fault.second_exposure = star_exposures[1]
+            connected("star_exposure_2.output" if star_exposures[1] else "star_tracker_2.sensorOutMsg", "project_star_tracker_fault_injector")
         add(star_fault, "project_star_tracker_fault_injector", "basilisk_project_native", 84)
-        connected("star_tracker.sensorOutMsg", "project_star_tracker_fault_injector")
+        if trackers:
+            source = (f"star_exposure_{primary + 1}.output" if star_exposures[primary]
+                      else "star_tracker_2.sensorOutMsg" if star_secondary else "star_tracker.sensorOutMsg")
+            connected(source, "project_star_tracker_fault_injector")
 
         sun_fault = SunVectorFaultInjector(cfg.events, seed=int(values.get("simulation_seed", 0)))
         sun_fault.vectorInMsg.subscribeTo(sun_direction.bodyOutMsg)
@@ -2008,13 +2387,34 @@ class UnifiedNativeRuntime:
         connected("project_sun_direction_sensor.bodyOutMsg", "project_sun_vector_fault_injector")
 
         fusion = AdcsSensorFusion()
-        fusion.starMountDcmCB = tracker_dcm_cb.tolist()
-        fusion.imuMountDcmPB = imu_dcm_pb.tolist()
+        fusion.combination = "vectors" if not trackers and combination == "automatic" else combination
+        if combination in ("star", "imu_only", "star_imu"):
+            seed_angles = [values.get(f"navigation_initial_{axis}_deg", default)
+                           for axis, default in (("yaw", 0.), ("pitch", 0.), ("roll", initial_error_deg))]
+            fusion.initial_attitude = RigidBodyKinematics.euler3212C(np.radians(seed_angles))
+        fusion.starMountDcmCB = fusion_star_dcm.tolist()
+        fusion.imuMountDcmPB = fusion_imu_dcm.tolist()
         fusion.magMountDcmSB = magnetometer_dcm_sb.tolist()
         fusion.starInMsg.subscribeTo(star_fault.starOutMsg)
         fusion.imuInMsg.subscribeTo(imu_fault.imuOutMsg)
         fusion.imuValidInMsg.subscribeTo(imu_fault.imuValidOutMsg)
-        fusion.magInMsg.subscribeTo(magnetometer_model.tamDataOutMsg)
+        mag_secondary = selected["mag"] == (2,)
+        fusion.magInMsg.subscribeTo(mag_outputs[int(mag_secondary)])
+        if mag_secondary:
+            fusion.magMountDcmSB = RigidBodyKinematics.euler3212C(second_angles)
+        if len(selected["mag"]) == 2:
+            fusion.second_mag = mag_outputs[1]
+            fusion.second_mag_mount = RigidBodyKinematics.euler3212C(second_angles)
+        for unit in selected["css"] if combination not in ("imu_only", "star_imu") else ():
+            sensor = sun_sensor if unit == 1 else second_css
+            reader = messaging.CSSRawDataMsgReader()
+            reader.subscribeTo(sensor.cssDataOutMsg)
+            fusion.css_units.append((unit, sensor, reader))
+            connected(("coarse_sun_sensor" if unit == 1 else "coarse_sun_sensor_2") + ".cssDataOutMsg", "project_adcs_sensor_fusion")
+        if fusion.css_units:
+            fusion.cssSunInMsg.subscribeTo(sun_msg)
+            fusion.cssOrbitInMsg.subscribeTo(sc.scStateOutMsg)
+            fusion.shadowInMsg.subscribeTo(eclipse_model.eclipseOutMsgs[0])
         fusion.magReferenceInMsg.subscribeTo(magnetic.envOutMsgs[0])
         fusion.sunBodyInMsg.subscribeTo(sun_fault.vectorOutMsg)
         fusion.sunReferenceInMsg.subscribeTo(sun_direction.referenceOutMsg)
@@ -2025,7 +2425,8 @@ class UnifiedNativeRuntime:
         add(fusion, "project_adcs_sensor_fusion", "basilisk_project_native", 80)
         connected("project_star_tracker_fault_injector.starOutMsg", "project_adcs_sensor_fusion")
         connected("project_imu_fault_injector.imuOutMsg", "project_adcs_sensor_fusion")
-        connected("magnetometer.tamDataOutMsg", "project_adcs_sensor_fusion")
+        for unit in selected["mag"]:
+            connected(mag_output_names[unit - 1], "project_adcs_sensor_fusion")
         connected("magnetic_field.envOutMsgs[0]", "project_adcs_sensor_fusion")
         connected("project_sun_vector_fault_injector.vectorOutMsg", "project_adcs_sensor_fusion")
         connected("project_earth_horizon_sensor.directionOutMsg", "project_adcs_sensor_fusion")
@@ -2036,7 +2437,7 @@ class UnifiedNativeRuntime:
         connected("reaction_wheels.rwSpeedOutMsg", "project_rw_speed_fault_injector")
 
         reference = inertial3D.inertial3D()
-        reference.sigma_R0N = [0.0, 0.0, 0.0]
+        reference.sigma_R0N = [float(values.get(f"reference_mrp_{axis}", 0.0)) for axis in "xyz"]
         add(reference, "inertial_guidance", "basilisk_official_native", 75)
         tracking = attTrackingError.attTrackingError()
         tracking.attRefInMsg.subscribeTo(reference.attRefOutMsg)
@@ -2076,10 +2477,67 @@ class UnifiedNativeRuntime:
 
         motor = rwMotorTorque.rwMotorTorque()
         motor.controlAxes_B = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-        motor.vehControlInMsg.subscribeTo(controller.cmdTorqueOutMsg)
+        actuator, cmg_installed = _attitude_actuator_setup(values)
+        auto_thresholds = _automatic_actuator_thresholds(values, cmg_installed)
+        actuator_router = None
+        if actuator == "magnetic_bars":
+            from components.mtb.builder import bar_alignment, build_mtb_effector_bundle
+            from .project_native_modules import MagneticBarController
+            limit = float(values.get("magnetic_bar_limit_am2", 0.2))
+            if not 0 < limit <= 100:
+                raise ValueError("NATIVE_MAGNETIC_BAR_LIMIT_INVALID")
+            from components.mtb.schemas import MtbSpec
+            limits = [float(values.get("magnetic_bar_limit_am2_"+a, limit)) for a in "xyz"]
+            initial = [float(values.get("magnetic_bar_initial_am2_"+a, 0.)) for a in "xyz"]
+            lag_s = float(values.get("magnetic_bar_lag_s", 0.))
+            if not math.isfinite(lag_s) or lag_s < 0 or not all(
+                    0 <= bound <= 100 and abs(moment) <= bound for bound, moment in zip(limits, initial)):
+                raise ValueError("磁棒初始磁矩须在各棒限幅内，响应时间须为非负有限数值")
+            alignment = bar_alignment(values, prefix="magnetic_bar_")
+            bars = build_mtb_effector_bundle(specs=[MtbSpec(tuple(axis), bound)
+                                                    for axis, bound in zip(alignment.T, limits)])
+            bar_drive = MagneticBarController(controller.cmdTorqueOutMsg, mag_outputs[0], magnetometer_dcm_sb,
+                                              alignment, limits, lag_s, initial)
+            add(bar_drive, "magnetic_bar_controller", "basilisk_project_native", 61)
+            bars.effector.mtbCmdInMsg.subscribeTo(bar_drive.command)
+            bars.effector.magInMsg.subscribeTo(magnetic.envOutMsgs[0])
+            sc.addDynamicEffector(bars.effector)
+            add(bars.effector, "magnetic_bars", "basilisk_official_native", 60)
+            connected(mag_output_names[0], "magnetic_bar_controller")
+            connected("magnetic_bar_controller.command", "magnetic_bars")
+            connected("magnetic_bars", "spacecraft.dynamicEffectors")
+        if cmg_installed:
+            from Basilisk.simulation import extForceTorque
+            from .project_native_modules import PrimaryActuatorRouter, PyramidCmgController
+            actuator_router = PrimaryActuatorRouter(
+                controller.cmdTorqueOutMsg, actuator, tracking.attGuidOutMsg, auto_thresholds,
+            )
+            add(actuator_router, "primary_actuator_router", "basilisk_project_native", 62)
+            cmg = PyramidCmgController(controller.cmdTorqueOutMsg, sc.scStateOutMsg, values, cfg.step_s, actuator_router)
+            add(cmg, "project_cmg_steering", "basilisk_project_native", 61)
+            effector = extForceTorque.ExtForceTorque()
+            effector.cmdTorqueInMsg.subscribeTo(cmg.torque)
+            sc.addDynamicEffector(effector)
+            add(effector, "cmg_body_torque", "basilisk_official_native", 60)
+            # Spacecraft initialization evaluates dynamics before the effector's
+            # first scheduled input read. Prime its native command buffer.
+            cmg.torque.write(messaging.CmdTorqueBodyMsgPayload(), 0, cmg.moduleID)
+            effector.UpdateState(0)
+            connected("mrp_feedback.cmdTorqueOutMsg", "project_cmg_steering")
+            connected("project_cmg_steering.torque", "cmg_body_torque")
+            connected("cmg_body_torque", "spacecraft.dynamicEffectors")
+        if actuator_router is not None:
+            motor.vehControlInMsg.subscribeTo(actuator_router.wheel_request)
+            connected("mrp_feedback.cmdTorqueOutMsg", "primary_actuator_router")
+            connected("primary_actuator_router.wheel_request", "rw_motor_torque")
+        elif actuator != "wheels":
+            passive_wheel_request = messaging.CmdTorqueBodyMsg().write(messaging.CmdTorqueBodyMsgPayload())
+            motor.vehControlInMsg.subscribeTo(passive_wheel_request)
+        else:
+            motor.vehControlInMsg.subscribeTo(controller.cmdTorqueOutMsg)
+            connected("mrp_feedback.cmdTorqueOutMsg", "rw_motor_torque")
         motor.rwParamsInMsg.subscribeTo(rw_config)
         add(motor, "rw_motor_torque", "basilisk_official_native", 60)
-        connected("mrp_feedback.cmdTorqueOutMsg", "rw_motor_torque")
 
         rw_fault = ReactionWheelCommandFaultManager(
             cfg.events, wheel_count=len(rw_axes), max_torque_nm=rw_hardware_u_max,
@@ -2102,6 +2560,27 @@ class UnifiedNativeRuntime:
         recorder_map: dict[str, Any] = {}
         whole_modules: dict[str, Any] = {}
         if not cfg.adcs_only:
+            from components.pdu.branch_limits import branch_limits
+            from components.pdu.native_branch_limits import BranchPowerLimiter
+
+            limits = branch_limits(values, "pdu_branch_power_limits_w", installed=True)
+            branch_limiters = {branch: BranchPowerLimiter(branch, limit) for branch, limit in limits.items()}
+            delivered_power = {}
+            branch_actual = {key: [] for key in ("bus", "adcs", "payload", "comm", "heater")}
+
+            def connect_branch_power(branch, node):
+                raw = node.nodePowerOutMsg
+                limiter = branch_limiters.get(branch)
+                available = limiter.attach(raw) if limiter is not None else raw
+                delivered_power[node.ModelTag] = available
+                branch_actual[branch].append(available)
+                battery.addPowerNodeToModel(available)
+                source = f"{node.ModelTag}.nodePowerOutMsg"
+                if limiter is not None:
+                    connected(source, limiter.ModelTag)
+                    source = limiter.ModelTag
+                connected(source, "battery")
+
             panel = simpleSolarPanel.SimpleSolarPanel()
             # A fixed body-frame normal on the *official* Basilisk panel.
             # Not an articulated/tracking panel. Check again at the runtime
@@ -2148,30 +2627,38 @@ class UnifiedNativeRuntime:
             power_nodes.append(sink)
             whole_modules["bus_power"] = sink
 
-            battery = simpleBattery.SimpleBattery()
-            battery.storageCapacity = float(values.get("battery_capacity_wh", 160.0)) * 3600.0
-            battery.storedCharge_Init = float(values.get("initial_soc", 0.62)) * battery.storageCapacity
+            from components.battery.builder import ComponentBatteryStorage, build_installed_battery
+            from components.battery.schemas import BatteryConfig
+            battery = build_installed_battery("battery", BatteryConfig(
+                capacity_wh=float(values.get("battery_capacity_wh", 160)), initial_soc=float(values.get("initial_soc", .62)),
+                charge_efficiency=float(values.get("battery_charge_efficiency", 1)),
+                discharge_efficiency=float(values.get("battery_discharge_efficiency", 1)),
+                min_soc=float(values.get("min_soc", 0)), max_soc=float(values.get("max_soc", 1)),
+                max_charge_power_w=float(values.get("battery_max_charge_power_w", math.inf)),
+                max_discharge_power_w=float(values.get("battery_max_discharge_power_w", math.inf)),
+            ))
             battery.addPowerNodeToModel(panel.nodePowerOutMsg)
             for node in power_nodes:
-                battery.addPowerNodeToModel(node.nodePowerOutMsg)
+                connect_branch_power("bus", node)
             # Integrate after the heater (priority 0) and all other electrical
             # nodes. Decisions earlier in the tick read the last battery state.
-            add(battery, "battery", "basilisk_official_native", -1)
+            add(battery, "battery", "project_deterministic_model" if isinstance(battery, ComponentBatteryStorage) else "basilisk_official_native",
+                -2 if branch_limiters else -1)
             connected("solar_panel.nodePowerOutMsg", "battery")
-            for node in power_nodes:
-                connected(f"{node.ModelTag}.nodePowerOutMsg", "battery")
 
             from components.pdu.builder import ConstantDeviceRequest, PduLoadSheddingConfig, PduLoadSheddingSysModel
             pdu_requests = {
                 name: ConstantDeviceRequest(f"unified{name.title()}PowerRequest", True)
                 for name in ("payload", "adcs", "comm", "heater")
             }
+            from components.pdu.recovery import recovery_policy
             pdu = PduLoadSheddingSysModel(PduLoadSheddingConfig(
                 payload_min_soc=float(values.get("payload_min_soc", 0.55)),
                 comm_min_soc=float(values.get("comm_min_soc", 0.50)),
                 heater_min_soc=float(values.get("heater_min_soc", 0.30)),
                 adcs_min_soc=float(values.get("adcs_min_soc", 0.20)),
                 recovery_soc=float(values.get("pdu_recovery_soc", 0.65)),
+                recovery_policy=recovery_policy(values),
                 fallback_initial_soc=float(values.get("initial_soc", 0.62)),
             ))
             pdu.batteryStatusInMsg.subscribeTo(battery.batPowerOutMsg)
@@ -2205,87 +2692,246 @@ class UnifiedNativeRuntime:
             connected("project_eps_pdu.payloadStatusOutMsg", "project_power_data_mode_gate")
             connected("project_eps_pdu.commStatusOutMsg", "project_power_data_mode_gate")
 
+            from components.power_sink.installed import installed_load
+
+            load = installed_load(values)
+            if load is not None:
+                from components.power_sink.native_installed import InstalledLoadDrive
+
+                installed_sink = simplePowerSink.SimplePowerSink()
+                drive = InstalledLoadDrive(load, installed_sink, pdu, mode_status=gate.modeCodeOutMsg,
+                                           safe_status=gate.safeModeStatusOutMsg)
+                add(drive, drive.ModelTag, "basilisk_project_native", 44)
+                add(installed_sink, "installed_power_load", "basilisk_official_native", 43)
+                whole_modules["installed_power_load"] = installed_sink
+                connect_branch_power(load.branch, installed_sink)
+                if load.branch != "bus":
+                    connected(f"project_eps_pdu.{load.branch}StatusOutMsg", drive.ModelTag)
+                connected("project_power_data_mode_gate.modeCodeOutMsg", drive.ModelTag)
+                connected(f"{drive.ModelTag}.nodePowerOut", installed_sink.ModelTag)
+
             instrument = simpleInstrument.SimpleInstrument()
             instrument.nodeBaudRate = float(values.get("payload_data_rate_bps", 2_500_000.0))
             instrument.nodeDataName = "payload"
-            instrument.nodeStatusInMsg.subscribeTo(gate.payloadCmdOutMsg)
+            from components.payload.timing import observation_timing
+            from components.payload_sensor.acquisition import sensor_acquisition
+
+            timing_options = observation_timing(values, "payload_")
+            sensor_options = sensor_acquisition(values, "payload_sensor_")
+            payload_timing = None
+            if timing_options is not None or sensor_options is not None:
+                from components.payload.native_timing import NativeObservationTiming
+
+                payload_timing = NativeObservationTiming(
+                    timing_options or (0., 0., math.inf),
+                    instrument, pdu_requests["payload"].deviceCmdOutMsg, gate.payloadStatusOutMsg,
+                    pdu.payloadStatusOutMsg, gate.modeCodeOutMsg, float(values.get("payload_power_w", 38.)),
+                    float(values.get("payload_standby_power_w", 0.)),
+                    sensor=sensor_options, guidance=tracking.attGuidOutMsg if sensor_options else None,
+                )
+                add(payload_timing, payload_timing.ModelTag, "basilisk_project_native", 41)
+                whole_modules["payload_observation_timing"] = payload_timing
+                instrument.nodeStatusInMsg.subscribeTo(payload_timing.command)
+                connected("project_power_data_mode_gate.payloadStatusOutMsg", payload_timing.ModelTag)
+                connected("project_eps_pdu.payloadStatusOutMsg", payload_timing.ModelTag)
+                connected(f"{payload_timing.ModelTag}.command", "payload_instrument")
+            else:
+                instrument.nodeStatusInMsg.subscribeTo(gate.payloadCmdOutMsg)
+                connected("project_power_data_mode_gate.payloadCmdOutMsg", "payload_instrument")
             add(instrument, "payload_instrument", "basilisk_official_native", 40)
-            connected("project_power_data_mode_gate.payloadCmdOutMsg", "payload_instrument")
 
             # Native DownlinkHandling is the only production downlink model.
             # Do not register an unbound SimpleTransmitter compatibility object:
             # Basilisk transmitters require at least one storage input, and an
             # unbound instance publishes uninitialised messages and can corrupt
             # the native task at execution time.
-            storage = simpleStorageUnit.SimpleStorageUnit()
-            storage.storageCapacity = float(values.get("storage_capacity_bits", 6_000_000_000.0))
-            storage.addDataNodeToModel(instrument.nodeDataOutMsg)
+            from subsystems.comm_data.installed_storage import (
+                InstalledStoragePartitions, installed_storage_settings, partition_settings, storage_policy, storage_rate_limits,
+            )
+            from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+            partitions = installed_storage_settings(values)
+            queues = queue_routing(values, partition_settings(values))
+            full_disk_policy = storage_policy(values)
+            rate_limits = storage_rate_limits(values)
+            downlink_request = float(values.get("downlink_rate_bps", 1_500_000.0))
+            if queues:
+                storage = InstalledStorageQueues(partitions, queues, "payload", instrument.nodeDataOutMsg, cfg.step_s,
+                                                 full_disk_policy=full_disk_policy, rate_limits=rate_limits)
+                downlink_request = min(downlink_request, storage.partition_read_limit_bps)
+            elif partitions:
+                storage = InstalledStoragePartitions(partitions, "payload", instrument.nodeDataOutMsg,
+                                                     full_disk_policy=full_disk_policy, rate_limits=rate_limits, step_s=cfg.step_s)
+                downlink_request = min(downlink_request, storage.partition_read_limit_bps)
+            else:
+                storage = simpleStorageUnit.SimpleStorageUnit()
+                storage.storageCapacity = float(values.get("storage_capacity_bits", 6_000_000_000.0))
+                storage.addDataNodeToModel(instrument.nodeDataOutMsg)
 
             from subsystems.comm_data.builder import (
                 build_comm_data_native_odh_downlink,
                 build_whole_spacecraft_native_rf_access_chain,
             )
-            rf_access = build_whole_spacecraft_native_rf_access_chain(
+            from subsystems.comm_data.installed_radio import GroundStationSelector, InstalledRadio, station_configs, station_windows
+            from subsystems.comm_data.fec_delivery import FecPacketDownlink, delivery_settings
+            from components.antenna.rf_response import antenna_response
+            from components.link_budget.margin import INSTALLED_MARGIN_KEYS, link_margin_settings
+            from components.ground_station.receiver import receiver_overrides
+            from components.transmitter.modcod import FEC_DELIVERY_KEY, MODCOD_KEYS, WAVEFORM_KEY, modcod_settings
+            from components.transmitter.startup import STARTUP_KEY, transmitter_startup_delay
+            downlink_frequency_hz = _downlink_carrier_hz(values)
+            downlink_bandwidth_hz = float(values.get("downlink_bandwidth_hz", 1.0e6))
+            antenna_options = antenna_response(values, "rf_antenna_")
+            installed_antenna = bool(antenna_options.pattern or antenna_options.band_hz is not None or
+                                     antenna_options.power_coupling != 1.)
+            stations = station_configs(values)
+            receivers = receiver_overrides(values, len(stations))
+            access_chains = tuple(build_whole_spacecraft_native_rf_access_chain(
+                ground_config=ground_config,
                 sc_state_msg=sc.scStateOutMsg,
-                frequency_hz=float(values.get("downlink_frequency_hz", 2.2e9)),
-                bandwidth_hz=float(values.get("downlink_bandwidth_hz", 1.0e6)),
+                frequency_hz=downlink_frequency_hz,
+                ground_frequency_hz=values.get("downlink_receiver_frequency_hz"),
+                ground_receiver=receiver,
+                bandwidth_hz=downlink_bandwidth_hz,
                 spacecraft_orientation_b=tuple(float(x) for x in values.get("spacecraft_antenna_orientation_b", (0.0, -0.41421356237309503, 0.0))),
-                pointing_loss_enabled=bool(values.get("link_pointing_loss_enabled", True)),
+                # Basilisk assumes the ground antenna is tracked. Replace its
+                # spacecraft Gaussian response only when a measured cut is supplied.
+                pointing_loss_enabled=not antenna_options.pattern and bool(values.get("link_pointing_loss_enabled", True)),
                 frequency_loss_enabled=bool(values.get("link_frequency_loss_enabled", True)),
                 atmospheric_attenuation_enabled=bool(values.get("link_atmospheric_attenuation_enabled", False)),
                 sun_msg=sun_msg,
                 planet_msgs=(earth_msg,),
                 eclipse_msg=eclipse_model.eclipseOutMsgs[0],
-            )
-            for model, tag, priority in (
-                (rf_access.ground_location, "ground_location", 58),
-                (rf_access.spacecraft_antenna, "spacecraft_antenna", 57),
-                (rf_access.ground_antenna, "ground_antenna", 57),
-                (rf_access.link_budget, "native_link_budget", 56),
-            ):
-                add(model, tag, "basilisk_official_native", priority)
-            connected("spacecraft.scStateOutMsg", "ground_location")
-            connected("spacecraft.scStateOutMsg", "spacecraft_antenna")
-            connected("ground_location.currentGroundStateOutMsg", "ground_antenna")
-            connected("spacecraft_antenna.antennaOutMsg", "native_link_budget")
-            connected("ground_antenna.antennaOutMsg", "native_link_budget")
+            ) for ground_config, receiver in zip(stations, receivers, strict=True))
+            rf_access = access_chains[0]
+            for index, chain in enumerate(access_chains, 1):
+                suffix = "" if index == 1 else f"_{index}"
+                for model, tag, priority in (
+                    (chain.ground_location, "ground_location", 58),
+                    (chain.spacecraft_antenna, "spacecraft_antenna", 57),
+                    (chain.ground_antenna, "ground_antenna", 57),
+                    (chain.link_budget, "native_link_budget", 56),
+                ):
+                    add(model, tag + suffix, "basilisk_official_native", priority)
+                connected("spacecraft.scStateOutMsg", "ground_location" + suffix)
+                connected("spacecraft.scStateOutMsg", "spacecraft_antenna" + suffix)
+                connected(f"ground_location{suffix}.currentGroundStateOutMsg", "ground_antenna" + suffix)
+                connected(f"spacecraft_antenna{suffix}.antennaOutMsg", "native_link_budget" + suffix)
+                connected(f"ground_antenna{suffix}.antennaOutMsg", "native_link_budget" + suffix)
+            selected_ground = rf_access.ground_location
+            selected_access = rf_access.access_msg
+            selected_link = rf_access.link_budget_msg
+            windows = station_windows(values, len(access_chains))
+            receiver_bandwidths = tuple(receiver.get("bandwidth_hz") for receiver in receivers)
+            select_station = len(access_chains) > 1 or any(windows) or any(receiver_bandwidths)
+            if select_station:
+                selected_ground = GroundStationSelector(
+                    (chain.ground_location for chain in access_chains),
+                    (chain.link_budget_msg for chain in access_chains),
+                    windows=windows,
+                    receiver_bandwidths=receiver_bandwidths,
+                    transmit_bandwidth_hz=downlink_bandwidth_hz,
+                )
+                add(selected_ground, "ground_station_selector", "basilisk_project_native", 55)
+                whole_modules["ground_station_selector"] = selected_ground
+                selected_access = selected_ground.accessOutMsgs[0]
+                selected_link = selected_ground.linkBudgetOutMsg
+                for index in range(1, len(access_chains) + 1):
+                    suffix = "" if index == 1 else f"_{index}"
+                    connected(f"ground_location{suffix}.accessOutMsgs[0]", "ground_station_selector")
+                    connected(f"native_link_budget{suffix}.linkBudgetOutPayload", "ground_station_selector")
+            access_source = "ground_station_selector" if select_station else "ground_location"
+            link_source = "ground_station_selector" if select_station else "native_link_budget"
 
+            modulation = modcod_settings(values)
+            startup_delay = transmitter_startup_delay(values)
             rf_gate = NativeRfDownlinkGate(
-                max_pointing_error_deg=float(values.get("comm_max_pointing_error_deg", values.get("payload_max_pointing_error_deg", 20.0)))
+                max_pointing_error_deg=float(values.get("comm_max_pointing_error_deg", values.get("payload_max_pointing_error_deg", 20.0))),
+                margin_threshold=link_margin_settings(values, "rf_"),
+                modcod_settings=modulation,
+                startup_delay_s=startup_delay,
+                misc_loss_db=float(values.get("rf_misc_loss_db", 0.0)),
             )
-            rf_gate.accessInMsg.subscribeTo(rf_access.access_msg)
-            rf_gate.linkBudgetInMsg.subscribeTo(rf_access.link_budget_msg)
+            rf_gate.accessInMsg.subscribeTo(selected_access)
+            rf_gate.linkBudgetInMsg.subscribeTo(selected_link)
             rf_gate.guidInMsg.subscribeTo(tracking.attGuidOutMsg)
             rf_gate.commandPermitInMsg.subscribeTo(gate.downlinkStatusOutMsg)
+            if startup_delay is not None:
+                rf_gate.transmitterRequestInMsg.subscribeTo(pdu_requests["comm"].deviceCmdOutMsg)
+                rf_gate.transmitterPowerInMsg.subscribeTo(pdu.commStatusOutMsg)
+                connected("project_eps_pdu.commStatusOutMsg", "project_native_rf_downlink_gate")
+                connected(f"{pdu_requests['comm'].ModelTag}.deviceCmdOutMsg", "project_native_rf_downlink_gate")
             # Thermal subscription is completed after the network is built below.
-            native_downlink, _owned_link_msg = build_comm_data_native_odh_downlink(
-                storage=storage,
-                data_name="payload",
-                bit_rate_request_bps=float(values.get("downlink_rate_bps", 1_500_000.0)),
-                packet_size_bits=float(values.get("downlink_packet_size_bits", 256.0)),
-                max_retransmissions=int(values.get("downlink_max_retransmissions", 10)),
-                link_active=False,
-                cnr_linear=0.0,
-                bandwidth_hz=float(values.get("downlink_bandwidth_hz", 1.0e6)),
-                frequency_hz=float(values.get("downlink_frequency_hz", 2.2e9)),
-                link_budget_msg=rf_gate.linkBudgetOutMsg,
-            )
+            fec_settings = delivery_settings(values, queues.packet_bits if queues else None)
+            if fec_settings:
+                from subsystems.comm_data.packet_waveform import selected_waveform_packet
+                native_downlink = FecPacketDownlink(
+                    storage, "payload", downlink_request, fec_settings,
+                    lambda: (rf_gate.modcod_profile, rf_gate.predicted_ebn0_db, rf_gate.link_active),
+                    available_rate=lambda: rf_gate.modcod_rate_bps,
+                    waveform_packet=selected_waveform_packet(values),
+                )
+                storage.addDataNodeToModel(native_downlink.nodeDataOutMsg)
+            else:
+                native_downlink, _owned_link_msg = build_comm_data_native_odh_downlink(
+                    storage=storage,
+                    data_name="payload",
+                    bit_rate_request_bps=downlink_request,
+                    packet_size_bits=float(
+                        queues.packet_bits if queues and queues.packet_bits else values.get("downlink_packet_size_bits", 256.0)
+                    ),
+                    max_retransmissions=int(values.get("downlink_max_retransmissions", 10)),
+                    link_active=False,
+                    cnr_linear=0.0,
+                    bandwidth_hz=downlink_bandwidth_hz,
+                    frequency_hz=downlink_frequency_hz,
+                    link_budget_msg=rf_gate.linkBudgetOutMsg,
+                )
             # Complete every storage data-node subscription before registering
             # the storage model with the Basilisk task.  Mutating a native
             # subscriber vector after task registration can leave the C++
             # module with an invalid input topology.
+            rf_gate.rate_request = native_downlink.getBitRateRequest
+            if modulation:
+                rf_gate.rate_request = lambda: downlink_request
+                rf_gate.write_rate = native_downlink.setBitRateRequest
+            component_rate = any(key.startswith("rf_") and not key.startswith("rf_antenna_") and
+                                 key not in (INSTALLED_MARGIN_KEYS | MODCOD_KEYS | {STARTUP_KEY, WAVEFORM_KEY, FEC_DELIVERY_KEY}) for key in values)
+            if component_rate or installed_antenna:
+                radio = InstalledRadio(values, sc.scStateOutMsg, selected_ground,
+                                       downlink_request, downlink=native_downlink if component_rate else None)
+                if modulation and component_rate:
+                    rf_gate.rate_request = lambda: radio.effective_rate_bps
+                if installed_antenna:
+                    native_antenna = rf_access.spacecraft_antenna
+                    reference_gain = (native_antenna.getAntennaDdB()
+                                      + 10 * math.log10(native_antenna.getAntennaRadEfficiency()))
+                    rf_gate.antenna_power_ratio = lambda: radio.native_antenna_power_ratio(reference_gain)
+                add(radio, "installed_component_radio", "basilisk_project_native", 45)
+                whole_modules["installed_radio"] = radio
+                connected("spacecraft.scStateOutMsg", radio.ModelTag)
+                connected(f"{access_source}.currentGroundStateOutMsg", radio.ModelTag)
+                if installed_antenna:
+                    connected(radio.ModelTag, "project_native_rf_downlink_gate")
+                if component_rate:
+                    connected(radio.ModelTag, "native_downlink_handling")
             add(rf_gate, "project_native_rf_downlink_gate", "basilisk_project_native", 44)
-            add(native_downlink, "native_downlink_handling", "basilisk_official_native", 38)
-            add(storage, "storage", "basilisk_official_native", 35)
-            balance = StorageBalanceObserver(instrument.nodeDataOutMsg, native_downlink.nodeDataOutMsg,
-                                             storage.storageUnitDataOutMsg)
-            add(balance, "project_storage_balance_observer", "basilisk_project_native", 34)
-            connected("payload_instrument.nodeDataOutMsg", balance.ModelTag)
-            connected("native_downlink_handling.nodeDataOutMsg", balance.ModelTag)
-            connected("storage.storageUnitDataOutMsg", balance.ModelTag)
+            add(native_downlink, "native_downlink_handling",
+                "basilisk_project_native" if fec_settings else "basilisk_official_native", 38)
+            add(storage, "storage", "basilisk_project_native" if partitions else "basilisk_official_native", 35)
+            if partitions:
+                balance = storage
+                connected("storage.readStorageOutMsg", "native_downlink_handling")
+            else:
+                balance = StorageBalanceObserver(instrument.nodeDataOutMsg, native_downlink.nodeDataOutMsg,
+                                                 storage.storageUnitDataOutMsg)
+                add(balance, "project_storage_balance_observer", "basilisk_project_native", 34)
+                connected("payload_instrument.nodeDataOutMsg", balance.ModelTag)
+                connected("native_downlink_handling.nodeDataOutMsg", balance.ModelTag)
+                connected("storage.storageUnitDataOutMsg", balance.ModelTag)
             connected("payload_instrument.nodeDataOutMsg", "storage")
-            connected("ground_location.accessOutMsgs[0]", "project_native_rf_downlink_gate")
-            connected("native_link_budget.linkBudgetOutPayload", "project_native_rf_downlink_gate")
+            connected(f"{access_source}.accessOutMsgs[0]", "project_native_rf_downlink_gate")
+            connected(f"{link_source}.{'linkBudgetOutMsg' if select_station else 'linkBudgetOutPayload'}",
+                      "project_native_rf_downlink_gate")
             connected("project_power_data_mode_gate.downlinkStatusOutMsg", "project_native_rf_downlink_gate")
             connected("project_native_rf_downlink_gate.linkBudgetOutMsg", "native_downlink_handling")
             connected("native_downlink_handling.nodeDataOutMsg", "storage")
@@ -2307,10 +2953,9 @@ class UnifiedNativeRuntime:
                 power_node.rwStateInMsg.subscribeTo(rw_state_msg)
                 power_node.nodeStatusInMsg.subscribeTo(pdu.adcsStatusOutMsg)
                 add(power_node, power_node.ModelTag, "basilisk_official_native", 48)
-                battery.addPowerNodeToModel(power_node.nodePowerOutMsg)
+                connect_branch_power("adcs", power_node)
                 connected(f"reaction_wheels.rwOutMsgs[{wheel_index}]", power_node.ModelTag)
                 connected("project_eps_pdu.adcsStatusOutMsg", power_node.ModelTag)
-                connected(f"{power_node.ModelTag}.nodePowerOutMsg", "battery")
                 adcs_power_nodes.append(power_node)
             # Fixed active-mode Payload load: actual instrument activity and
             # PDU permission gate an official Basilisk SimplePowerSink.
@@ -2325,13 +2970,17 @@ class UnifiedNativeRuntime:
             payload_power_node.ModelTag = "native_payload_power"
             payload_power_node.nodePowerOut = -abs(float(values.get("payload_power_w", 38.0)))
             payload_power_node.powerStatus = 0
-            payload_power_node.nodeStatusInMsg.subscribeTo(payload_status_adapter.activeStatusOutMsg)
+            if payload_timing is None:
+                payload_power_node.nodeStatusInMsg.subscribeTo(payload_status_adapter.activeStatusOutMsg)
+                connected(f"{payload_status_adapter.ModelTag}.activeStatusOutMsg", payload_power_node.ModelTag)
+            else:
+                payload_timing.power_sink = payload_power_node
+                payload_power_node.nodeStatusInMsg.subscribeTo(pdu.payloadStatusOutMsg)
+                connected(f"{payload_timing.ModelTag}.average_power_w", payload_power_node.ModelTag)
             add(payload_power_node, payload_power_node.ModelTag, "basilisk_official_native", 38)
-            battery.addPowerNodeToModel(payload_power_node.nodePowerOutMsg)
+            connect_branch_power("payload", payload_power_node)
             connected("payload_instrument.nodeDataOutMsg", payload_status_adapter.ModelTag)
             connected("project_eps_pdu.payloadStatusOutMsg", payload_status_adapter.ModelTag)
-            connected(f"{payload_status_adapter.ModelTag}.activeStatusOutMsg", payload_power_node.ModelTag)
-            connected(f"{payload_power_node.ModelTag}.nodePowerOutMsg", "battery")
             comm_active_power_w = float(values.get("downlink_power_w", 16.0))
             comm_antenna_tx_power_w = float(rf_access.spacecraft_antenna.getAntennaP_Tx())
             if (
@@ -2359,7 +3008,7 @@ class UnifiedNativeRuntime:
             comm_power_node.basePowerNeed = 0.0
             comm_power_node.antennaSetStateInMsg.subscribeTo(comm_status_adapter.antennaPowerOutMsg)
             add(comm_power_node, comm_power_node.ModelTag, "basilisk_official_native", 36)
-            battery.addPowerNodeToModel(comm_power_node.nodePowerOutMsg)
+            connect_branch_power("comm", comm_power_node)
 
             comm_base_power_node = simplePowerSink.SimplePowerSink()
             comm_base_power_node.ModelTag = "native_comm_base_power"
@@ -2367,15 +3016,13 @@ class UnifiedNativeRuntime:
             comm_base_power_node.powerStatus = 0
             comm_base_power_node.nodeStatusInMsg.subscribeTo(comm_status_adapter.txStatusOutMsg)
             add(comm_base_power_node, comm_base_power_node.ModelTag, "basilisk_official_native", 36)
-            battery.addPowerNodeToModel(comm_base_power_node.nodePowerOutMsg)
+            connect_branch_power("comm", comm_base_power_node)
 
             connected("spacecraft_antenna.antennaOutMsg", "project_comm_downlink_status_adapter")
             connected("native_downlink.downlinkOutMsg", "project_comm_downlink_status_adapter")
             connected("project_eps_pdu.commStatusOutMsg", "project_comm_downlink_status_adapter")
             connected("project_comm_downlink_status_adapter.antennaPowerOutMsg", comm_power_node.ModelTag)
             connected("project_comm_downlink_status_adapter.txStatusOutMsg", comm_base_power_node.ModelTag)
-            connected(f"{comm_power_node.ModelTag}.nodePowerOutMsg", "battery")
-            connected(f"{comm_base_power_node.ModelTag}.nodePowerOutMsg", "battery")
             whole_modules.update({
                 "adcs_power_nodes": adcs_power_nodes,
                 "payload_power_node": payload_power_node,
@@ -2386,6 +3033,9 @@ class UnifiedNativeRuntime:
                 "comm_antenna_base_power_w": comm_antenna_base_power_w,
                 "comm_antenna_tx_power_w": comm_antenna_tx_power_w,
                 "rf_access": rf_access,
+                "selected_ground_access": selected_access,
+                "selected_ground_state": selected_ground.currentGroundStateOutMsg,
+                "selected_native_link": selected_link,
                 "rf_gate": rf_gate,
                 "native_downlink": native_downlink,
                 "storage_balance": balance,
@@ -2403,38 +3053,20 @@ class UnifiedNativeRuntime:
             if propulsion_enabled:
                 from subsystems.propulsion.builder import (
                     build_nominal_propulsion_config,
-                    build_propulsion_basilisk_assembly_graph,
+                    build_propulsion_basilisk_assembly_graph, installed_thruster_geometry,
                 )
 
-                propulsion_cfg = build_nominal_propulsion_config()
+                propulsion_cfg = build_nominal_propulsion_config(thruster_count=values.get("propulsion_thruster_count", 2))
                 thruster_count = int(propulsion_cfg.thruster_command.num_thrusters)
-                thrust_n = max(float(values.get("propulsion_thrust_n", 1.0)), 0.0)
-                isp_s = max(float(values.get("propulsion_isp_s", 200.0)), 1.0e-6)
                 burn_on_time_s = max(float(values.get("propulsion_burn_on_time_s", 0.5)), 0.0)
                 burn_start_s = max(float(values.get("propulsion_burn_start_s", 30.0)), 0.0)
                 initial_propellant_kg = max(float(values.get("propulsion_initial_propellant_kg", 1.0)), 0.0)
                 tank_capacity_kg = max(float(values.get("propulsion_tank_capacity_kg", 2.0)), initial_propellant_kg)
+                from components.fuel_tank.model import installed_tank_config
+
+                reserve = installed_tank_config(values, tank_capacity_kg).unusable_residual_kg
                 min_burn_soc = max(0.0, min(float(values.get("propulsion_min_burn_soc", 0.30)), 1.0))
-                nominal_directions = propulsion_cfg.thruster_physical.directions_b
-                nominal_positions = propulsion_cfg.thruster_physical.lever_arms_b_m
-                thruster_directions = []
-                thruster_positions = []
-                for thr_index in range(thruster_count):
-                    direction = tuple(float(values.get(
-                        f"propulsion_thruster_{thr_index}_direction_b_{axis}",
-                        nominal_directions[thr_index][axis_index],
-                    )) for axis_index, axis in enumerate("xyz"))
-                    position = tuple(float(values.get(
-                        f"propulsion_thruster_{thr_index}_location_b_{axis}_m",
-                        nominal_positions[thr_index][axis_index],
-                    )) for axis_index, axis in enumerate("xyz"))
-                    norm_sq = sum(x * x for x in direction)
-                    if not all(math.isfinite(x) for x in (*direction, *position)):
-                        raise ValueError("NATIVE_PROPULSION_GEOMETRY_NOT_FINITE")
-                    if not 0.999 <= norm_sq <= 1.001 or any(abs(x) > 2 for x in position):
-                        raise ValueError("NATIVE_PROPULSION_GEOMETRY_OUT_OF_RANGE")
-                    thruster_directions.append(direction)
-                    thruster_positions.append(position)
+                geometry = installed_thruster_geometry(values)
                 min_pulse_s = float(values.get("propulsion_min_pulse_s", .05))
                 if not math.isfinite(min_pulse_s) or not 0 < min_pulse_s <= 10:
                     raise ValueError("NATIVE_PROPULSION_MIN_PULSE_OUT_OF_RANGE")
@@ -2446,13 +3078,7 @@ class UnifiedNativeRuntime:
                         active_ids=tuple(range(thruster_count)),
                         min_pulse_s=min_pulse_s,
                     ),
-                    thruster_physical=replace(
-                        propulsion_cfg.thruster_physical,
-                        thrust_n=tuple(thrust_n for _ in range(thruster_count)),
-                        isp_s=tuple(isp_s for _ in range(thruster_count)),
-                        directions_b=tuple(thruster_directions),
-                        lever_arms_b_m=tuple(thruster_positions),
-                    ),
+                    thruster_physical=geometry,
                     fuel_tank=replace(
                         propulsion_cfg.fuel_tank,
                         initial_mass_kg=initial_propellant_kg,
@@ -2470,19 +3096,40 @@ class UnifiedNativeRuntime:
                 sc.addStateEffector(propulsion_graph.fuel_tank)
                 add(propulsion_graph.thruster_effector, "propulsion_thrusters", "basilisk_official_native", 98)
                 add(propulsion_graph.fuel_tank, "propulsion_fuel_tank", "basilisk_official_native", 97)
+                if reserve:
+                    from components.fuel_tank.native_feed import TankFeedLimit, TankFeedRestore
+
+                    feed = TankFeedLimit(sc, propulsion_graph.fuel_tank, propulsion_graph.thruster_effector, reserve)
+                    add(feed, feed.ModelTag, "basilisk_project_native", 103)
+                    restore_feed = TankFeedRestore(feed)
+                    add(restore_feed, restore_feed.ModelTag, "basilisk_project_native", 99)
+                    connected("propulsion_fuel_tank.massState", feed.ModelTag)
+                    connected(feed.ModelTag, "propulsion_thrusters")
                 propulsion_controller = PropulsionBurnController(
                     burn_start_s=burn_start_s,
                     on_time_s=tuple(burn_on_time_s for _ in range(thruster_count)),
                     min_soc=min_burn_soc,
                     events=cfg.events,
                 )
+                from sat_sim.nominal_schedule import schedule_rows
+                propulsion_controller.schedule = schedule_rows(values, "pulse_schedule", cfg.duration_s, cfg.step_s)
                 propulsion_controller.batteryInMsg.subscribeTo(battery.batPowerOutMsg)
                 propulsion_controller.safeModeInMsg.subscribeTo(gate.safeModeStatusOutMsg)
-                propulsion_graph.thruster_effector.cmdsInMsg.subscribeTo(propulsion_controller.commandOutMsg)
                 add(propulsion_controller, "project_propulsion_burn_controller", "basilisk_project_native", 102)
                 connected("battery.batPowerOutMsg", "project_propulsion_burn_controller")
                 connected("project_power_data_mode_gate.safeModeStatusOutMsg", "project_propulsion_burn_controller")
-                connected("project_propulsion_burn_controller.commandOutMsg", "propulsion_thrusters")
+                timing = geometry.valve_transients
+                if any(open_s or close_s for open_s, close_s, _, _ in timing):
+                    from components.thruster.native_valve import ThrusterValveDelays
+
+                    valve = ThrusterValveDelays(propulsion_controller.commandOutMsg, timing, min_pulse_s)
+                    add(valve, valve.ModelTag, "basilisk_project_native", 101)
+                    propulsion_graph.thruster_effector.cmdsInMsg.subscribeTo(valve.output)
+                    connected("project_propulsion_burn_controller.commandOutMsg", valve.ModelTag)
+                    connected(f"{valve.ModelTag}.output", "propulsion_thrusters")
+                else:
+                    propulsion_graph.thruster_effector.cmdsInMsg.subscribeTo(propulsion_controller.commandOutMsg)
+                    connected("project_propulsion_burn_controller.commandOutMsg", "propulsion_thrusters")
                 connected("propulsion_thrusters", "spacecraft")
                 connected("propulsion_thrusters", "propulsion_fuel_tank")
                 connected("propulsion_fuel_tank", "spacecraft")
@@ -2495,6 +3142,7 @@ class UnifiedNativeRuntime:
                     status_adapter = ThrusterActivityStatusAdapter(
                         f"project_propulsion_activity_status_{thruster_index}",
                         thruster_output_msg=thruster_msg,
+                        require_positive_thrust=bool(reserve),
                     )
                     # Burn-start permission does not abort an issued burn and
                     # must never erase electrical draw from ongoing activity.
@@ -2533,6 +3181,11 @@ class UnifiedNativeRuntime:
             # standalone network defaults otherwise duplicate active-load heat.
             thermal_nodes = {name: replace(node, internal_heat_w=0.0)
                              for name, node in base_thermal_cfg.nodes.items()}
+            battery_node = thermal_nodes["battery"]
+            thermal_nodes["battery"] = replace(
+                battery_node,
+                initial_temp_k=float(values.get("initial_battery_temp_k", battery_node.initial_temp_k)),
+            )
             # Add explicit communication and propulsion nodes so local thermal
             # margins are not hidden inside the electronics/payload temperatures.
             thermal_nodes["comm"] = ThermalNodeParams(
@@ -2579,20 +3232,33 @@ class UnifiedNativeRuntime:
             thermal_nodes["payload"] = replace(
                 payload_node,
                 initial_temp_k=float(values.get("initial_payload_temp_k", payload_node.initial_temp_k)),
+                surface_area_m2=float(values.get("payload_surface_area_m2", payload_node.surface_area_m2)),
+                absorptivity=float(values.get("payload_thermal_absorptivity", payload_node.absorptivity)),
                 mass_kg=thermal_operator["payload_thermal_mass_kg"],
                 specific_heat_j_per_kg_k=thermal_operator["payload_specific_heat_j_kg_k"],
                 emissivity=thermal_operator["payload_thermal_emissivity"],
             )
             thermal_radiators = dict(base_thermal_cfg.radiators)
+            from components.radiator.surface import installed_surface
+
+            radiator_surface = installed_surface(values)
             thermal_radiators["payload"] = replace(
                 thermal_radiators["payload"],
                 area_m2=thermal_operator["payload_radiator_area_m2"],
+                emissivity=values.get("payload_radiator_emissivity", thermal_radiators["payload"].emissivity),
+                surface=radiator_surface,
+                deployable=thermal_radiators["payload"].deployable if radiator_surface is None else False,
             )
             thermal_heaters = dict(base_thermal_cfg.heaters)
             thermal_heaters["battery"] = replace(
                 thermal_heaters["battery"],
                 power_w=thermal_operator["battery_heater_power_w"],
                 setpoint_k=thermal_operator["battery_heater_setpoint_k"],
+                efficiency=values.get("heater_thermal_efficiency", thermal_heaters["battery"].efficiency),
+                initial_on=values.get("heater_initial_on"),
+                sensor_node=values.get("heater_sensor_node"),
+                target_node=values.get("heater_target_node"),
+                hysteresis_k=2 * values.get("heater_deadband_k", thermal_heaters["battery"].hysteresis_k / 2.),
             )
             # Replace the existing link, rather than adding a parallel hidden
             # conductance. The original 2 W/K remains the compatibility default.
@@ -2604,6 +3270,10 @@ class UnifiedNativeRuntime:
                 ThermalConductionPath("comm", "structure", float(values.get("comm_structure_conductance_w_k", 0.35))),
                 ThermalConductionPath("propulsion", "structure", float(values.get("propulsion_structure_conductance_w_k", 0.45))),
             ]
+            from subsystems.thermal.installed_routing import apply_conduction_overrides, conduction_overrides, heat_destinations
+
+            heat_routes = heat_destinations(values, whole=True)
+            conduction_paths = apply_conduction_overrides(conduction_paths, conduction_overrides(values))
             thermal_cfg = replace(
                 base_thermal_cfg,
                 nodes=thermal_nodes,
@@ -2614,20 +3284,22 @@ class UnifiedNativeRuntime:
                 duration_s=max(cfg.duration_s, cfg.step_s),
                 step_s=cfg.step_s,
             )
+            housekeeping_allocation = (
+                {"battery": 2./18., "electronics": 8./18., "adcs": 3./18., "solar_panel": 5./18.}
+                if heat_routes["bus"] == "distributed" else {heat_routes["bus"]: 1.}
+            )
             thermal_inputs = [
-                # Traceable housekeeping allocation; fractions sum to one.
-                (sink.nodePowerOutMsg, 2./18., "battery", "bus_battery"),
-                (sink.nodePowerOutMsg, 8./18., "electronics", "bus_electronics"),
-                (sink.nodePowerOutMsg, 3./18., "adcs", "bus_adcs"),
-                (sink.nodePowerOutMsg, 5./18., "solar_panel", "bus_solar_panel"),
-                (payload_power_node.nodePowerOutMsg, 0.95, "payload", "payload.instrument_active"),
-                (comm_power_node.nodePowerOutMsg, 0.90, "comm", "comm_antenna_tx"),
-                (comm_base_power_node.nodePowerOutMsg, 0.90, "comm", "comm_base_tx"),
+                (delivered_power[sink.ModelTag], fraction, node, f"bus_{node}")
+                for node, fraction in housekeeping_allocation.items()
+            ] + [
+                (delivered_power[payload_power_node.ModelTag], 0.95, heat_routes["payload"], "payload.instrument_active"),
+                (delivered_power[comm_power_node.ModelTag], 0.90, heat_routes["comm"], "comm_antenna_tx"),
+                (delivered_power[comm_base_power_node.ModelTag], 0.90, heat_routes["comm"], "comm_base_tx"),
             ]
             for wheel_index, power_node in enumerate(whole_modules["adcs_power_nodes"]):
-                thermal_inputs.append((power_node.nodePowerOutMsg, 0.90, "adcs", f"adcs_rw_{wheel_index}"))
+                thermal_inputs.append((delivered_power[power_node.ModelTag], 0.90, heat_routes["adcs"], f"adcs_rw_{wheel_index}"))
             for power_node in whole_modules.get("propulsion_power_nodes", ()):
-                thermal_inputs.append((power_node.nodePowerOutMsg, 0.85, "propulsion", "propulsion_activity"))
+                thermal_inputs.append((power_node.nodePowerOutMsg, 0.85, heat_routes["propulsion"], "propulsion_activity"))
             thermal_graph = build_thermal_network_assembly_graph(
                 duration_s=cfg.duration_s,
                 step_s=cfg.step_s,
@@ -2650,7 +3322,14 @@ class UnifiedNativeRuntime:
                 instantiated.append({"tag": f"thermal_node_{name}", "source": "project_deterministic_model"})
             for heater in thermal_graph.heaters.values():
                 heater.subscribe_enable(pdu.heaterStatusOutMsg)
+                if "heater" in branch_limiters:
+                    branch_limiters["heater"].attach(heater.electricalPowerOutMsg, apply=heater.apply_power_allocation)
                 battery.addPowerNodeToModel(heater.electricalPowerOutMsg)
+                branch_actual["heater"].append(heater.electricalPowerOutMsg)
+            for branch, limiter in branch_limiters.items():
+                add(limiter, limiter.ModelTag, "basilisk_project_native", -1)
+            whole_modules["branch_limiters"] = branch_limiters
+            whole_modules["branch_actual"] = branch_actual
             gate.subscribe_thermal_status(thermal_graph.network.thermalStatusOutMsg)
             rf_gate.thermalStatusInMsg.subscribeTo(thermal_graph.network.thermalStatusOutMsg)
             connected("thermal_network.thermalStatusOutMsg", "project_power_data_mode_gate")
@@ -2676,6 +3355,7 @@ class UnifiedNativeRuntime:
         messages = {
             "state": sc.scStateOutMsg,
             "guid": tracking.attGuidOutMsg,
+            "reference": reference.attRefOutMsg,
             "rw": rw.rwSpeedOutMsg,
             "rw_measured": rw_speed_fault.speedOutMsg,
             "rw_command_raw": motor.rwMotorTorqueOutMsg,
@@ -2683,7 +3363,7 @@ class UnifiedNativeRuntime:
             "rw_effective_drag": rw_fault.dragOutMsg,
             "rw_effective_torque_limit": rw_fault.torqueLimitOutMsg,
             "rw_effective_speed_limit": rw_fault.speedLimitOutMsg,
-            "star_raw": tracker.sensorOutMsg,
+            "star_raw": star_raw,
             "star": star_fault.starOutMsg,
             "star_valid": star_fault.validOutMsg,
             "imu_raw": imu.sensorOutMsg,
@@ -2691,13 +3371,14 @@ class UnifiedNativeRuntime:
             "imu_valid": imu_fault.imuValidOutMsg,
             "imu_bias": imu_fault.biasOutMsg,
             "imu_noise": imu_fault.noiseOutMsg,
-            "mag": magnetometer_model.tamDataOutMsg,
+            "mag": mag_outputs[0],
             "mag_reference": magnetic.envOutMsgs[0],
             "sun_sensor": sun_sensor.cssDataOutMsg,
             "sun_vector_raw": sun_direction.bodyOutMsg,
             "sun_vector": sun_fault.vectorOutMsg,
             "sun_valid": sun_fault.validOutMsg,
             "fusion_source_mode": fusion.sourceModeOutMsg,
+            "fusion_css_used": fusion.cssUsedOutMsg,
             "fusion_mag_used": fusion.magUsedOutMsg,
             "fusion_body_rate_valid": fusion.bodyRateValidOutMsg,
             "fusion_attitude": fusion.attOutMsg,
@@ -2731,27 +3412,55 @@ class UnifiedNativeRuntime:
                 "storage": whole_modules["storage"].storageUnitDataOutMsg,
                 "temperature": whole_modules["thermal_graph"].nodes["payload"].tempOutMsg,
                 "thermal_status": whole_modules["thermal"].thermalStatusOutMsg,
-                "ground_access": whole_modules["rf_access"].access_msg,
-                "native_link_budget": whole_modules["rf_access"].link_budget_msg,
+                **({"installed_radio": whole_modules["installed_radio"]} if "installed_radio" in whole_modules else {}),
+                "ground_access": whole_modules["selected_ground_access"],
+                "selected_ground_state": whole_modules["selected_ground_state"],
+                "native_link_budget": whole_modules["selected_native_link"],
                 "gated_link_budget": whole_modules["rf_gate"].linkBudgetOutMsg,
+                "rf_margin": whole_modules["rf_gate"],
                 "downlink_handling": whole_modules["native_downlink"].downlinkOutMsg,
+                **({"fec_delivery": whole_modules["native_downlink"]} if values.get("rf_fec_delivery_enabled") else {}),
                 "downlink_node": whole_modules["native_downlink"].nodeDataOutMsg,
                 "storage_balance": whole_modules["storage_balance"],
                 "payload_status": whole_modules["gate"].payloadStatusOutMsg,
                 "downlink_status": whole_modules["gate"].downlinkStatusOutMsg,
                 "safe_mode_status": whole_modules["gate"].safeModeStatusOutMsg,
+                "mission_mode": whole_modules["gate"].modeCodeOutMsg,
+                "payload_request": whole_modules["pdu_requests"]["payload"].deviceCmdOutMsg,
+                "downlink_request": whole_modules["pdu_requests"]["comm"].deviceCmdOutMsg,
                 "pdu_payload_status": whole_modules["pdu"].payloadStatusOutMsg,
                 "pdu_adcs_status": whole_modules["pdu"].adcsStatusOutMsg,
                 "pdu_comm_status": whole_modules["pdu"].commStatusOutMsg,
                 "pdu_heater_status": whole_modules["pdu"].heaterStatusOutMsg,
             })
+            if "ground_station_selector" in whole_modules:
+                messages["ground_station_selector"] = whole_modules["ground_station_selector"]
+            if "installed_power_load" in whole_modules:
+                messages["installed_power_load"] = whole_modules["installed_power_load"].nodePowerOutMsg
+            messages.update({f"branch_limit_{branch}": limiter for branch, limiter in whole_modules["branch_limiters"].items()})
+            for branch, sources in whole_modules["branch_actual"].items():
+                messages.update({f"branch_actual_{branch}_{index}": source for index, source in enumerate(sources)})
+            if "payload_observation_timing" in whole_modules:
+                timing_drive = whole_modules["payload_observation_timing"]
+                recorder_key = "payload_sensor_acquisition" if timing_drive.sensor else "payload_observation_timing"
+                messages[recorder_key] = timing_drive
+                messages["payload_status"] = timing_drive.status
+            if isinstance(whole_modules["battery"], ComponentBatteryStorage):
+                messages["battery_power_flow"] = whole_modules["battery"]
             for wheel_index, power_node in enumerate(whole_modules["adcs_power_nodes"]):
                 messages[f"adcs_power_{wheel_index}"] = power_node.nodePowerOutMsg
             for thermal_node_name, thermal_node in whole_modules["thermal_graph"].nodes.items():
-                messages[f"thermal_temp_{thermal_node_name}"] = thermal_node.tempOutMsg
+                messages[f"thermal_temp_{thermal_node_name}"] = thermal_node.temperatureOutMsg
                 messages[f"thermal_safe_{thermal_node_name}"] = thermal_node.thermalStatusOutMsg
+                messages[f"thermal_flow_{thermal_node_name}"] = thermal_node
             for name, heater in whole_modules["thermal_graph"].heaters.items():
                 messages[f"thermal_heater_electrical_{name}"] = heater.electricalPowerOutMsg
+                if name == "battery":
+                    messages["thermal_installed_heater_heat"] = heater.powerOutMsg
+                    messages["thermal_installed_heater_on"] = heater.heaterOutMsg
+            battery_heat_bridge = whole_modules["thermal_graph"].network.power_bridges.get("battery")
+            if battery_heat_bridge is not None:
+                messages["thermal_flow_battery_bridge"] = battery_heat_bridge
             if "propulsion_controller" in whole_modules:
                 messages.update({
                     "propulsion_fuel": whole_modules["propulsion_fuel_tank"].fuelTankOutMsg,
@@ -2772,8 +3481,30 @@ class UnifiedNativeRuntime:
                 messages["earth_orientation"] = earth_msg
             if self._orbital_environment.igrf14_asset is not None:
                 messages["igrf14_earth_frame"] = earth_msg
-        power_recorder_priorities = {name: -2 for name in messages
-                                     if name == "battery" or name.startswith("thermal_heater_electrical_")}
+        power_recorder_priorities = {
+            name: -3 if whole_modules.get("branch_limiters") else -2 for name in messages
+            if name in ("battery", "battery_power_flow", "thermal_installed_heater_heat")
+            or name.startswith(("thermal_heater_electrical_", "thermal_flow_", "branch_limit_", "branch_actual_"))
+        }
+        if css_count == 2:
+            messages["sun_sensor_2"] = second_css.cssDataOutMsg
+        if mag_count == 2:
+            messages["mag_2"] = mag_outputs[1]
+        if imu_count == 2:
+            messages["imu_2_raw"] = imu_instances[1][0].sensorOutMsg
+        messages.update({f"imu_timing_{n}": timing for n, timing in enumerate(imu_timing, 1) if timing is not None})
+        if tracker_count == 2:
+            messages["star_2_raw"] = trackers[1].sensorOutMsg
+        messages.update({f"star_exposure_{n}": exposure for n, exposure in enumerate(star_exposures, 1) if exposure is not None})
+        if cmg_installed:
+            messages["cmg_motion"] = cmg.motion
+            messages["cmg_torque"] = cmg.torque
+            messages["primary_actuator_mode"] = actuator_router.mode
+            messages["actuator_switch_reason"] = actuator_router.reason
+            messages["actuator_automatic"] = actuator_router.automatic_status
+        if actuator == "magnetic_bars":
+            messages["bar_torque"] = bars.effector.mtbOutMsg
+            messages["bar_command"] = bar_drive.command
         for name, message in messages.items():
             recorder = message.recorder(macros.sec2nano(cfg.sample_s))
             sim.AddModelToTask(task_name, recorder, None, power_recorder_priorities.get(name, 1))
@@ -2844,21 +3575,65 @@ class UnifiedNativeRuntime:
             connected("spacecraft.scStateOutMsg", "native_vizard_vizInterface")
             connected("reaction_wheels", "native_vizard_vizInterface")
 
+        def apply_mission_mode(mode, overrides):
+            # Old tasks and the historical inertialPoint command requested both services.
+            profiles = {"standby": (0, False, False), "observation": (1, True, False),
+                        "downlink": (2, False, True), "safe": (3, False, False),
+                        "inertialPoint": (4, True, True)}
+            code, payload, downlink = profiles[mode]
+            safe = mode == "safe"
+            whole_modules["gate"].mission_mode_code = code
+            controller_burn = whole_modules.get("propulsion_controller")
+            if controller_burn is not None:
+                controller_burn.mission_inhibit = safe
+            requests = whole_modules["pdu_requests"]
+            for channel, default, key in (("payload", payload, "mission_payload_request"),
+                                          ("comm", downlink, "mission_downlink_request")):
+                policy = overrides.get(key, "auto")
+                requests[channel].requested = not safe and (default if policy == "auto" else policy == "on_request")
+            requests["adcs"].requested = True
+            requests["heater"].requested = True
+
+        if not cfg.adcs_only:
+            apply_mission_mode(values.get("mission_mode", "inertialPoint"), values)
+            from sat_sim.nominal_schedule import schedule_rows
+            from .project_native_modules import MissionTimeline
+            timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
+            if timeline:
+                add(MissionTimeline(timeline, apply_mission_mode), "mission_timeline", "basilisk_project_native", 130)
+
         nominal_control = {
             "K": float(controller.K),
             "P": float(controller.P),
             "Ki": float(controller.Ki),
         }
         nominal_min_soc = float(whole_modules["gate"].min_soc) if not cfg.adcs_only else 0.0
-        nominal_instrument_rate = float(whole_modules["instrument"].nodeBaudRate) if not cfg.adcs_only else 0.0
+        if values.get("adcs_control_mode") == "coast":
+            controller.K = controller.P = 0.0
+        instrument_rate_source = whole_modules.get("payload_observation_timing")
+        instrument_rate_attribute = "rate_bps"
+        if instrument_rate_source is None:
+            instrument_rate_source = whole_modules.get("instrument")
+            instrument_rate_attribute = "nodeBaudRate"
+        nominal_instrument_rate = float(getattr(instrument_rate_source, instrument_rate_attribute, 0.0))
         interactive_one_shot = {"reset_instrument_rate": False}
         interactive_events: list[BSKEventSpec] = []
 
         def apply_interactive_command(command: Any, current_time_s: float, segment_duration_s: float) -> None:
+            nonlocal downlink_request, nominal_instrument_rate
             operation = str(command.operation)
             parameters = dict(command.parameters)
             if operation == "adcs.target.set":
                 reference.sigma_R0N = [float(value) for value in parameters["sigma_rn"]]
+            elif operation == "adcs.actuator.set":
+                if actuator_router is None:
+                    raise ValueError("需同时装机反作用轮和 CMG，才能切换主用执行机构")
+                primary = parameters["actuator"]
+                if primary == "auto" and auto_thresholds is None:
+                    raise ValueError("请先在任务配置中启用自动切换")
+                if primary not in ("wheels", "cmg_pyramid", "auto"):
+                    raise ValueError("主用执行机构仅可切换至装机的反作用轮或 CMG")
+                actuator_router.pending_selection = primary
             elif operation == "adcs.control.set":
                 enabled = bool(parameters["enabled"])
                 controller.K = nominal_control["K"] if enabled else 0.0
@@ -2867,17 +3642,25 @@ class UnifiedNativeRuntime:
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
-                mode = str(parameters["mode"])
-                requested = whole_modules["pdu_requests"]
-                requested["adcs"].requested = True
-                requested["payload"].requested = mode == "inertialPoint"
-                requested["comm"].requested = mode == "inertialPoint"
-                requested["heater"].requested = mode != "safe"
+                apply_mission_mode(str(parameters["mode"]), {})
+            elif operation == "payload.observation.set":
+                if cfg.adcs_only:
+                    raise ValueError("载荷观测指令需要整星实时会话")
+                permitted_mode = whole_modules["gate"].mission_mode_code != 3
+                whole_modules["pdu_requests"]["payload"].requested = permitted_mode and bool(parameters["enabled"])
+            elif operation == "payload.data_rate.set":
+                if instrument_rate_source is None:
+                    raise ValueError("载荷数据率指令需要整星实时会话")
+                nominal_instrument_rate = float(parameters["rate_bps"])
+                setattr(instrument_rate_source, instrument_rate_attribute, nominal_instrument_rate)
             elif operation == "eps.load.set":
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
                 load_name = {"downlink": "comm"}.get(str(parameters["load_id"]), str(parameters["load_id"]))
-                whole_modules["pdu_requests"][load_name].requested = bool(parameters["enabled"])
+                safe = whole_modules["gate"].mission_mode_code == 3
+                whole_modules["pdu_requests"][load_name].requested = (
+                    load_name in ("adcs", "heater") if safe else bool(parameters["enabled"])
+                )
             elif operation == "eps.protection.set":
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
@@ -2885,13 +3668,20 @@ class UnifiedNativeRuntime:
             elif operation == "comm_data.generate":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
-                whole_modules["instrument"].nodeBaudRate = float(parameters["bits"]) / max(segment_duration_s, cfg.step_s)
+                setattr(instrument_rate_source, instrument_rate_attribute,
+                        float(parameters["bits"]) / max(segment_duration_s, cfg.step_s))
                 interactive_one_shot["reset_instrument_rate"] = True
             elif operation == "comm_data.downlink.set":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
-                whole_modules["pdu_requests"]["comm"].requested = bool(parameters["enabled"])
-                whole_modules["native_downlink"].setBitRateRequest(float(parameters["rate_bps"]))
+                whole_modules["pdu_requests"]["comm"].requested = bool(parameters["enabled"]) and whole_modules["gate"].mission_mode_code != 3
+                downlink_request = float(parameters["rate_bps"])
+                read_limit = getattr(whole_modules["storage"], "partition_read_limit_bps", None)
+                if read_limit is not None:
+                    downlink_request = min(downlink_request, read_limit)
+                if "installed_radio" in whole_modules:
+                    whole_modules["installed_radio"].request_bps = downlink_request
+                whole_modules["native_downlink"].setBitRateRequest(downlink_request)
             elif operation in {"adcs.fault.inject", "eps.fault.inject", "comm_data.fault.inject"}:
                 severity = max(0.0, min(float(parameters["severity"]), 1.0))
                 fault_id = str(parameters["fault_id"])
@@ -2985,7 +3775,7 @@ class UnifiedNativeRuntime:
             adapters = whole_modules.get("propulsion_status_adapters", ())
             if adapters:
                 health = _native_propulsion_power_health(
-                    _propulsion_health_rows(recorder_map, len(adapters)),
+                    _propulsion_health_rows(recorder_map, len(adapters), bool(values.get("tank_unusable_residual_kg"))),
                     active_power_per_thruster_w=float(values.get("propulsion_power_w", 20.0)),
                     adapters=adapters,
                 )
@@ -3125,7 +3915,7 @@ class UnifiedNativeRuntime:
                 sim.ConfigureStopTime(macros.sec2nano(stop_time_s))
                 sim.ExecuteSimulation()
                 if interactive_one_shot["reset_instrument_rate"]:
-                    whole_modules["instrument"].nodeBaudRate = nominal_instrument_rate
+                    setattr(instrument_rate_source, instrument_rate_attribute, nominal_instrument_rate)
                     interactive_one_shot["reset_instrument_rate"] = False
                 segment_count += 1
                 previous_stop_s = stop_time_s
@@ -3140,6 +3930,7 @@ class UnifiedNativeRuntime:
                     altitude_reference_radius_m=altitude_radius,
                 )
                 if not cfg.adcs_only:
+                    _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
                     _overlay_exact_thermal_trace(live_rows, whole_modules["thermal"], tolerance_s=max(cfg.step_s, cfg.sample_s) + 1.0e-9)
                 observe_mission_bounds(live_rows)
                 observe_propulsion_power()
@@ -3177,12 +3968,14 @@ class UnifiedNativeRuntime:
             # last integration slice emitted no new sample.
             rows = list(last_live_rows)
         if not cfg.adcs_only:
+            _overlay_pdu_decisions(rows, whole_modules["pdu"])
             _overlay_exact_thermal_trace(rows, whole_modules["thermal"], tolerance_s=max(cfg.step_s, cfg.sample_s) + 1.0e-9)
         native_streams: list[dict[str, Any]] = []
         for group in recorder_groups.values():
             stream_rows = _build_unified_rows(group.recorders, cfg, group.spec.sample_s,
                                               altitude_reference_radius_m=altitude_radius)
             if not cfg.adcs_only:
+                _overlay_pdu_decisions(stream_rows, whole_modules["pdu"])
                 _overlay_exact_thermal_trace(
                     stream_rows,
                     whole_modules["thermal"],
@@ -3330,6 +4123,10 @@ class UnifiedNativeRuntime:
             "runtime_message_read_error_count": len(runtime_read_errors),
             "runtime_message_read_errors": runtime_read_errors[:20],
         }
+        gyro_walk_std = values.get("imu_gyro_bias_random_walk_std_rad_s_sqrt_s", 0.)
+        accel_walk_std = values.get("imu_accel_bias_random_walk_std_m_s2_sqrt_s", 0.)
+        gyro_lsb = values.get("imu_gyro_quantization_lsb_rad_s", 0.)
+        accel_lsb = values.get("imu_accel_quantization_lsb_m_s2", 0.)
         if gyro_walk_std > 0. or accel_walk_std > 0.:
             summary["imu_bias_random_walk"] = {
                 "source": "project_native_modules.ImuBiasRandomWalk",
@@ -3407,15 +4204,42 @@ class UnifiedNativeRuntime:
                 "stale_space_weather_fallback": False,
                 "flight_validation": False,
             }
+        if cmg_installed:
+            summary["cmg_installation"] = {
+                "count": 4, "geometry": "symmetric_pyramid", "model": "constant_wheel_momentum_limited_gimbal_drive",
+                "wheel_momentum_per_unit_nms": float(cmg.momentum[0]) if (cmg.momentum == cmg.momentum[0]).all() else None,
+                "gimbal_rate_limit_rad_s": float(cmg.rate_limit[0]) if (cmg.rate_limit == cmg.rate_limit[0]).all() else None,
+                "units": [{"number": i+1, "wheel_momentum_nms": float(cmg.momentum[i]),
+                           "gimbal_rate_limit_rad_s": c.gimbal_rate_limit_rad_s,
+                           "gimbal_travel_limit_rad": c.gimbal_travel_limit_rad,
+                           "effective_gimbal_accel_limit_rad_s2": c.gimbal_accel_limit_rad_s2,
+                           "initial_gimbal_angle_rad": c.gimbal_angle_rad} for i, c in enumerate(cmg.configs)],
+                "torque_frame": "body_B", "wheel_assembly": "active" if actuator_router.primary == "wheels" else "passive",
+            }
+        summary["installed_reaction_wheels"] = installed_wheels
+        if cfg.adcs_only and "rw_wheel_inertia_kg_m2" in values:
+            from sat_sim.rw_actuator_contract import contract_from_parameters
+            summary["wheel_diagnostic_contract"] = contract_from_parameters(values).model_dump()
         summary["adcs_fusion"] = {
-            "attitude_estimator": "star_tracker_plus_sun_magnetic_field_triad_quaternion_slerp",
+            "installed_star_trackers": tracker_count,
+            "installed_imus": imu_count,
+            "installed_sun_sensors": css_count,
+            "installed_magnetometers": mag_count,
+            "active_attitude_actuator": actuator,
+            "final_primary_attitude_actuator": actuator_router.primary if actuator_router is not None else actuator,
+            "attitude_estimator": {"imu_only":"imu_dead_reckoning", "star_imu":"star_tracker_with_imu_coast", "star":"star_tracker", "vectors":"vector_triad", "sun_magnetic":"sun_magnetic_triad", "earth_magnetic":"earth_magnetic_triad", "automatic":"star_tracker_plus_sun_magnetic_field_triad_quaternion_slerp"}[combination],
             "estimator_class": "deterministic_engineering_estimator_not_mekf_or_kalman",
             "attitude_frame": "body_B_relative_to_inertial_N",
             "body_rate_frame": "body_B",
             "star_tracker_measurement": "official_qInrtl2Case_N_to_C_transformed_with_dcm_CB_to_body_B",
             "imu_angular_rate_measurement": "official_AngVelPlatform_in_P_transformed_with_dcm_PB_transpose_to_body_B",
             "imu_startup_validity": "first_zeroed_Basilisk_2_11_0_update_is_invalid_until_IMU_message_write_time_advances; estimator_holds_last_valid_body_rate",
-            "imu_validity_semantics": "invalid_until_new_sample_time; also_invalid_for_signal_loss_stuck_zero_or_axis_dropout; bias_and_noise_degradations_remain_measured_samples",
+            "imu_validity_semantics": (
+                "invalid_until_all_selected_imus_have_delivered_samples; hold_last_delivered_sample_between_updates; "
+                "invalid_for_signal_loss_stuck_zero_or_axis_dropout"
+                if any(imu_timing) else
+                "invalid_until_new_sample_time; also_invalid_for_signal_loss_stuck_zero_or_axis_dropout; bias_and_noise_degradations_remain_measured_samples"
+            ),
             "magnetometer_measurement": "official_tam_S_in_S_transformed_with_dcm_SB_transpose_to_body_B_and_fused_with_magField_N",
             "sun_earth_measurements": "project_ideal_geometry_vectors_from_environment_and_spacecraft_truth_not_official_CSS_direction",
             "magnetometer_used_sample_count": sum(int(row.get("adcs.fusion.magnetometer_used", 0)) for row in rows),
@@ -3433,11 +4257,31 @@ class UnifiedNativeRuntime:
             "limitations": [
                 "not a flight-correlated estimator or MEKF/Kalman filter",
                 "StarTracker has no optical star catalog, star centroiding or FOV occultation model",
-                "Sun/Earth vector measurements are ideal project-native geometry sensors; CSS remains scalar irradiance telemetry",
+                "Sun/Earth vector measurements are ideal project-native geometry sensors; CSS provides optional scalar irradiance aiding",
                 "IMU is a measured rate input, not a full strapdown navigation solution",
             ],
         }
         if not cfg.adcs_only:
+            link = whole_modules["rf_access"].link_budget
+            downlink = whole_modules["native_downlink"]
+            summary["downlink_configuration"] = {
+                "carrier_frequency_hz": downlink_frequency_hz,
+                "atmospheric_attenuation": bool(link.atmosAtt),
+                "frequency_loss": bool(link.freqLoss),
+                "packet_size_bits": float(downlink.getPacketSizeBits()),
+                "max_retransmissions": int(downlink.getMaxRetransmissions()),
+                "fec_delivery_enabled": bool(values.get("rf_fec_delivery_enabled")),
+            }
+            if values.get("rf_fec_delivery_enabled"):
+                summary["downlink_configuration"].update(
+                    feedback_delay_s=downlink.feedback_delay, retransmission_timeout_s=downlink.timeout,
+                    window_size=downlink.window_size,
+                    fail_first_sequence=downlink.first_failure, lose_first_ack_sequence=downlink.ack_loss,
+                    ground_buffer_packets=downlink.ground_capacity, ground_gap_wait_s=downlink.ground_gap_wait,
+                    ground_flow_control=downlink.flow_control,
+                    window_probe_interval_s=downlink.probe_interval, drop_first_window_reopen=downlink.drop_reopen,
+                    missing_sequence=downlink.missing_sequence,
+                )
             resource_status = "FAIL" if any(health.get("status") == "FAIL" for health in bridge_health.values()) else "PASS"
             summary.update({
                 "comm_power_model": {
@@ -3495,8 +4339,8 @@ class UnifiedNativeRuntime:
                 ],
                 "thermal_internal_power_accounting": {
                     "constant_internal_heat_w": 0.0,
-                    "housekeeping_allocation": {"battery": 2./18., "electronics": 8./18.,
-                                                "adcs": 3./18., "solar_panel": 5./18.},
+                    "housekeeping_allocation": housekeeping_allocation,
+                    "equipment_heat_destinations": heat_routes,
                     "housekeeping_source": "actual_bus_power_message",
                     "thermostats": "full_electrical_power_debited_from_native_battery; heat=electrical*efficiency",
                     "heater_power_authority": "ThermalHeater.electricalPowerOutMsg_per_node; deposited_heat=ThermalHeater.powerOutMsg",
@@ -3659,6 +4503,14 @@ class UnifiedNativeRuntime:
             "event_labels": [event.to_dict() for event in cfg.events],
             "fault_environment": fault_environment.to_dict(),
         }
+        if cfg.values.get("rf_waveform_enabled") and cfg.values.get("rf_fec_delivery_enabled") and not cfg.adcs_only:
+            from subsystems.comm_data.packet_waveform import attach_packet_waveforms
+            fec = whole_modules["native_downlink"]
+            summary["waveform_observation"] = attach_packet_waveforms(rows, fec.waveform_packet, fec.packet_waveforms)
+        elif cfg.values.get("rf_waveform_enabled"):
+            from components.transmitter.baseband import add_waveform_observations
+
+            summary["waveform_observation"] = add_waveform_observations(rows)
         return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata=metadata)
 
 
@@ -3686,6 +4538,17 @@ class _BaseUnifiedAdapter:
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> tuple[ValidationIssue, ...]:
         model = _mapping(spec.get("model"))
         issues: list[ValidationIssue] = []
+        from components.pdu.recovery import recovery_policy
+        from components.pdu.branch_limits import branch_limits
+        parameters = _mapping(spec.get("parameters"))
+        try:
+            recovery_policy(_mapping(parameters.get("values")) or parameters)
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters.values.pdu_restore_order", str(error), "recovery"))
+        try:
+            branch_limits(_mapping(parameters.get("values")) or parameters, "pdu_branch_power_limits_w", installed=True)
+        except ValueError as error:
+            issues.append(ValidationIssue("error", "$.parameters.values.pdu_branch_power_limits_w", str(error), "range"))
         if (model.get("capability_id") or spec.get("capability_id")) != self.capability_id:
             issues.append(ValidationIssue("error", "$.model.capability_id", f"must be {self.capability_id!r}", "capability"))
         simulation = _mapping(spec.get("simulation"))
@@ -3706,23 +4569,157 @@ class _BaseUnifiedAdapter:
                     validate_native_sampling(_sim_number(spec, 'step_s', .2), float(stream.get('sample_s', _sim_number(spec, 'sample_s', 2.))))
         except (ValueError, TypeError) as exc:
             issues.append(ValidationIssue('error', '$.simulation.sample_s', str(exc), 'native_sampling'))
+        values = _parameter_values(spec)
+        try:
+            _, cmg_installed = _attitude_actuator_setup(values)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.adcs_actuator_installation", str(exc), "actuator_installation"))
+        else:
+            try:
+                _automatic_actuator_thresholds(values, cmg_installed)
+            except (ValueError, TypeError) as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.adcs_auto_handover", str(exc), "actuator_handover"))
         if not self.adcs_only:
-            values = _parameter_values(spec)
+            from components.antenna.rf_response import antenna_response
+            from components.power_sink.installed import installed_load
+            from components.payload_sensor.acquisition import sensor_acquisition
+            from components.radiator.surface import installed_surface
+            from subsystems.thermal.installed_routing import conduction_overrides, heat_destinations
+
+            try:
+                heat_destinations(values, whole=True)
+                conduction_overrides(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "thermal_routing"))
+            try:
+                antenna_response(values, "rf_antenna_")
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "antenna"))
+            try:
+                sensor_acquisition(values, "payload_sensor_")
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "payload_sensor"))
+            try:
+                installed_load(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.power_sink_branch", str(exc), "configuration"))
+            try:
+                installed_surface(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.radiator_normal_b", str(exc), "geometry"))
+        if values.get("active_attitude_actuator") == "magnetic_bars":
+            from components.mtb.builder import bar_alignment
+
+            try:
+                bar_alignment(values, prefix="magnetic_bar_")
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "geometry"))
+        from components.magnetometer.readout import installed_readout_settings
+        try:
+            for unit in range(1, 3 if values.get("installed_magnetometers", 1) == 2 else 2):
+                installed_readout_settings(values, unit)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.magnetometer_measurement_range_t", str(exc), "range"))
+        try:
+            for tracker_index in range(2 if values.get("installed_star_trackers", 1) == 2 else 1):
+                _star_exposure_settings(values, tracker_index, _sim_number(spec, "step_s", 0.2))
+        except (TypeError, ValueError) as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.star_tracker_exposure_time_s", str(exc), "range"))
+        if not self.adcs_only:
+            from components.link_budget.margin import link_margin_settings
+            from components.transmitter.modcod import modcod_settings
+            from components.transmitter.startup import STARTUP_KEY, transmitter_startup_delay
+            try:
+                transmitter_startup_delay(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values." + STARTUP_KEY, str(exc), "range"))
+            try:
+                link_margin_settings(values, "rf_")
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.rf_required_ebn0_db", str(exc), "range"))
+            try:
+                modcod_settings(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.rf_modcod_mode", str(exc), "range"))
+            from components.ground_station.availability import station_windows
+            from subsystems.comm_data.configuration import station_configs
+            from subsystems.comm_data.configuration import installed_storage_settings, partition_settings, storage_policy
+            from subsystems.comm_data.configuration import queue_routing
+            try:
+                stations = station_configs(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.rf_station_network", str(exc), "range"))
+            else:
+                try:
+                    station_windows(values, len(stations))
+                except ValueError as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values.rf_station_windows", str(exc), "range"))
+                from components.ground_station.receiver import RECEIVER_KEY, receiver_overrides
+                try:
+                    receiver_overrides(values, len(stations))
+                except ValueError as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values." + RECEIVER_KEY, str(exc), "range"))
+            try:
+                installed_storage_settings(values)
+                storage_policy(values)
+                partitions = partition_settings(values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.storage_partitions", str(exc), "range"))
+            else:
+                try:
+                    routing = queue_routing(values, partitions)
+                except ValueError as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values.storage_queue_routes", str(exc), "range"))
+                else:
+                    from subsystems.comm_data.configuration import delivery_settings
+                    from components.transmitter.modcod import FEC_DELIVERY_KEY
+                    try:
+                        delivery_settings(values, routing.packet_bits if routing else None)
+                    except ValueError as exc:
+                        issues.append(ValidationIssue("error", "$.parameters.values." + FEC_DELIVERY_KEY, str(exc), "range"))
+                    if not values.get(FEC_DELIVERY_KEY) and values.get("downlink_max_retransmissions") == 0:
+                        issues.append(ValidationIssue("error", "$.parameters.values.downlink_max_retransmissions",
+                                                      "原生下行模型的最大重传次数至少为 1。", "range"))
+        from .sun_sensor_geometry import resolve_sun_sensor_boresight
+        try:
+            resolve_sun_sensor_boresight(values)
+            resolve_sun_sensor_boresight(values, second=True)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values", f"太阳敏感器安装法线须填写完整的三维单位向量。{exc}", "geometry"))
+        try:
+            _fusion_units(values)
+        except (ValueError, TypeError) as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "configuration"))
+        if values.get("installed_star_trackers", 1) == 0 and values.get("attitude_sensor_combination") in ("star", "star_imu"):
+            issues.append(ValidationIssue("error", "$.parameters.values.attitude_sensor_combination", "所选模式需要至少一台星敏感器。", "configuration"))
+        if values.get("environment_profile", "simplified") != "spice_wmm" and (
+            values.get("third_body_gravity", "profile_default") not in ("none", "profile_default")
+            or values.get("earth_gravity_model", "legacy_j2_only") != "legacy_j2_only"
+            or values.get("atmosphere_model", "none") != "none" or values.get("srp_model", "disabled") != "disabled"
+            or values.get("magnetic_field_model", "wmm2025") != "wmm2025"
+        ):
+            issues.append(ValidationIssue("error", "$.parameters.values.environment_profile", "所选摄动或地磁模型需要星历环境（SPICE/WMM）。", "configuration"))
+        if values.get("srp_model") == "cannonball" and any(values.get(key) is None for key in ("srp_reference_area_m2", "srp_coefficient_reflection")):
+            issues.append(ValidationIssue("error", "$.parameters.values.srp_model", "等效球体光压需要填写参考面积和反射系数。", "configuration"))
+        if not self.adcs_only:
             if "star_tracker_earth_occlusion_half_fov_deg" in values:
                 angle = values["star_tracker_earth_occlusion_half_fov_deg"]
                 if type(angle) not in (int, float) or not 0 <= angle <= 89:
                     issues.append(ValidationIssue("error", "$.parameters.values.star_tracker_earth_occlusion_half_fov_deg",
                         "must be a number within [0, 89] degrees", "range"))
-            if "initial_payload_temp_k" in values:
+            for thermal_node_name in ("battery", "payload"):
+                field = f"initial_{thermal_node_name}_temp_k"
+                if field not in values:
+                    continue
                 from subsystems.thermal.network_config import build_nominal_thermal_network_config
 
-                node = build_nominal_thermal_network_config().nodes["payload"]
+                node = build_nominal_thermal_network_config().nodes[thermal_node_name]
                 try:
-                    temperature = float(values["initial_payload_temp_k"])
+                    temperature = float(values[field])
                 except (TypeError, ValueError, OverflowError):
                     temperature = math.nan
                 if not node.min_temp_k <= temperature <= node.max_temp_k:
-                    issues.append(ValidationIssue("error", "$.parameters.values.initial_payload_temp_k",
+                    issues.append(ValidationIssue("error", f"$.parameters.values.{field}",
                         f"must be within [{node.min_temp_k}, {node.max_temp_k}] K", "range"))
             propulsion_enabled = bool(
                 values.get("propulsion_enabled", values.get("enable_propulsion", False))
@@ -3733,17 +4730,36 @@ class _BaseUnifiedAdapter:
                 }
                 for event in parse_bsk_events(spec)
             )
+            from sat_sim.nominal_schedule import schedule_rows
+            for key in ("pulse_schedule", "mission_schedule"):
+                try:
+                    schedule_rows(values, key, duration_s, _sim_number(spec,"step_s",.2))
+                    if key == "pulse_schedule" and values.get(key) and not propulsion_enabled:
+                        raise ValueError("整星执行点火计划需启用推进分系统")
+                except (TypeError, ValueError) as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values."+key, str(exc), "schedule"))
+            from components.fuel_tank.model import validate_residual_mass
+
+            tank_capacity_kg = float(values.get("propulsion_tank_capacity_kg", 2.0))
+            try:
+                validate_residual_mass(values.get("tank_unusable_residual_kg", 0.), tank_capacity_kg)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.tank_unusable_residual_kg", str(exc), "range"))
             if propulsion_enabled:
+                from subsystems.propulsion.builder import installed_thruster_geometry
+                try:
+                    installed_thruster_geometry(values)
+                except (TypeError, ValueError) as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "configuration"))
                 burn_start_s = float(values.get("propulsion_burn_start_s", 30.0))
                 burn_on_time_s = float(values.get("propulsion_burn_on_time_s", 4.0))
                 initial_propellant_kg = float(values.get("propulsion_initial_propellant_kg", 1.0))
-                tank_capacity_kg = float(values.get("propulsion_tank_capacity_kg", 2.0))
                 min_burn_soc = float(values.get("propulsion_min_burn_soc", 0.30))
-                if burn_start_s < 0.0 or burn_start_s > duration_s:
+                if not values.get("pulse_schedule") and (burn_start_s < 0.0 or burn_start_s > duration_s):
                     issues.append(ValidationIssue("error", "$.parameters.values.propulsion_burn_start_s", "must be within simulation duration", "time"))
-                if burn_on_time_s <= 0.0:
-                    issues.append(ValidationIssue("error", "$.parameters.values.propulsion_burn_on_time_s", "must be positive when propulsion is enabled", "range"))
-                if burn_start_s + burn_on_time_s > duration_s + 1.0e-12:
+                if not values.get("pulse_schedule") and burn_on_time_s < 0.0:
+                    issues.append(ValidationIssue("error", "$.parameters.values.propulsion_burn_on_time_s", "burn duration must be nonnegative", "range"))
+                if not values.get("pulse_schedule") and (burn_start_s + burn_on_time_s > duration_s + 1.0e-12):
                     issues.append(ValidationIssue("warning", "$.parameters.values.propulsion_burn_on_time_s", "burn extends beyond simulation duration", "time"))
                 if initial_propellant_kg < 0.0 or tank_capacity_kg <= 0.0 or initial_propellant_kg > tank_capacity_kg:
                     issues.append(ValidationIssue("error", "$.parameters.values.propulsion_initial_propellant_kg", "must be within [0, propulsion_tank_capacity_kg]", "range"))

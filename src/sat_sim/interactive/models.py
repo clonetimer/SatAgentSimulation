@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 INTERACTIVE_SCHEMA_VERSION = "interactive.v1"
 ALLOWED_RATES = (0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
@@ -51,11 +51,22 @@ class FrozenModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class ConfigurationPreviewRow(FrozenModel):
+    key: Identifier
+    level: Literal["总体", "分系统", "单机"]
+    name: str = Field(max_length=250)
+    value: JsonValue
+    display: str = Field(max_length=32000)
+    source: Literal["default", "inherited", "override", "mixed", "linked"]
+    device: str | None = Field(default=None, max_length=128)
+
+
 class InteractiveSessionSpec(FrozenModel):
     schema_version: Literal["interactive.v1"] = INTERACTIVE_SCHEMA_VERSION
     session_id: Identifier
     capability_id: Identifier
     task_spec: dict[str, Any]
+    configuration_preview: Annotated[tuple[ConfigurationPreviewRow, ...], Field(max_length=1000)] = ()
     quantum_s: float = Field(default=0.5, gt=0.0, le=10.0)
     rate: float = 1.0
     paced: bool = True
@@ -76,6 +87,22 @@ class InteractiveSessionSpec(FrozenModel):
     telemetry_min_free_disk_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
     drift_tolerance_s: float = Field(default=0.2, gt=0.0, le=10.0)
     created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="after")
+    def validate_configuration_preview(self):
+        parameters = self.task_spec.get("parameters")
+        values = parameters.get("values") if isinstance(parameters, dict) else None
+        if self.configuration_preview and not isinstance(values, dict):
+            raise ValueError("配置预览需要对应的会话参数")
+        by_key = {row.key: row for row in self.configuration_preview}
+        if len(by_key) != len(self.configuration_preview):
+            raise ValueError("配置预览包含重复参数")
+        for key, row in by_key.items():
+            if key in values and row.value != values[key]:
+                raise ValueError(f"配置预览与会话取值不一致：{key}")
+            if key not in values and row.source != "default":
+                raise ValueError(f"配置预览包含未提交的参数：{key}")
+        return self
 
     @field_validator("rate")
     @classmethod

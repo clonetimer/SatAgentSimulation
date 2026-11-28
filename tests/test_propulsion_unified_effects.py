@@ -72,3 +72,18 @@ def test_propulsion_fault_that_blocks_entire_burn_is_successful_injection() -> N
     assert result.summary["propellant_used_kg"] == 0.0
     assert result.summary["nominal_burn_status"] == "FAIL"
     assert result.summary["status"] == "PASS"
+
+
+def test_subsystem_installed_geometry_rotates_thrust_and_reverses_moment():
+    adapter = PropulsionUnifiedNativeAdapter()
+    for arm in (-0.5, 0.5):
+        spec = _spec("nominal")
+        spec["parameters"].update(propulsion_thruster_count=1, propulsion_thruster_0_direction_b_x=0.,
+                                  propulsion_thruster_0_direction_b_z=1., propulsion_thruster_0_location_b_y_m=arm)
+        rows = adapter.run(spec).trace_rows
+        firing = max(rows, key=lambda row: row["propulsion.net_force_b_z_n"])
+        assert firing["propulsion.net_force_b_z_n"] > 0.
+        assert firing["propulsion.net_force_b_x_n"] == 0.
+        assert firing["propulsion.net_torque_b_x_nm"] == arm * firing["propulsion.net_force_b_z_n"]
+    spec["parameters"]["propulsion_thruster_0_direction_b_z"] = 0.
+    assert any(issue.severity == "error" for issue in adapter.validate(spec))

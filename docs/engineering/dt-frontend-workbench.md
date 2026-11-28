@@ -1,5 +1,7 @@
 # DT 前端交互计划
 
+全站新版的页面结构、迁移批次与试用标准见[工作台全面重构路线图](dt-workbench-redesign-roadmap.md)。本文记录上一期创建、运行和回放的功能基线。
+
 本期覆盖五种创建方式，以及离线仿真、限时实时仿真、持续实时仿真。沿用当前工作台的 HTML、CSS、JavaScript 和后端能力目录。复用各入口已有的 TaskSpec 校验、Run 和会话接口。上期功能基线见[创建与运行矩阵](dt-next-creation-runtime.md)。
 
 ## 设计依据

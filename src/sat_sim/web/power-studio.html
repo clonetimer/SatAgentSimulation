@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电源分系统 · 功率分配</title>
+<link rel="stylesheet" href="mission-icons.css"><link rel="stylesheet" href="power-studio.css">
+<link rel="stylesheet" href="studio-embedded.css">
+<header><strong><i class="mission-icon" data-icon="orbit" aria-hidden="true"></i> 卫星仿真工作台</strong><a href="workbench-v2.html?object=eps">返回任务设计 ↗</a></header>
+<main>
+  <div class="title"><div><small>分系统 / 参数演示</small><h1>电源分系统</h1></div>
+    <div class="presets" aria-label="光照工况"><button type="button" data-light="100">日照</button><button type="button" data-light="50">半影</button><button type="button" data-light="0">全影</button></div>
+  </div>
+  <div class="layout">
+    <section class="board" aria-label="功率流向">
+      <div class="board-head"><h2>功率流向</h2><span>演示读数 · 瞬时预算</span></div>
+      <div class="hardware" role="group" aria-label="选择部件">
+        <button type="button" data-part="solar">太阳翼</button>
+        <button type="button" data-part="bus">配电单元</button>
+        <button type="button" data-part="battery">蓄电池</button>
+      </div>
+      <div class="wiring" aria-hidden="true"><i></i><i></i><i></i><b id="sourceLine"></b><b id="storageLine"></b></div>
+      <div class="readings"><div><small>光伏输出</small><strong id="generation"></strong></div><div><small>接入负载</small><strong id="connected"></strong></div><div><small id="storageMode">电池支路</small><strong id="exchange"></strong></div></div>
+      <div class="budget"><div class="board-head"><h2>负载分配</h2><span id="shedState"></span></div><div id="branchList"></div></div>
+    </section>
+    <aside>
+      <div class="panel-head"><small>部件参数 · 演示值</small><h2 id="partTitle">太阳翼</h2></div>
+      <div id="solar" class="inputs">
+        <label>额定输出功率 <span>W</span><input id="rated" type="number" min="0" step="any" value="120" required></label>
+        <label>有效光照比例 <output id="lightReading" for="light"></output><input id="light" type="range" min="0" max="100" value="100"></label>
+      </div>
+      <div id="bus" class="inputs" hidden><label>母线功率上限 <span>W</span><input id="busLimit" type="number" min="0" step="any" value="70" required></label></div>
+      <div id="battery" class="inputs" hidden>
+        <label>额定容量 <span>Wh</span><input id="capacity" type="number" min="0.001" step="any" value="160" required></label>
+        <label>初始荷电状态 <output id="socReading" for="soc"></output><input id="soc" type="range" min="20" max="100" value="70"></label>
+      </div>
+      <div id="consumer" class="inputs" hidden><label>请求功率 <span>W</span><input id="branchInput" type="number" min="0" step="any" required></label></div>
+      <div class="energy"><small>初始储能</small><strong id="stored"></strong><div class="cells" id="cells" aria-hidden="true"></div></div>
+      <p id="message" role="status"></p>
+      <details><summary>预算条件</summary><p>按当前光照和负载计算单时刻功率，假定太阳翼正对太阳。荷电状态低至 30% 时先切除载荷与通信；母线过载时依次切除这两类负载。电池支路显示平衡所需功率，实际充放电受储能边界约束。</p></details>
+    </aside>
+  </div>
+</main>
+<script src="power-studio.js"></script>
+</html>

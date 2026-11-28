@@ -6,6 +6,48 @@
 
 | 脚本 | 类别 | 状态 | 处理结论 |
 |---|---|---|---|
+| `read_windows_workbench_config.ps1` | 工作台配置和仿真核对 | active | 用途：解析 Windows 工作台的服务启动配置；参数：Root、HostName、Port；输出：运行目录、制品目录和交互服务开关。 |
+| `verify_catalog_parameter_effects.py` | 工作台配置和仿真核对 | active | 用途：Run paired, one-parameter perturbations against satellite-browser model adapters.；参数：scope、output、--keys、--model、--backend、--sealed；输出：对照结果及指定的验证记录。 |
+| `verify_cmg_mtb_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Exercise browser edits, then compare sealed CMG and MTB replay curves.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_comm_page_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Measure four installed radio components using browser drafts and sealed archive rows.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_component_page_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Verify component-page edits against sealed standalone, ADCS and spacecraft replay rows.；参数：--port、--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_eps_thermal_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Check physical changes from browser-edited equipment forms against sealed run telemetry.；参数：--chrome、--csv、--device；输出：对照结果及指定的验证记录。 |
+| `verify_ground_station_component_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare single-page ground-station settings and installed replays.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_antenna_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare downlink antenna changes entered once on the component page.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_battery_limits_replay.py` | 工作台配置和仿真核对 | active | 用途：Exercise charging and discharging limits from the actual configuration pages.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_cmg_drive_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify individual CMG drive limits through both installed-model pages.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_css_fusion_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare numbered coarse Sun sensor fusion from the actual workbench forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_heater_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify heater wiring and thermal conversion from the actual workbench.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_imu_timing_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare configured IMU acquisition clocks with the delivered fusion input.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_link_margin_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Change each RF threshold in the workbench and compare native archive rows.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_magnetometer_readout_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify magnetometer readout limits, digitization and noise from workbench forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_modcod_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Prove fixed and adaptive MODCOD through the installed-model forms and archive.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_payload_sensor_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify payload sensor geometry and framing from the workbench to storage.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_payload_timing_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare actual workbench drafts and archived payload timing telemetry.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_pdu_branch_limits_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify PDU limits against archived battery and thermal responses.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_power_load_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify a component power profile on a real branch and in the battery balance.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_queue_packet_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare complete packet delivery using fixed lengths entered on the device page.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_queues_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Exercise native downlink queue accounting through both workbench configuration pages.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_radiator_surface_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify installed radiator controls using actual workbench configuration.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_star_exposure_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare configured star-tracker capture, output delay, and Sun exclusion.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_station_receivers_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify independent receiver changes at station 2 through both workbench forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_station_windows_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify scheduled station handover and storage balance through the workbench.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_stations_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify receiver selection and downlink on the two installed-model pages.；参数：--chrome、--csv、--partitions；输出：对照结果及指定的验证记录。 |
+| `verify_installed_storage_full_policy_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare full-partition handling and downlinked data origin from workbench forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_storage_rate_limits_replay.py` | 工作台配置和仿真核对 | active | 用途：Exercise total storage rate limits from the component page and installed models.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_tank_reserve_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare a tank reserve set from the workbench across all model levels.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_thruster_transient_replay.py` | 工作台配置和仿真核对 | active | 用途：Edit thruster timing in the workbench and compare sealed thrust and fuel curves.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_installed_transmitter_startup_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare zero delay, delayed transmission and a missed contact on both forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_magnetic_bar_geometry_replay.py` | 工作台配置和仿真核对 | active | 用途：Check the three model levels with settings edited in the workbench.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_multi_queue_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare sealed telemetry from data-queue settings entered in the workbench.；参数：--chrome、--csv、--port；输出：对照结果及指定的验证记录。 |
+| `verify_partition_limits_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify a single partition's limits with the adjacent partition left unchanged.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_pdu_recovery_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Compare independently changed PDU recovery settings across workbench levels.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_propulsion_page_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Compare propulsion trials using validated drafts from all three browser pages.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_replay_curve_pairs.py` | 工作台配置和仿真核对 | active | 用途：Compare sealed physical telemetry at common timestamps for weak catalog witnesses.；参数：scope、--keys；输出：对照结果及指定的验证记录。 |
+| `verify_sensor_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Compare archived sensor measurements after editing hardware and numbered installations.；参数：--chrome、--csv、--port；输出：对照结果及指定的验证记录。 |
+| `verify_storage_partitions_and_ground_stations.py` | 工作台配置和仿真核对 | active | 用途：Compare archived storage and ground-station runs entered on their actual workbench pages.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_thermal_network_routing_replay.py` | 工作台配置和仿真核对 | active | 用途：Exercise heat routing and bidirectional heat links using edited workbench forms.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
+| `verify_transmitter_component_page_replay.py` | 工作台配置和仿真核对 | active | 用途：Verify transmitter settings from the single-device page and their installed inheritance.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
 | `analyze_native_timing.py` | 既有节拍诊断分析 | active | 用途：只读关联漂移区间与实测调用耗时；参数：diagnostic_directory、--output、--threshold-ms（默认 200 ms）；输出：分析 JSON 与摘要，不改原始证据，不推断设备或 CPU 成因 |
 | `audit_registry_plot_contract.py` | 数据集显式绘图契约核对 | active | 用途：核对注册表生成数据的已知提示格式和默认绘图约定；参数：--dataset-dir、--output（新路径）；输出：输入哈希、分割及逐记录报告和摘要，不改数据集，不声称模型准确率 |
 | `diagnose_native_timing.py` | 独立进程原生节拍诊断 | active | 用途：复制应用并在自建进程运行诊断；参数：--output-dir、--wall-seconds（默认 60 s、至少 10 s）、--inject-fsync-delay-s（默认 0）；输出：副本、原始记录、日志与状态摘要，不接管既有耐久进程，不替代正式验收 |

@@ -24,6 +24,14 @@ modes:
     supported: true
     degradation_types: [gimbal_friction_growth, momentum_loss]
 parameters:
+  gimbal_rate_profile_rad_s: {type: 'array[number]', unit: rad/s, required: false}
+  wheel_torque_profile_nm: {type: 'array[number]', unit: N*m, required: false}
+  gimbal_rate_limit_rad_s: {type: number, unit: rad/s, required: false, default: 1, min: 0}
+  gimbal_travel_limit_rad: {type: number, label: 框架角行程上限, unit: rad, required: false, min: 0}
+  gimbal_accel_limit_rad_s2: {type: number, label: 框架角加速度上限, unit: rad/s², required: false, min: 0}
+  gimbal_drive_torque_limit_nm: {type: number, label: 框架驱动力矩上限, unit: N*m, required: false, min: 0}
+  gimbal_inertia_kg_m2: {type: number, label: 框架转动惯量, unit: kg*m^2, required: false, default: 0.01, min: 0.000001}
+  wheel_speed_limit_rad_s: {type: number, unit: rad/s, required: false, default: 100, min: 0}
   wheel_inertia_kg_m2: {type: number, unit: "kg*m^2", required: false, default: 1.0, min: 0.000001}
   initial_wheel_speed_rad_s: {type: number, unit: rad/s, required: false, default: 10.0}
   initial_gimbal_angle_rad: {type: number, unit: rad, required: false, default: 0.0}
@@ -39,6 +47,10 @@ outputs:
     dtype: number
   - name: adcs.cmg.gimbal_angle_rad
     unit: rad
+    dtype: number
+  - name: adcs.cmg.gimbal_rate_rad_s
+    title: 框架实际角速度
+    unit: rad/s
     dtype: number
   - name: adcs.cmg.wheel_momentum_nms
     unit: N*m*s

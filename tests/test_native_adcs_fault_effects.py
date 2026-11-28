@@ -24,7 +24,8 @@ def _run_adcs_case(
     pytest.importorskip("Basilisk")
     from importlib.metadata import version
 
-    assert version("bsk") == "2.11.0"
+    from sat_sim.simulation_fidelity import ACCEPTED_BSK_VERSIONS
+    assert version("bsk") in ACCEPTED_BSK_VERSIONS
     spec = instantiate_scenario_template("adcs_unified_native", task_id=run_id)
     spec["simulation"].update(duration_s=20.0, step_s=0.2, sample_s=1.0)
     values = spec["parameters"]["values"]

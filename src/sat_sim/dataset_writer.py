@@ -249,6 +249,23 @@ def _filter_rows(
     return [{key: row[key] for key in wanted if key in row} for row in rows]
 
 
+def _packet_waveform_csv_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    from subsystems.comm_data.packet_waveform import ARRAY_FIELDS, ATTEMPTS_FIELD
+
+    cells = dict(row)
+    metadata = []
+    for index, attempt in enumerate(row[ATTEMPTS_FIELD], 1):
+        metadata.append({key: value for key, value in attempt.items() if key not in ARRAY_FIELDS})
+        for key in ARRAY_FIELDS:
+            samples = attempt[key]
+            # Keep each cell small enough for ordinary CSV readers.
+            for offset in range(0, len(samples), 512):
+                column = f"comm.waveform.attempt_{index}.{key}.{offset // 512 + 1}"
+                cells[column] = json.dumps(samples[offset:offset + 512], separators=(",", ":"))
+    cells[ATTEMPTS_FIELD] = json.dumps(metadata, separators=(",", ":"))
+    return cells
+
+
 def write_trace_csv(path: str | Path, rows: Sequence[Mapping[str, Any]]) -> Path:
     """Write trace rows to CSV."""
 
@@ -258,14 +275,18 @@ def write_trace_csv(path: str | Path, rows: Sequence[Mapping[str, Any]]) -> Path
         path.write_text("", encoding="utf-8")
         return path
     fieldnames: list[str] = []
-    for row in rows:
+    waveform_rows = {index: _packet_waveform_csv_row(row) for index, row in enumerate(rows)
+                     if row.get("comm.waveform.packet_attempts")}
+    for index, original in enumerate(rows):
+        row = waveform_rows.get(index, original)
         for key in row.keys():
             if key not in fieldnames:
                 fieldnames.append(str(key))
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        for row in rows:
+        for index, original in enumerate(rows):
+            row = waveform_rows.get(index, original)
             writer.writerow({key: row.get(key) for key in fieldnames})
     return path
 

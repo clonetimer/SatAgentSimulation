@@ -41,7 +41,7 @@ parameters:
     unit: none
     required: false
     default: project_reference
-    description: Explicit engine. basilisk_native uses official Basilisk SimpleBattery and SimplePowerSink; nominal only, constant net power, unity charge/discharge efficiency, full SOC interval, and no faults/degradation/constraints. Duration must contain complete sample intervals; discarded charge energy is derived from recorder data, not a modeled shunt circuit.
+    description: Explicit engine. basilisk_native uses official Basilisk SimpleBattery and SimplePowerSink with optional charge and discharge input power limits; nominal only, constant power request, unity charge/discharge efficiency, full SOC interval, and no faults/degradation/constraints. Duration must contain complete sample intervals; discarded charge energy is derived from recorder data, not a modeled shunt circuit.
   capacity_wh:
     type: number
     unit: Wh
@@ -69,6 +69,8 @@ parameters:
     unit: W
     required: false
     description: Per-step net power profile. If shorter than the run, the final value is held.
+  max_charge_power_w: {type: number, label: 最大充电功率, unit: W, min: 0, required: false}
+  max_discharge_power_w: {type: number, label: 最大放电功率, unit: W, min: 0, required: false}
   charge_efficiency:
     type: number
     unit: ratio
@@ -141,6 +143,9 @@ outputs:
   - name: eps.battery.effective_capacity_wh
     unit: Wh
     dtype: number
+  - {name: eps.battery.terminal_power_w, unit: W, dtype: number, description: 电池端实际充放电功率，充电为正。}
+  - {name: eps.battery.rejected_charge_w, unit: W, dtype: number, description: 受限后电池没有吸收的充电功率。}
+  - {name: eps.battery.unserved_demand_w, unit: W, dtype: number, description: 电池放电未满足的净负载需求。}
   - name: eps.battery.net_power_w
     unit: W
     dtype: number
@@ -311,6 +316,9 @@ operator:
     - eps.battery.storage_wh
     - eps.battery.capacity_wh
     - eps.battery.effective_capacity_wh
+    - eps.battery.terminal_power_w
+    - eps.battery.rejected_charge_w
+    - eps.battery.unserved_demand_w
     - eps.battery.net_power_w
     - eps.battery.applied_power_w
     - eps.battery.shunt_dissipated_wh
@@ -339,3 +347,14 @@ integration_contract:
     - '*'
   limitations:
   - source-native wrapper of existing src public API; no additional high-fidelity physics added
+
+backend_profiles:
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, capacity_wh, initial_soc, net_power_w, power_profile_w, charge_efficiency, discharge_efficiency, min_soc, max_soc, max_charge_power_w, max_discharge_power_w]
+    parameter_overrides:
+      power_profile_w: {uniform_input_length: 1, input_hint: 填写后全程使用该恒定功率，留空时使用净功率。}
+      charge_efficiency: {min: 1, max: 1, default: 1}
+      discharge_efficiency: {min: 1, max: 1, default: 1}
+      min_soc: {min: 0, max: 0, default: 0}
+      max_soc: {min: 1, max: 1, default: 1}

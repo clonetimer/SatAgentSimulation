@@ -28,6 +28,13 @@ modes:
     supported: true
     degradation_types: [sensitivity_decay, dark_current_growth]
 parameters:
+  warmup_s: {type: number, label: 开机预热时间, unit: s, required: false, min: 0, default: 0}
+  mode_transition_s: {type: number, label: 模式切换时间, unit: s, required: false, min: 0, default: 0}
+  observation_limit_s: {type: number, label: 单次观测时长上限, unit: s, required: false, min: 0}
+  requested_profile: {type: 'array[bool]', unit: bool, required: false}
+  pointing_error_profile_deg: {type: 'array[number]', unit: deg, required: false}
+  mode: {type: string, unit: none, required: false}
+  mode_profile: {type: 'array[string]', unit: none, required: false}
   name:
     type: string
     unit: none

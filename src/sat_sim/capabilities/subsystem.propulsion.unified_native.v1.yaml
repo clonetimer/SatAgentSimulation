@@ -37,6 +37,113 @@ modes:
     supported: true
     degradation_types: [performance_degradation]
 parameters:
+  propulsion_min_pulse_s: {type: number, unit: s, min: 0.000001, max: 10, default: 0.05, required: false}
+  pulse_schedule: {type: "array[array[number]]", required: false, default: []}
+  propulsion_thrust_n: {type: number, unit: N, default: 1, min: 0}
+  propulsion_thruster_0_thrust_n: {type: number, unit: N, required: false, min: 0}
+  propulsion_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_0_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_0_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_0_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thruster_0_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_1_valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0}
+  propulsion_thruster_1_thrust_n: {type: number, unit: N, required: false, min: 0}
+  propulsion_isp_s: {type: number, unit: s, default: 200, min: 0.001}
+  propulsion_thruster_0_isp_s: {type: number, unit: s, required: false, min: 0.001}
+  propulsion_thruster_1_isp_s: {type: number, unit: s, required: false, min: 0.001}
+  propulsion_thruster_count: {type: integer, default: 2, min: 1, max: 2}
+  propulsion_thruster_0_direction_b_x:
+    type: number
+    unit: ratio
+    required: false
+    default: 1.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_0_direction_b_y:
+    type: number
+    unit: ratio
+    required: false
+    default: 0.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_0_direction_b_z:
+    type: number
+    unit: ratio
+    required: false
+    default: 0.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_0_location_b_x_m:
+    type: number
+    unit: m
+    required: false
+    default: 0.0
+    min: -2.0
+    max: 2.0
+  propulsion_thruster_0_location_b_y_m:
+    type: number
+    unit: m
+    required: false
+    default: 0.5
+    min: -2.0
+    max: 2.0
+  propulsion_thruster_0_location_b_z_m:
+    type: number
+    unit: m
+    required: false
+    default: 0.0
+    min: -2.0
+    max: 2.0
+  propulsion_thruster_1_direction_b_x:
+    type: number
+    unit: ratio
+    required: false
+    default: 1.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_1_direction_b_y:
+    type: number
+    unit: ratio
+    required: false
+    default: 0.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_1_direction_b_z:
+    type: number
+    unit: ratio
+    required: false
+    default: 0.0
+    min: -1.0
+    max: 1.0
+  propulsion_thruster_1_location_b_x_m:
+    type: number
+    unit: m
+    required: false
+    default: 0.0
+    min: -2.0
+    max: 2.0
+  propulsion_thruster_1_location_b_y_m:
+    type: number
+    unit: m
+    required: false
+    default: -0.5
+    min: -2.0
+    max: 2.0
+  propulsion_thruster_1_location_b_z_m:
+    type: number
+    unit: m
+    required: false
+    default: 0.0
+    min: -2.0
+    max: 2.0
+  ignition_permitted: {type: boolean, required: false, default: true}
+  burn_requested: {type: boolean, unit: none, required: false, default: true}
   spacecraft_mass_kg:
     type: number
     unit: kg
@@ -49,6 +156,9 @@ parameters:
     required: false
     default: 1.0
     min: 0.0
+  tank_full_pressure_pa: {type: number, unit: Pa, min: 0, default: 2500000, required: false}
+  tank_unusable_residual_kg: {type: number, unit: kg, min: 0, required: false, label: 不可用残余量}
+  tank_dry_pressure_pa: {type: number, unit: Pa, min: 0, default: 150000, required: false}
   tank_capacity_kg:
     type: number
     unit: kg
@@ -80,6 +190,8 @@ consumes:
   unit: kg
 - name: parameters.burn_start_s
   unit: s
+- name: parameters.propulsion_min_pulse_s
+  unit: s
 - name: parameters.burn_on_time_s
   unit: s
 produces:
@@ -95,11 +207,25 @@ time_grid:
 outputs:
   trace_fields:
   - time_s
+  - propulsion.net_force_b_x_n
+  - propulsion.net_force_b_y_n
+  - propulsion.net_force_b_z_n
+  - propulsion.net_torque_b_x_nm
+  - propulsion.net_torque_b_y_nm
+  - propulsion.net_torque_b_z_nm
   - propulsion.position_x_m
+  - propulsion.position_y_m
+  - propulsion.position_z_m
   - propulsion.velocity_x_m_s
+  - propulsion.velocity_y_m_s
+  - propulsion.velocity_z_m_s
   - propulsion.fuel_mass_kg
+  - propulsion.fuel_tank.usable_mass_kg
+  - propulsion.fuel_tank.pressure_pa
   - propulsion.fuel_mass_dot_kg_s
   - propulsion.thrust_force_n
+  - propulsion.thrust_force_n_0
+  - propulsion.thrust_force_n_1
   - propulsion.thrust_force_b_x_n
   - propulsion.thrust_factor
   qoi:

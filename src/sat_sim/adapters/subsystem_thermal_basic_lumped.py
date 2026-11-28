@@ -20,6 +20,7 @@ class ThermalBasicLumpedAdapter:
     """Production adapter for a minimal bus/battery lumped thermal capability."""
 
     capability_id = "subsystem.thermal.basic_lumped.v1"
+    target_name = "thermal"
     STEFAN_BOLTZMANN = 5.670374419e-8
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> Sequence[ValidationIssue]:
@@ -45,19 +46,31 @@ class ThermalBasicLumpedAdapter:
                 issues.append(ValidationIssue("warning", "$.simulation.sample_s", "sample_s is larger than duration_s; trace will contain one sample", "range"))
 
         params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
+        from components.radiator.surface import installed_surface
+        from subsystems.thermal.installed_routing import heat_destinations
+
+        try:
+            installed_surface(params)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.radiator_normal_b", str(exc), "geometry"))
+        try:
+            heat_destinations(params, whole=False)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters", str(exc), "thermal_routing"))
         positive = {
             "bus_thermal_capacity_j_k",
             "battery_thermal_capacity_j_k",
             "radiator_area_m2",
             "radiator_emissivity",
-            "thermal_conductance_bus_battery_w_k",
         }
         nonnegative = {
+            "thermal_conductance_bus_battery_w_k",
             "internal_power_w",
             "battery_internal_power_w",
             "solar_heat_w",
             "heater_power_w",
             "heater_deadband_c",
+            "heater_deadband_k",
         }
         for key in sorted(positive):
             if key in params and not self._is_number(params[key], positive=True):
@@ -68,9 +81,12 @@ class ThermalBasicLumpedAdapter:
         for key in ("initial_bus_temp_c", "initial_battery_temp_c", "sink_temp_c", "heater_setpoint_c", "bus_min_temp_c", "bus_max_temp_c", "battery_min_temp_c", "battery_max_temp_c"):
             if key in params and not self._is_number(params[key]):
                 issues.append(ValidationIssue("error", f"$.parameters.{key}", "must be a number", "range"))
-        for key in ("shadow_factor", "radiator_degradation_factor"):
+        for key in ("shadow_factor", "radiator_degradation_factor", "heater_thermal_efficiency"):
             if key in params and not self._is_number(params[key], min_value=0.0, max_value=1.0):
                 issues.append(ValidationIssue("error", f"$.parameters.{key}", "must be in [0, 1]", "range"))
+        for key in ("heater_sensor_node", "heater_target_node"):
+            if key in params and params[key] not in ("bus", "battery"):
+                issues.append(ValidationIssue("error", f"$.parameters.{key}", "请选择母线或蓄电池节点", "configuration"))
         for key in ("shadow_profile", "internal_power_profile_w"):
             value = params.get(key)
             if key in params and not self._is_number_list(value):
@@ -102,136 +118,20 @@ class ThermalBasicLumpedAdapter:
         task_id = str(spec.get("task_id", "thermal_basic_lumped_task"))
         case_id = str(metadata.get("case_id", "case_000"))
 
-        bus_temp_c = float(params.get("initial_bus_temp_c", 20.0))
-        battery_temp_c = float(params.get("initial_battery_temp_c", 18.0))
-        bus_capacity = float(params.get("bus_thermal_capacity_j_k", 18000.0))
-        battery_capacity = float(params.get("battery_thermal_capacity_j_k", 9000.0))
-        internal_power_default = float(params.get("internal_power_w", 28.0))
-        battery_internal_power = float(params.get("battery_internal_power_w", 3.0))
-        solar_heat_w = float(params.get("solar_heat_w", 45.0))
-        shadow_factor_default = float(params.get("shadow_factor", 1.0))
-        sink_temp_c = float(params.get("sink_temp_c", -35.0))
-        radiator_area = float(params.get("radiator_area_m2", 0.35))
-        emissivity = float(params.get("radiator_emissivity", 0.82))
-        radiator_deg = float(params.get("radiator_degradation_factor", 1.0))
-        for effect in runtime_effects(spec, "degradation"):
-            if effect.effect_id == "radiator_degradation_factor":
-                radiator_deg = effect_parameter(effect, "factor", "degradation_factor", default=0.8)
-        radiator_deg = max(0.0, min(1.0, radiator_deg))
-        faults = runtime_effects(spec, "fault")
-        conductance = float(params.get("thermal_conductance_bus_battery_w_k", 0.45))
-        heater_power = float(params.get("heater_power_w", 20.0))
-        heater_setpoint = float(params.get("heater_setpoint_c", 5.0))
-        heater_deadband = float(params.get("heater_deadband_c", 2.0))
-        bus_min = float(params.get("bus_min_temp_c", -10.0))
-        bus_max = float(params.get("bus_max_temp_c", 45.0))
-        battery_min = float(params.get("battery_min_temp_c", 0.0))
-        battery_max = float(params.get("battery_max_temp_c", 40.0))
-
-        shadow_profile = self._number_list(params.get("shadow_profile"))
-        internal_power_profile = self._number_list(params.get("internal_power_profile_w"))
-        eclipse_start = float(params.get("eclipse_start_s", 0.0))
-        eclipse_duration = max(0.0, float(params.get("eclipse_duration_s", 0.0)))
-        eclipse_period = max(1.0, float(params.get("eclipse_period_s", 5400.0)))
-
-        n_samples = max(1, int(math.floor(duration_s / sample_s)) + 1)
-        rows: list[dict[str, Any]] = []
-        heater_energy_wh = 0.0
-        radiator_energy_wh = 0.0
-        max_radiator_w = 0.0
-        hot_count = 0
-        cold_count = 0
-        bus_min_seen = bus_temp_c
-        bus_max_seen = bus_temp_c
-        batt_min_seen = battery_temp_c
-        batt_max_seen = battery_temp_c
-
-        for i in range(n_samples):
-            time_s = min(float(i) * sample_s, duration_s)
-            shadow_factor = self._profile_value(shadow_profile, i, shadow_factor_default)
-            if not shadow_profile and eclipse_duration > 0.0:
-                phase = (time_s - eclipse_start) % eclipse_period
-                if 0.0 <= phase < eclipse_duration:
-                    shadow_factor = 0.0
-            shadow_factor = max(0.0, min(1.0, float(shadow_factor)))
-            internal_power = max(0.0, self._profile_value(internal_power_profile, i, internal_power_default))
-            solar_input = max(0.0, solar_heat_w * shadow_factor)
-            fault_active = any(effect.active_at(time_s) for effect in faults)
-            effective_radiator_deg = 0.0 if fault_active else radiator_deg
-            heater_on = bus_temp_c <= heater_setpoint - heater_deadband and not fault_active
-            heater_output = heater_power if heater_on else 0.0
-            radiator_heat = self._radiator_heat_w(bus_temp_c, sink_temp_c, radiator_area, emissivity, effective_radiator_deg)
-            conduction_bus_to_batt = conductance * (bus_temp_c - battery_temp_c)
-
-            bus_hot = bus_temp_c > bus_max
-            bus_cold = bus_temp_c < bus_min
-            battery_hot = battery_temp_c > battery_max
-            battery_cold = battery_temp_c < battery_min
-            hot_flag = bool(bus_hot or battery_hot)
-            cold_flag = bool(bus_cold or battery_cold)
-            if hot_flag:
-                hot_count += 1
-            if cold_flag:
-                cold_count += 1
-            if hot_flag:
-                thermal_state = "hot"
-            elif cold_flag:
-                thermal_state = "cold"
-            else:
-                thermal_state = "nominal"
-            degradation_active = radiator_deg < 1.0 - 1e-12
-            health_state = "fault" if fault_active else ("nominal" if thermal_state == "nominal" and not degradation_active else "degraded")
-
-            bus_min_seen = min(bus_min_seen, bus_temp_c)
-            bus_max_seen = max(bus_max_seen, bus_temp_c)
-            batt_min_seen = min(batt_min_seen, battery_temp_c)
-            batt_max_seen = max(batt_max_seen, battery_temp_c)
-            max_radiator_w = max(max_radiator_w, radiator_heat)
-
-            rows.append({
-                "task_id": task_id,
-                "case_id": case_id,
-                "time_s": round(time_s, 12),
-                "sample_index": i,
-                "target_level": "subsystem",
-                "target_name": "thermal",
-                "mode": mode,
-                "thermal.node.bus_temp_c": bus_temp_c,
-                "thermal.node.battery_temp_c": battery_temp_c,
-                "thermal.heat.internal_power_w": internal_power,
-                "thermal.heat.battery_internal_power_w": battery_internal_power,
-                "thermal.heat.solar_input_w": solar_input,
-                "thermal.heater.power_w": heater_output,
-                "thermal.radiator.heat_reject_w": radiator_heat,
-                "thermal.radiator.rejected_heat_w": radiator_heat,
-                "thermal.radiator.area_m2": radiator_area,
-                "thermal.radiator.degradation_factor": effective_radiator_deg,
-                "thermal.coupling.bus_battery_heat_w": conduction_bus_to_batt,
-                "environment.shadow_factor": shadow_factor,
-                "environment.eclipse_flag": shadow_factor <= 1.0e-9,
-                "label.thermal_state": thermal_state,
-                "label.thermal_hot_flag": hot_flag,
-                "label.thermal_cold_flag": cold_flag,
-                "label.fault_active": fault_active,
-                "label.degradation_active": degradation_active,
-                "label.health_state": health_state,
-            })
-
-            if i == n_samples - 1:
-                break
-            dt = min(sample_s, max(0.0, duration_s - time_s))
-            if dt <= 0.0:
-                break
-            heater_energy_wh += heater_output * dt / 3600.0
-            radiator_energy_wh += radiator_heat * dt / 3600.0
-            bus_heat_w = internal_power + solar_input + heater_output - radiator_heat - conduction_bus_to_batt
-            batt_heat_w = battery_internal_power + conduction_bus_to_batt
-            bus_temp_c += bus_heat_w * dt / bus_capacity
-            battery_temp_c += batt_heat_w * dt / battery_capacity
-
+        count = max(1, int(math.floor(duration_s / sample_s)) + 1)
+        rows = list(self.iter_samples(spec, count, (i * sample_s for i in range(count))))
+        bus = [r["thermal.node.bus_temp_c"] for r in rows]
+        battery = [r["thermal.node.battery_temp_c"] for r in rows]
+        bus_min_seen, bus_max_seen = min(bus), max(bus)
+        batt_min_seen, batt_max_seen = min(battery), max(battery)
+        heater_energy_wh = sum(r["thermal.heater.power_w"] * sample_s / 3600 for r in rows[:-1])
+        radiator_energy_wh = sum(r["thermal.radiator.heat_reject_w"] * sample_s / 3600 for r in rows[:-1])
+        max_radiator_w = max(r["thermal.radiator.heat_reject_w"] for r in rows)
+        hot_count = sum(r["label.thermal_hot_flag"] for r in rows)
+        cold_count = sum(r["label.thermal_cold_flag"] for r in rows)
         final = rows[-1]
         final_state = str(final["label.thermal_state"])
-        health_state = "nominal" if hot_count == 0 and cold_count == 0 and radiator_deg >= 1.0 - 1e-12 else "degraded"
+        health_state = "nominal" if hot_count == 0 and cold_count == 0 and not final["label.degradation_active"] else "degraded"
         summary = {
             "adapter": self.__class__.__name__,
             "capability_id": self.capability_id,
@@ -271,15 +171,163 @@ class ThermalBasicLumpedAdapter:
                 "no finite-element thermal network, attitude-dependent surface geometry, or full heater controller state machine",
             ],
             "parameters": {
-                "bus_thermal_capacity_j_k": bus_capacity,
-                "battery_thermal_capacity_j_k": battery_capacity,
-                "internal_power_w": internal_power_default,
-                "solar_heat_w": solar_heat_w,
-                "radiator_area_m2": radiator_area,
-                "heater_setpoint_c": heater_setpoint,
+                "bus_thermal_capacity_j_k": float(params.get("bus_thermal_capacity_j_k", 18000)),
+                "battery_thermal_capacity_j_k": float(params.get("battery_thermal_capacity_j_k", 9000)),
+                "internal_power_w": float(params.get("internal_power_w", 28)),
+                "solar_heat_w": float(params.get("solar_heat_w", 45)),
+                "radiator_area_m2": float(params.get("radiator_area_m2", 0.35)),
+                "heater_setpoint_c": float(params.get("heater_setpoint_c", 5)),
             },
         }
         return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata=metadata_out)
+
+    def iter_samples(self, spec, n_steps, times):
+        target = spec.get("target") if isinstance(spec.get("target"), Mapping) else {}
+        mode = str(target.get("mode") or "nominal")
+        sim = spec.get("simulation") if isinstance(spec.get("simulation"), Mapping) else {}
+        params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
+        metadata = spec.get("metadata") if isinstance(spec.get("metadata"), Mapping) else {}
+
+        sample_s = float(sim.get("sample_s", 60.0))
+        task_id = str(spec.get("task_id", "thermal_basic_lumped_task"))
+        case_id = str(metadata.get("case_id", "case_000"))
+
+        bus_temp_c = float(params.get("initial_bus_temp_c", 20.0))
+        battery_temp_c = float(params.get("initial_battery_temp_c", 18.0))
+        bus_capacity = float(params.get("bus_thermal_capacity_j_k", 18000.0))
+        battery_capacity = float(params.get("battery_thermal_capacity_j_k", 9000.0))
+        internal_power_default = float(params.get("internal_power_w", 28.0))
+        battery_internal_power = float(params.get("battery_internal_power_w", 3.0))
+        solar_heat_w = float(params.get("solar_heat_w", 45.0))
+        shadow_factor_default = float(params.get("shadow_factor", 1.0))
+        sink_temp_c = float(params.get("sink_temp_c", -35.0))
+        radiator_area = float(params.get("radiator_area_m2", 0.35))
+        from components.radiator.surface import installed_surface, radiator_surface_row, surface_exchange
+
+        radiator_surface = installed_surface(params)
+        emissivity = float(params.get("radiator_emissivity", 0.82))
+        radiator_deg = float(params.get("radiator_degradation_factor", 1.0))
+        for effect in runtime_effects(spec, "degradation"):
+            if effect.effect_id == "radiator_degradation_factor":
+                radiator_deg = effect_parameter(effect, "factor", "degradation_factor", default=0.8)
+        radiator_deg = max(0.0, min(1.0, radiator_deg))
+        faults = runtime_effects(spec, "fault")
+        conductance = float(params.get("thermal_conductance_bus_battery_w_k", 0.45))
+        from subsystems.thermal.installed_routing import heat_destinations
+
+        heat_nodes = heat_destinations(params, whole=False)
+        heater_power = float(params.get("heater_power_w", 20.0))
+        heater_setpoint = float(params.get("heater_setpoint_c", 5.0))
+        heater_deadband = float(params.get("heater_deadband_k", params.get("heater_deadband_c", 2.0)))
+        heater_efficiency = float(params.get("heater_thermal_efficiency", 1.))
+        heater_initial = params.get("heater_initial_on")
+        heater_sensor = params.get("heater_sensor_node", "bus")
+        heater_target = params.get("heater_target_node", "bus")
+        thermostat_on = False
+        use_hysteresis = heater_initial is not None or "heater_deadband_k" in params or "heater_sensor_node" in params
+        bus_min = float(params.get("bus_min_temp_c", -10.0))
+        bus_max = float(params.get("bus_max_temp_c", 45.0))
+        battery_min = float(params.get("battery_min_temp_c", 0.0))
+        battery_max = float(params.get("battery_max_temp_c", 40.0))
+
+        shadow_profile = self._number_list(params.get("shadow_profile"))
+        internal_power_profile = self._number_list(params.get("internal_power_profile_w"))
+        eclipse_start = float(params.get("eclipse_start_s", 0.0))
+        eclipse_duration = max(0.0, float(params.get("eclipse_duration_s", 0.0)))
+        eclipse_period = max(1.0, float(params.get("eclipse_period_s", 5400.0)))
+
+        for i, time_s in enumerate(times):
+            shadow_factor = self._profile_value(shadow_profile, i, shadow_factor_default)
+            if not shadow_profile and eclipse_duration > 0.0:
+                phase = (time_s - eclipse_start) % eclipse_period
+                if 0.0 <= phase < eclipse_duration:
+                    shadow_factor = 0.0
+            shadow_factor = max(0.0, min(1.0, float(shadow_factor)))
+            internal_power = max(0.0, self._profile_value(internal_power_profile, i, internal_power_default))
+            solar_input = max(0.0, solar_heat_w * shadow_factor)
+            fault_active = any(effect.active_at(time_s) for effect in faults)
+            effective_radiator_deg = 0.0 if fault_active else radiator_deg
+            sensor_temp_c = bus_temp_c if heater_sensor == "bus" else battery_temp_c
+            if i == 0 and heater_initial is not None:
+                thermostat_on = heater_initial
+            elif not use_hysteresis:
+                thermostat_on = sensor_temp_c <= heater_setpoint - heater_deadband
+            elif sensor_temp_c < heater_setpoint - heater_deadband:
+                thermostat_on = True
+            elif sensor_temp_c > heater_setpoint + heater_deadband:
+                thermostat_on = False
+            heater_on = params.get("heater_permitted", True) and thermostat_on and not fault_active
+            heater_output = heater_power if heater_on else 0.0
+            heater_heat = heater_output * heater_efficiency
+            radiator_heat = self._radiator_heat_w(bus_temp_c, sink_temp_c, radiator_area, emissivity, effective_radiator_deg)
+            surface_signals = {}
+            if radiator_surface is not None:
+                exchange = surface_exchange(radiator_surface, bus_temp_c + 273.15,
+                                            radiator_area * effective_radiator_deg, emissivity, sink_temp_c + 273.15,
+                                            max(0., radiator_surface.normal_b[2]))
+                surface_signals = radiator_surface_row(*exchange)
+                radiator_heat = exchange[1]
+            conduction_bus_to_batt = conductance * (bus_temp_c - battery_temp_c)
+            heat_by_node = {"bus": 0., "battery": 0.}
+            heat_by_node[heat_nodes["internal"]] += internal_power
+            heat_by_node[heat_nodes["battery"]] += battery_internal_power
+            heat_by_node[heater_target] += heater_heat
+
+            bus_hot = bus_temp_c > bus_max
+            bus_cold = bus_temp_c < bus_min
+            battery_hot = battery_temp_c > battery_max
+            battery_cold = battery_temp_c < battery_min
+            hot_flag = bool(bus_hot or battery_hot)
+            cold_flag = bool(bus_cold or battery_cold)
+            if hot_flag:
+                thermal_state = "hot"
+            elif cold_flag:
+                thermal_state = "cold"
+            else:
+                thermal_state = "nominal"
+            degradation_active = radiator_deg < 1.0 - 1e-12
+            health_state = "fault" if fault_active else ("nominal" if thermal_state == "nominal" and not degradation_active else "degraded")
+
+            yield {
+                "task_id": task_id,
+                "case_id": case_id,
+                "time_s": round(time_s, 12),
+                "sample_index": i,
+                "target_level": "subsystem",
+                "target_name": "thermal",
+                "mode": mode,
+                "thermal.node.bus_temp_c": bus_temp_c,
+                "thermal.node.battery_temp_c": battery_temp_c,
+                "thermal.heat.internal_power_w": internal_power,
+                "thermal.heat.battery_internal_power_w": battery_internal_power,
+                "thermal.node_heat_input_bus_w": heat_by_node["bus"],
+                "thermal.node_heat_input_battery_w": heat_by_node["battery"],
+                "thermal.heat.solar_input_w": solar_input,
+                "thermal.heater.power_w": heater_output,
+                "thermal.heater.heater_on": bool(heater_on),
+                "thermal.heater.node_temp_k": sensor_temp_c + 273.15,
+                "thermal.heater.delivered_heat_w": heater_heat,
+                "thermal.radiator.heat_reject_w": max(0., radiator_heat),
+                "thermal.radiator.rejected_heat_w": max(0., radiator_heat),
+                **surface_signals,
+                "thermal.radiator.area_m2": radiator_area,
+                "thermal.radiator.degradation_factor": effective_radiator_deg,
+                "thermal.coupling.bus_battery_heat_w": conduction_bus_to_batt,
+                "environment.shadow_factor": shadow_factor,
+                "environment.eclipse_flag": shadow_factor <= 1.0e-9,
+                "label.thermal_state": thermal_state,
+                "label.thermal_hot_flag": hot_flag,
+                "label.thermal_cold_flag": cold_flag,
+                "label.fault_active": fault_active,
+                "label.degradation_active": degradation_active,
+                "label.health_state": health_state,
+            }
+
+            dt = sample_s
+            bus_heat_w = heat_by_node["bus"] + solar_input - radiator_heat - conduction_bus_to_batt
+            batt_heat_w = heat_by_node["battery"] + conduction_bus_to_batt
+            bus_temp_c += bus_heat_w * dt / bus_capacity
+            battery_temp_c += batt_heat_w * dt / battery_capacity
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)

@@ -56,6 +56,50 @@ def _event_window(event: Mapping[str, Any]) -> tuple[float, float | None]:
     return start, None
 
 
+def comm_data_configuration(values, duration_s, step_s):
+    from components.link_budget.margin import INSTALLED_MARGIN_KEYS, link_margin_settings
+    from components.transmitter.modcod import FEC_DELIVERY_KEY, MODCOD_KEYS, WAVEFORM_KEY, modcod_settings
+    from components.transmitter.startup import STARTUP_KEY, transmitter_startup_delay
+    from subsystems.comm_data.schemas import CommDataBasiliskConfig
+    from subsystems.comm_data.configuration import queue_routing
+    from subsystems.comm_data.configuration import (
+        installed_storage_settings, partition_settings, storage_policy, storage_rate_limits,
+    )
+
+    threshold = link_margin_settings(values, "rf_")
+    modulation = modcod_settings(values)
+    partitions = installed_storage_settings(values)
+    limits = storage_rate_limits(values)
+    queues = queue_routing(values, partition_settings(values))
+    transmitter_rate = float(values.get("transmitter_baud_bps", 1.5e6)) if values.get("downlink_requested", True) else 0.0
+    if queues:
+        transmitter_rate = min(transmitter_rate, sum(row[3] for row in partitions[0]))
+    elif partitions:
+        transmitter_rate = min(transmitter_rate, partitions[0][partitions[2]][3])
+    radio_enabled = modulation or threshold.required_ebn0_db is not None or any(
+        k.startswith("rf_") and k not in (INSTALLED_MARGIN_KEYS | MODCOD_KEYS | {STARTUP_KEY, WAVEFORM_KEY, FEC_DELIVERY_KEY}) for k in values
+    )
+    if limits is not None and not (radio_enabled or queues):
+        transmitter_rate = min(transmitter_rate, limits[1])
+    return CommDataBasiliskConfig(
+        duration_s=duration_s,
+        step_s=step_s,
+        instrument_baud_bps=float(values.get("instrument_baud_bps", 2.5e6)),
+        storage_capacity_bits=float(values.get("storage_capacity_bits", 6.0e9)),
+        transmitter_baud_bps=transmitter_rate,
+        data_name=str(values.get("data_name", "payload_science")),
+        initial_storage_bits=float(values.get("initial_storage_bits", 0.0)),
+        native_storage_drain_enabled=bool(values.get("native_storage_drain_enabled", True)),
+        radio_values=dict(values) if radio_enabled else {},
+        partition_settings=partitions,
+        storage_rate_limits=limits,
+        full_disk_policy=storage_policy(values),
+        queue_routing=queues,
+        transmitter_startup_delay_s=transmitter_startup_delay(values),
+        transmitter_start_requested=bool(values.get("downlink_requested", True)),
+    )
+
+
 class CommDataUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
     fault_effects = ("transmitter_rate_loss",)
@@ -63,6 +107,60 @@ class CommDataUnifiedNativeAdapter:
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> tuple[ValidationIssue, ...]:
         issues: list[ValidationIssue] = []
+        from components.antenna.rf_response import antenna_response
+        from components.link_budget.margin import link_margin_settings
+        from components.transmitter.modcod import modcod_settings
+        from components.transmitter.startup import STARTUP_KEY, transmitter_startup_delay
+        try:
+            antenna_response(_values(spec), "rf_antenna_")
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values", str(exc), "antenna"))
+        try:
+            transmitter_startup_delay(_values(spec))
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values." + STARTUP_KEY, str(exc), "range"))
+        try:
+            link_margin_settings(_values(spec), "rf_")
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.rf_required_ebn0_db", str(exc), "range"))
+        try:
+            modcod_settings(_values(spec))
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.rf_modcod_mode", str(exc), "range"))
+        from components.ground_station.availability import station_windows
+        from subsystems.comm_data.configuration import station_configs
+        from subsystems.comm_data.configuration import installed_storage_settings, partition_settings, storage_policy
+        from subsystems.comm_data.configuration import queue_routing
+        try:
+            stations = station_configs(_values(spec))
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.rf_station_network", str(exc), "range"))
+        else:
+            try:
+                station_windows(_values(spec), len(stations))
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.rf_station_windows", str(exc), "range"))
+            from components.ground_station.receiver import RECEIVER_KEY, receiver_overrides
+            try:
+                receiver_overrides(_values(spec), len(stations))
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values." + RECEIVER_KEY, str(exc), "range"))
+        try:
+            installed_storage_settings(_values(spec))
+            storage_policy(_values(spec))
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.parameters.values.storage_partitions", str(exc), "range"))
+        else:
+            try:
+                routing = queue_routing(_values(spec), partition_settings(_values(spec)))
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", "$.parameters.values.storage_queue_routes", str(exc), "range"))
+            else:
+                from subsystems.comm_data.configuration import delivery_settings
+                try:
+                    delivery_settings(_values(spec), routing.packet_bits if routing else None)
+                except ValueError as exc:
+                    issues.append(ValidationIssue("error", "$.parameters.values.rf_fec_delivery_enabled", str(exc), "range"))
         model = _mapping(spec.get("model"))
         if (model.get("capability_id") or spec.get("capability_id")) != self.capability_id:
             issues.append(ValidationIssue("error", "$.model.capability_id", f"must be {self.capability_id!r}", "capability"))
@@ -91,20 +189,12 @@ class CommDataUnifiedNativeAdapter:
         from subsystems.comm_data.degradation import build_degradation_update_specs, default_degradation_scenarios
         from subsystems.comm_data.faults import build_fault_event_specs, default_fault_scenarios
         from subsystems.comm_data.runner import run_comm_data_basilisk_scenario
-        from subsystems.comm_data.schemas import CommDataBasiliskConfig
         from subsystems.runtime_injection import runtime_injection_evidence
         from components.fault_base import ParameterEffect
 
         values = _values(spec)
-        config = CommDataBasiliskConfig(
-            duration_s=max(_sim(spec, "duration_s", 120.0), 0.1),
-            step_s=max(_sim(spec, "step_s", 1.0), 1e-4),
-            instrument_baud_bps=float(values.get("instrument_baud_bps", 2.5e6)),
-            storage_capacity_bits=float(values.get("storage_capacity_bits", 6.0e9)),
-            transmitter_baud_bps=float(values.get("transmitter_baud_bps", 1.5e6)),
-            data_name=str(values.get("data_name", "payload_science")),
-            initial_storage_bits=float(values.get("initial_storage_bits", 0.0)),
-            native_storage_drain_enabled=bool(values.get("native_storage_drain_enabled", True)),
+        config = comm_data_configuration(
+            values, max(_sim(spec, "duration_s", 120.0), 0.1), max(_sim(spec, "step_s", 1.0), 1e-4),
         )
         outputs = _mapping(spec.get("outputs"))
         telemetry_streams = tuple(item for item in (outputs.get("telemetry_streams") or ()) if isinstance(item, Mapping))
@@ -199,6 +289,7 @@ class CommDataUnifiedNativeAdapter:
             )
             degradation_active = any(row.time_s >= _event_window(event)[0] for event in degradation_events)
             trace_rows_list.append({
+                **row.radio,
                 "time_s": row.time_s,
                 "mode": mode,
                 "comm_data.instrument_baud_bps": row.instrument_baud_bps,
@@ -220,13 +311,44 @@ class CommDataUnifiedNativeAdapter:
             degradation_events=degradation_events,
         )
         payload = asdict(summary)
+        downlink_configuration = {}
+        if "installed_radio" in context.modules:
+            downlink_configuration["carrier_frequency_hz"] = float(context.modules["installed_radio"].carrier_frequency_hz)
+        if "fec_delivery" in context.modules:
+            fec = context.modules["fec_delivery"]
+            downlink_configuration.update({
+                "packet_size_bits": fec.packet_bits,
+                "max_retransmissions": fec.retries,
+                "feedback_delay_s": fec.feedback_delay,
+                "retransmission_timeout_s": fec.timeout,
+                "window_size": fec.window_size,
+                "fail_first_sequence": fec.first_failure,
+                "lose_first_ack_sequence": fec.ack_loss,
+                "ground_buffer_packets": fec.ground_capacity,
+                "ground_gap_wait_s": fec.ground_gap_wait,
+                "ground_flow_control": fec.flow_control,
+                "window_probe_interval_s": fec.probe_interval,
+                "drop_first_window_reopen": fec.drop_reopen,
+                "missing_sequence": fec.missing_sequence,
+            })
+        if downlink_configuration:
+            payload["downlink_configuration"] = downlink_configuration
+        if values.get("rf_waveform_enabled") and "fec_delivery" in context.modules:
+            from subsystems.comm_data.packet_waveform import attach_packet_waveforms
+
+            payload["waveform_observation"] = attach_packet_waveforms(trace_rows, fec.waveform_packet, fec.packet_waveforms)
+        elif values.get("rf_waveform_enabled"):
+            from components.transmitter.baseband import add_waveform_observations
+
+            payload["waveform_observation"] = add_waveform_observations(trace_rows)
+        payload["data_name"] = str(context.modules["instrument"].nodeDataName)
         payload.update({
             "capability_id": self.capability_id,
             "runtime_truth_status": "instantiated_connected_recorded",
-            "official_module_count": 3,
-            "project_native_module_count": 0,
+            "official_module_count": 5 if config.radio_values else 3,
+            "project_native_module_count": int(bool(config.radio_values)) + int("fec_delivery" in context.modules),
             "external_or_proxy_module_count": 0,
-            "instantiated_module_count": 3,
+            "instantiated_module_count": len(context.modules),
             "connected_message_count": 4,
             "recorder_count": len(context.recorders),
             "runtime_injection": runtime_injection,

@@ -27,7 +27,7 @@ parameters:
   sun_direction_b: {type: "array[number]", unit: unit_vector, required: false, default: [1.0, 0.0, 0.0]}
   shadow_factor: {type: number, unit: ratio, required: false, default: 1.0, min: 0.0, max: 1.0}
   min_intensity: {type: number, unit: ratio, required: false, default: 0.000001, min: 0.0}
-  accuracy: {type: number, unit: ratio, required: false, default: 1.0, min: 0.0, max: 1.0}
+  accuracy: {type: number, unit: ratio, required: false, default: 1.0, min: 1.0, max: 1.0, description: 理想方向测量固定为 1；本参考模型尚无角度误差分布。}
   n_hat_b: {type: "array[number]", unit: unit_vector, required: false, default: [1.0, 0.0, 0.0]}
   fov_rad: {type: number, unit: rad, required: false, default: 1.5707963267948966, min: 0.0}
 simulation_parameters:

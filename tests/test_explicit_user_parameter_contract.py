@@ -132,8 +132,8 @@ def transport():
     return Draft202012Validator(schema)
 
 
-def draft():
-    value = yaml.safe_load(agent._example_for_prompt(CID))
+def draft(*, compact=False):
+    value = yaml.safe_load(agent._example_for_prompt(CID, omit_optional_parameters=compact))
     value['parameters'][FIELD] = 1e-5
     return value
 
@@ -204,10 +204,11 @@ def test_grounded_request_schema_receives_the_same_actual_user_assignment():
     request = agent.CapabilityAgentRequest(request=f'{CID} config: {{"parameters":{{"{FIELD}":1e-5}}}}', allowed_capabilities=(CID,))
     grounded = backend._grounded_config(request)
     validator = Draft202012Validator(grounded.response_schema)
-    bad = draft()
+    good = draft(compact=True)
+    bad = copy.deepcopy(good)
     bad['parameters'][FIELD] = 1e-15
     assert not validator.is_valid(bad)
-    assert validator.is_valid(draft())
+    assert validator.is_valid(good)
 
 
 @pytest.mark.parametrize('backend_name', ['command', 'openai', 'openai_compatible', 'qwen', 'vllm', 'deepseek'])

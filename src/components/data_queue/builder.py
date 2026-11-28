@@ -38,6 +38,33 @@ class DataQueueState:
 
 
 @dataclass(frozen=True)
+class PacketQueueState:
+    queue: DataQueueState
+    assembly_bits: float = 0.0
+    transmit_progress_bits: float = 0.0
+
+
+def initialize_packet_queue(initial_bits, packet_bits):
+    packets, residual_bits = divmod(initial_bits, packet_bits)
+    return PacketQueueState(DataQueueState(queue_bits=packets * packet_bits), residual_bits)
+
+
+def step_packet_queue(state, capacity_bits, packet_bits, generated_bits, downlink_budget_bits):
+    """Assemble arrivals, finish whole packets, then apply the queue capacity."""
+    packets, residual = divmod(state.assembly_bits + generated_bits, packet_bits)
+    queued = state.queue.queue_bits + packets * packet_bits
+    budget = state.transmit_progress_bits + downlink_budget_bits
+    sent = min(queued, (budget // packet_bits) * packet_bits)
+    remaining = queued - sent
+    kept = min(remaining, (capacity_bits // packet_bits) * packet_bits)
+    queue = DataQueueState(kept, state.queue.dropped_bits + remaining - kept,
+                           state.queue.downlinked_bits + sent)
+    # Unused capacity while the queue is empty cannot be used by later packets.
+    progress = budget - sent if kept else 0.0
+    return PacketQueueState(queue, residual, progress)
+
+
+@dataclass(frozen=True)
 class DataQueueProfileResult:
     time_s: tuple
     queue_bits: tuple

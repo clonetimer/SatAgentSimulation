@@ -55,6 +55,32 @@ def test_native_battery_adapter_fails_closed_for_unsupported_efficiency():
         BatteryAdapter().run(spec)
 
 
+@pytest.mark.parametrize("request_w,limit,initial_soc,terminal_w", [
+    (20.0, 8.0, 0.6, 8.0),
+    (-20.0, 8.0, 0.6, -8.0),
+    (-20.0, 0.0, 0.6, 0.0),
+    (20.0, 8.0, 1.0, 0.0),
+    (-20.0, 8.0, 0.0, 0.0),
+])
+def test_native_battery_power_limit_changes_energy_and_keeps_unserved_power_visible(request_w, limit, initial_soc, terminal_w):
+    pytest.importorskip("Basilisk")
+    from sat_sim.adapters.component_battery import BatteryAdapter
+
+    spec = _native_battery_spec()
+    limit_key = "max_charge_power_w" if request_w > 0 else "max_discharge_power_w"
+    spec["parameters"].update({"net_power_w": request_w, "initial_soc": initial_soc, limit_key: limit})
+    adapter = BatteryAdapter()
+    assert not adapter.validate(spec)
+    result = adapter.run(spec)
+    last = result.trace_rows[-1]
+    assert last["eps.battery.net_power_w"] == request_w
+    assert abs(last["eps.battery.applied_power_w"]) == limit
+    assert last["eps.battery.terminal_power_w"] == pytest.approx(terminal_w)
+    assert last["eps.battery.rejected_charge_w"] == pytest.approx(max(0.0, request_w - terminal_w))
+    assert last["eps.battery.unserved_demand_w"] == pytest.approx(max(0.0, terminal_w - request_w))
+    assert last["eps.battery.storage_wh"] == pytest.approx(100.0 * initial_soc + terminal_w / 60.0)
+
+
 def test_native_battery_runs_through_sealed_run_bundle(tmp_path):
     pytest.importorskip("Basilisk")
     from sat_sim.run_bundle import execute_prepared_run, prepare_run, verify_run_bundle

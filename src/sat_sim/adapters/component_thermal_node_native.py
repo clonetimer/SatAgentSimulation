@@ -210,8 +210,10 @@ def _native_bindings():
         from Basilisk.simulation import sensorThermal
         from Basilisk.utilities import SimulationBaseClass
 
+        from sat_sim.internal_capability_acceptance import ACCEPTED_BSK_RUNTIME_VERSIONS
+
         installed = distribution_version("bsk")
-        if Basilisk.__version__ != _REQUIRED_BASILISK_VERSION or installed != _REQUIRED_BASILISK_VERSION:
+        if installed not in ACCEPTED_BSK_RUNTIME_VERSIONS or Basilisk.__version__ != installed:
             raise ImportError(
                 f"SensorThermal preflight requires bsk/Basilisk {_REQUIRED_BASILISK_VERSION} "
                 f"(found bsk={installed}, Basilisk={Basilisk.__version__})"

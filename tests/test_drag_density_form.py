@@ -23,6 +23,7 @@ def test_drag_density_outputs_survive_form_round_trip(tmp_path):
         response = client.post("/scenario-templates/whole_spacecraft_unified_native/instantiate", json={})
         response.raise_for_status()
         task = response.json()["task_spec"]
+        task["parameters"]["values"]["environment_profile"] = "spice_wmm"
         task["parameters"]["values"]["atmosphere_model"] = "nrlmsise00"
         task["outputs"]["plots"] = list(fields)
         response = client.post(path + "/project", json={"task_spec": task})

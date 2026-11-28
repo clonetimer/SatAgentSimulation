@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from components.thruster.model import G0
+from components.thruster.schemas import TRANSIENT_FIELDS
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -39,6 +40,16 @@ class _NativeCase:
     burn_ns: int
     thrust_n: float
     isp_s: float
+    transient_ns: tuple[int, ...]
+
+    @property
+    def maximum_firing_steps(self) -> int:
+        opening, closing, _, fall = self.transient_ns
+        open_step_ns = ((opening + self.step_ns - 1) // self.step_ns) * self.step_ns
+        if open_step_ns >= self.burn_ns:
+            return 0
+        firing_ns = min(self.duration_ns - self.start_ns, self.burn_ns + closing + fall) - open_step_ns
+        return (firing_ns + self.step_ns - 1) // self.step_ns
 
     @property
     def step_fuel_kg(self) -> float:
@@ -48,7 +59,7 @@ class _NativeCase:
     def rounding_budget_kg(self) -> float:
         # Two accumulations (tank mass and force integral), allowing one
         # fixture-mass ULP each per firing step and the two switching edges.
-        return 2 * (self.burn_ns // self.step_ns + 2) * math.ulp(_INITIAL_FUEL_KG)
+        return 2 * (self.maximum_firing_steps + 2) * math.ulp(_INITIAL_FUEL_KG)
 
 
 def _number(value: Any, path: str, minimum: float = 0.0) -> float:
@@ -113,6 +124,8 @@ def compile_native_thruster(spec: Mapping[str, Any]) -> _NativeCase:
 
     thrust = _number(p.get("thrust_n", 1.0), "$.parameters.thrust_n")
     isp = _number(p.get("isp_s", 280.0), "$.parameters.isp_s", 1e-6)
+    timing = tuple(_nanoseconds(_number(p.get(key, 0.0), f"$.parameters.{key}"), f"$.parameters.{key}")
+                   for key in TRANSIENT_FIELDS)
     n_periods = duration // sample
 
     def command(value: Any, path: str) -> int:
@@ -156,9 +169,9 @@ def compile_native_thruster(spec: Mapping[str, Any]) -> _NativeCase:
         raise _InputError("$.parameters", "thrust or Isp exceeds the native numerical range")
     # A Runge-Kutta stage at a switching edge can briefly draw more fuel
     # than the final recorded mass difference shows. Reserve one native step.
-    case = _NativeCase(duration, sample, step, tuple(commands), start, burn, thrust, isp)
-    if burn and thrust > 0.0:
-        if case.step_fuel_kg * (burn // step + 1) >= _INITIAL_FUEL_KG:
+    case = _NativeCase(duration, sample, step, tuple(commands), start, burn, thrust, isp, timing)
+    if case.maximum_firing_steps and thrust > 0.0:
+        if case.step_fuel_kg * (case.maximum_firing_steps + 1) >= _INITIAL_FUEL_KG:
             raise _InputError("$.parameters", "burn plus one native step of fuel reserve would exhaust the fixture")
         if case.step_fuel_kg < case.rounding_budget_kg:
             raise _InputError("$.parameters", "native tank resolution cannot bound accumulated rounding to one fuel step")
@@ -185,6 +198,8 @@ def _execute(case: _NativeCase):
     from subsystems.propulsion.schemas import PropulsionBasiliskConfig, PropulsionConfig
 
     burn_s = case.burn_ns / _NS_PER_S
+    timing_s = tuple(ns / _NS_PER_S for ns in case.transient_ns)
+    use_valve = any(timing_s[:2])
     graph = build_propulsion_basilisk_sim(
         PropulsionConfig(
             thruster_command=ThrusterCommandConfig(
@@ -194,15 +209,18 @@ def _execute(case: _NativeCase):
             thruster_physical=ThrusterPhysicalConfig(
                 thrust_n=(case.thrust_n,), isp_s=(case.isp_s,),
                 directions_b=((1.0, 0.0, 0.0),), lever_arms_b_m=((0.0, 0.0, 0.0),),
+                valve_transients=(timing_s,),
             ),
             fuel_tank=FuelTankConfig(capacity_kg=_TANK_CAPACITY_KG, initial_mass_kg=_INITIAL_FUEL_KG),
         ),
         PropulsionBasiliskConfig(
             duration_s=case.duration_ns / _NS_PER_S, step_s=case.step_ns / _NS_PER_S,
-            spacecraft_mass_kg=_HUB_MASS_KG, on_time_s=(0.0 if case.start_ns else burn_s,),
+            spacecraft_mass_kg=_HUB_MASS_KG,
+            burn_start_s=case.start_ns / _NS_PER_S if use_valve else 0.0,
+            on_time_s=(0.0 if case.start_ns and not use_valve else burn_s,),
         ),
     )
-    if case.start_ns:
+    if case.start_ns and not use_valve:
         # The builder normally schedules this publisher after the effector. For
         # an exact one-step pulse the effector must see the command at its start.
         controller = _DelayedBurnController(case.start_ns, (burn_s,), graph.message_handles["thruster_command"])
@@ -244,7 +262,7 @@ def run_native_thruster(spec: Mapping[str, Any], case: _NativeCase) -> Simulatio
         raise RuntimeError("native thrust integral exceeds numerical range")
     used = mass[0] - mass
     residual = float(np.max(np.abs(used - impulse / (case.isp_s * G0))))
-    if case.burn_ns and case.thrust_n > 0.0:
+    if case.maximum_firing_steps and case.thrust_n > 0.0:
         if used[-1] <= 0.0 or impulse[-1] <= 0.0:
             raise RuntimeError("native conservation check requires a recorded fuel decrease and impulse for a positive burn")
         if residual > case.step_fuel_kg + case.rounding_budget_kg:
@@ -252,11 +270,15 @@ def run_native_thruster(spec: Mapping[str, Any], case: _NativeCase) -> Simulatio
     elif used[-1] != 0.0 or impulse[-1] != 0.0:
         raise RuntimeError("native conservation check detected fuel use or impulse in a zero-force control")
     rows = []
-    for index, i in enumerate(range(0, len(times), case.sample_ns // case.step_ns)):
+    sample_stride = case.sample_ns // case.step_ns
+    for index, i in enumerate(range(0, len(times), sample_stride)):
         row = _row_base(spec, "thruster", index, int(times[i]) / _NS_PER_S, "nominal")
+        average_thrust = (impulse[i] - impulse[i - sample_stride]) / (case.sample_ns / _NS_PER_S) if index else 0.0
         row.update({
             _PREFIX + "on_time_s": case.commands_ns[index - 1] / _NS_PER_S if index else 0.0,
             _PREFIX + "effective_thrust_n": float(force[i]),
+            _PREFIX + "actual_thrust_n": float(force[i]),
+            _PREFIX + "interval_mean_thrust_n": float(average_thrust),
             _PREFIX + "effective_isp_s": case.isp_s,
             _PREFIX + "cumulative_impulse_ns": float(impulse[i]),
             _PREFIX + "cumulative_propellant_kg": float(used[i]),
@@ -281,11 +303,14 @@ def run_native_thruster(spec: Mapping[str, Any], case: _NativeCase) -> Simulatio
         },
         "native_step_s": case.step_ns / _NS_PER_S, "native_recorder_samples": len(times),
         "burn_start_s": case.start_ns / _NS_PER_S, "burn_duration_s": case.burn_ns / _NS_PER_S,
+        "thruster_transients_s": {key: ns / _NS_PER_S for key, ns in zip(TRANSIENT_FIELDS, case.transient_ns, strict=True)},
         "max_fuel_conservation_residual_kg": residual,
         "field_sources": {
             _PREFIX + "on_time_s": "period command from TaskSpec, held at its final value",
             _PREFIX + "effective_isp_s": "configured nominal ThrusterPhysicalConfig.isp_s",
             _PREFIX + "effective_thrust_n": "recorded THROutputMsg.thrustForce",
+            _PREFIX + "actual_thrust_n": "recorded THROutputMsg.thrustForce",
+            _PREFIX + "interval_mean_thrust_n": "change in cumulative_impulse_ns divided by the output sample interval",
             _PREFIX + "cumulative_impulse_ns": "right-endpoint integral of dense THROutputMsg.thrustForce",
             _PREFIX + "cumulative_propellant_kg": "initial minus current recorded FuelTankMsg.fuelMass",
             _PREFIX + "total_impulse_ns": "final cumulative_impulse_ns",

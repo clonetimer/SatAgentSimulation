@@ -18,6 +18,7 @@ class FuelTankConfig:
     r_tb_b_m: tuple = (0.0, 0.0, 0.0)
     dcm_tb: tuple = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     leak_rate_kg_s: float = 0.0
+    unusable_residual_kg: float = 0.0
 
 
 @dataclass(frozen=True)

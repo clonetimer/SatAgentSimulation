@@ -18,6 +18,7 @@ def test_declared_default_profile_preserves_reference_behavior_and_parameter_bou
     reference = select_capability_backend(base)
     assert set(reference.data["parameters"]) == {
         "physics_backend", "ambient_k", "tau_s", "heat_gain_k_per_w", "initial_temp_k", "power_w", "power_profile_w",
+        "min_temp_k", "max_temp_k",
     }
     assert reference.data["parameters"]["initial_temp_k"]["min"] == 0
     assert "max" not in reference.data["parameters"]["power_w"]

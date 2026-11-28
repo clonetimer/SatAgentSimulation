@@ -59,6 +59,7 @@ def run_native_rw_cluster(
     max_motor_torque_nm: float | Sequence[float] = .02,
     max_speed_rad_s: float | Sequence[float] = 1000.,
     damping_nms: float | Sequence[float] = 1e-5,
+    drive=None,
 ) -> NativeRWClusterTrace:
     """Return unmodified native SWIG speed, motor torque and friction records."""
     axes = standard_rw_axes(configuration)
@@ -94,13 +95,14 @@ def run_native_rw_cluster(
     wheels = reactionWheelStateEffector.ReactionWheelStateEffector()
     wheels.ModelTag = "NativeRWClusterEffector"
     factory = simIncludeRW.rwFactory()
+    coulomb = float((drive or {}).get("rw_coulomb_friction_nm", 0))
     devices = []
     for i, axis in enumerate(axes):
         devices.append(factory.create(
             "custom", list(axis), Js=inertia[i], Omega=initial[i] / macros.RPM,
             Omega_max=speed_max[i] / macros.RPM,
             u_max=limits[i], useMaxTorque=True, useMinTorque=False,
-            useRWfriction=damping[i] > 0., cViscous=damping[i],
+            useRWfriction=(damping[i] > 0. or coulomb > 0.), fCoulomb=coulomb, cViscous=damping[i],
             label="RW" + str(i + 1), rWB_B=[0., 0., 0.],
         ))
     factory.addToSpacecraft(wheels.ModelTag, wheels, hub)
@@ -110,7 +112,11 @@ def run_native_rw_cluster(
     payload = messaging.ArrayMotorTorqueMsgPayload()
     payload.motorTorque = [*requested, *([0.] * (36 - count))]
     cmd = messaging.ArrayMotorTorqueMsg().write(payload)
-    wheels.rwMotorCmdInMsg.subscribeTo(cmd)
+    if drive and any(k.startswith(("rw_motor_", "rw_command_")) for k in drive):
+        from .native_rw_component import connect_motor_drive
+        manager = connect_motor_drive(sim, "NativeRWClusterTask", wheels, cmd, limits, drive)
+    else:
+        wheels.rwMotorCmdInMsg.subscribeTo(cmd)
 
     speed_rec = wheels.rwSpeedOutMsg.recorder(macros.sec2nano(step))
     sim.AddModelToTask("NativeRWClusterTask", speed_rec, None, 10)

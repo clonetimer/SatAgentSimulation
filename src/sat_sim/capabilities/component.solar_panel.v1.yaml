@@ -107,6 +107,15 @@ parameters:
     required: false
     min: 0.0
     default: 0.0
+backend_profiles:
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, max_power_w, efficiency, initial_normal_b, sun_vector_b, shadow_factor, panel_count, deployment_fraction, enable_tracking, max_slew_rate_rad_s]
+    parameter_overrides:
+      panel_count: {min: 1, max: 1}
+      deployment_fraction: {min: 1.0, max: 1.0}
+      enable_tracking: {enum: [false]}
+      max_slew_rate_rad_s: {min: 0.0, max: 0.0}
 outputs:
   trace:
   - name: task_id

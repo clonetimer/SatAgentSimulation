@@ -28,6 +28,8 @@ modes:
     supported: true
     degradation_types: [thermal_resistance_growth, heat_capacity_drift]
 parameters:
+  min_temp_k: {type: number, unit: K, required: false, default: 0, min: 0}
+  max_temp_k: {type: number, unit: K, required: false, default: 1000, min: 0}
   physics_backend:
     type: string
     required: false
@@ -263,7 +265,7 @@ integration_contract:
   - does not implement finite-element or high-fidelity thermal network validation
 backend_profiles:
   project_reference:
-    parameter_names: [physics_backend, ambient_k, tau_s, heat_gain_k_per_w, initial_temp_k, power_w, power_profile_w]
+    parameter_names: [physics_backend, min_temp_k, max_temp_k, ambient_k, tau_s, heat_gain_k_per_w, initial_temp_k, power_w, power_profile_w]
   basilisk_native:
     parameter_names: [physics_backend, initial_temp_k, power_w, surface_area_m2, mass_kg, specific_heat_j_per_kg_k,
                       absorptivity, emissivity, normal_b, sun_direction_n, illumination_factor]

@@ -24,6 +24,8 @@ modes:
   nominal:
     supported: true
 parameters:
+  require_access_for_downlink: {type: boolean, default: true, label: 下传需要地面站可见}
+  require_eps_permission: {type: boolean, default: true, label: 下传需要供电许可}
   queue_capacity_bits:
     type: number
     required: false

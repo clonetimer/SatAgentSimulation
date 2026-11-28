@@ -96,8 +96,9 @@ def validate_backend_output_requests(
     declared = contract.data["outputs"]
     traces = [row["name"] for row in declared.get("trace", [])]
     summaries = [row["name"] for row in declared.get("summary", [])]
-    requests = [("qoi", outputs.get("qoi", []), traces + summaries),
-                ("record_fields", outputs.get("record_fields", []), traces + summaries),
+    summary_names = summaries + ["qoi." + name for name in summaries if not name.startswith("qoi.")]
+    requests = [("qoi", outputs.get("qoi", []), traces + summary_names),
+                ("record_fields", outputs.get("record_fields", []), traces + summary_names),
                 ("plots", outputs.get("plots", []), traces)]
     streams = outputs.get("telemetry_streams", [])
     if not isinstance(streams, (list, tuple)):

@@ -196,3 +196,29 @@ def test_real_drag_and_srp_act_together_on_one_native_spacecraft(monkeypatch, tm
         f"drag_only_vs_joint_position_m={dark_delta:.9e}",
         flush=True,
     )
+
+
+
+def test_adcs_environment_and_installed_sensor_actuator_graph(tmp_path, monkeypatch):
+    from sat_sim.bsk_engine.unified_native import ADCS_UNIFIED_CAPABILITY_ID
+    _stage_weather(tmp_path, monkeypatch)
+    values = {
+        "environment_profile": "spice_wmm", "third_body_gravity": "moon",
+        "epoch_utc": "2026-03-04T21:48:00Z", "orbit_radius_m": 6650000.,
+        "atmosphere_model": "nrlmsise00", "srp_model": "cannonball",
+        "srp_reference_area_m2": 2., "srp_coefficient_reflection": 1.,
+        "installed_star_trackers": 0, "installed_imus": 2, "installed_sun_sensors": 2,
+        "installed_magnetometers": 2, "active_attitude_actuator": "magnetic_bars",
+        "attitude_sensor_combination": "earth_magnetic",
+    }
+    config = UnifiedRuntimeConfig(
+        capability_id=ADCS_UNIFIED_CAPABILITY_ID, duration_s=20., step_s=.5,
+        sample_s=1., adcs_only=True, values=values, events=(),
+    )
+    rows = UnifiedNativeRuntime(config).run().trace_rows
+    assert all(row["adcs.fusion.source_mode"] == 1 and row["adcs.star_tracker.valid"] == 0 for row in rows)
+    assert max(row["orbit.drag_force_norm_n"] for row in rows) > 0
+    assert any(abs(row[f"adcs.magnetic_bars.torque_nm_{axis}"]) > 1e-10 for row in rows for axis in "xyz")
+    assert all(row["adcs.control.applied_torque_nm_0"] == 0 for row in rows)
+    for key in ("adcs.imu_2.gyro_rad_s_x", "adcs.sun_sensor_2.cosine_output", "adcs.magnetometer_2.field_sensor_t_x"):
+        assert all(math.isfinite(row[key]) for row in rows)

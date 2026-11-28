@@ -57,3 +57,138 @@ def test_capacity_loss_is_not_covered_by_native_rounding_budget():
 
 def test_unknown_storage_implementation_gets_no_native_rounding_allowance():
     assert _storage_rounding_budget_bits(SimpleNamespace(), None, None) == 0
+
+
+@pytest.mark.parametrize("read_limit", [0, 60])
+def test_total_rate_limits_enable_installed_storage_without_explicit_partitions_or_policy(read_limit):
+    from sat_sim.adapters.subsystem_comm_data_unified_native import comm_data_configuration
+    from subsystems.comm_data.runner import run_comm_data_basilisk_scenario
+
+    config = comm_data_configuration({
+        "storage_capacity_bits": 1000,
+        "initial_storage_bits": 200,
+        "instrument_baud_bps": 300,
+        "transmitter_baud_bps": 800,
+        "storage_max_write_rate_bps": 100,
+        "storage_max_read_rate_bps": read_limit,
+    }, 2, 1)
+    assert len(config.partition_settings[0]) == 1
+    summary, rows = run_comm_data_basilisk_scenario(config)
+    totals = rows[-1].radio
+    assert totals["comm.storage.total_written_bits"] == pytest.approx(200)
+    assert totals["comm.storage.partition_1.written_bits"] == totals["comm.storage.total_written_bits"]
+    assert totals["comm.storage.total_read_bits"] == pytest.approx(2 * read_limit)
+    assert totals["comm.storage.total_write_limited_bits"] == pytest.approx(400)
+    assert summary.estimated_native_downlinked_bits == pytest.approx(2 * read_limit)
+    assert rows[-1].storage_level_bits == pytest.approx(400 - 2 * read_limit)
+
+
+def test_total_read_cap_limits_link_service_before_packet_completion():
+    from Basilisk.architecture import messaging
+    from Basilisk.utilities import macros
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((400, 200, 0, 90), (400, 200, 0, 90)), 0, 0)
+    routing = queue_routing({
+        "storage_queue_routes": [[1, 400, 1], [2, 400, 1]],
+        "storage_queue_packet_size_bits": 100,
+        "storage_queue_scheduler": "round_robin",
+    }, partitions)
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    drain = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload(baudRate=-60))
+    storage = InstalledStorageQueues(partitions, routing, "payload", offered, 1, rate_limits=(0, 60))
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+    assert storage.readStorageOutMsg.read().storageLevel == 60
+    storage.UpdateState(macros.sec2nano(1))
+    assert storage.link_serviced_bps == 60 and storage.withdrawn_bits == 0
+    storage.UpdateState(macros.sec2nano(2))
+    assert storage.link_serviced_bps == 60 and storage.withdrawn_bits == 100
+    assert storage.valid and storage.max_error_bits == 0
+
+
+def test_installed_packet_waits_for_complete_service_after_an_interruption():
+    from Basilisk.architecture import messaging
+    from Basilisk.utilities import macros
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((400, 220, 0, 60), (400, 0, 0, 0)), 0, 0)
+    routing = queue_routing({
+        "storage_queue_routes": [[1, 400, 1], [2, 400, 0]],
+        "storage_queue_packet_size_bits": 100,
+    }, partitions)
+    generated = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    drain = messaging.DataNodeUsageMsg()
+    storage = InstalledStorageQueues(partitions, routing, "payload", generated, 1)
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+
+    def tick(index, rate):
+        assert -rate <= storage.readStorageOutMsg.read().storageLevel
+        drain.write(messaging.DataNodeUsageMsgPayload(baudRate=rate))
+        storage.UpdateState(macros.sec2nano(index))
+        return storage.queue_1_downlinked_packets, storage.queue_1_queue_bits
+
+    assert tick(1, -60) == (0, 220)
+    assert tick(2, 0) == (0, 220)
+    assert tick(3, -60) == (0, 220)
+    assert tick(4, -60) == (1, 120)
+    assert tick(5, -60) == (1, 120)
+    assert tick(6, -20) == (2, 20)
+    assert storage.readStorageOutMsg.read().storageLevel == 0
+    assert storage.queue_1_assembly_bits == 20
+    assert storage.max_error_bits == 0
+
+
+def test_installed_round_robin_alternates_complete_packets_with_sub_packet_steps():
+    from Basilisk.architecture import messaging
+    from Basilisk.utilities import macros
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((400, 400, 0, 60), (400, 400, 0, 60)), 0, 0)
+    routing = queue_routing({
+        "storage_queue_routes": [[1, 400, 1], [2, 400, 1]],
+        "storage_queue_packet_size_bits": 100,
+        "storage_queue_scheduler": "round_robin",
+    }, partitions)
+    generated = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    drain = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload(baudRate=-50))
+    storage = InstalledStorageQueues(partitions, routing, "payload", generated, 1)
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+    counts = []
+    for index in range(1, 7):
+        storage.UpdateState(macros.sec2nano(index))
+        counts.append((storage.queue_1_downlinked_packets, storage.queue_2_downlinked_packets))
+    assert counts == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (2, 1)]
+
+
+def test_installed_queue_evicts_an_entire_inflight_packet_and_restarts_transmission():
+    from Basilisk.architecture import messaging
+    from Basilisk.utilities import macros
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((200, 200, 20, 50), (200, 0, 0, 0)), 0, 0)
+    routing = queue_routing({
+        "storage_queue_routes": [[1, 200, 1], [2, 200, 0]],
+        "storage_queue_packet_size_bits": 100,
+        "storage_queue_overflow_policy": "drop_oldest",
+    }, partitions)
+    generated = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload(baudRate=20))
+    drain = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload(baudRate=-50))
+    storage = InstalledStorageQueues(partitions, routing, "payload", generated, 1)
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+
+    storage.UpdateState(macros.sec2nano(1))
+    assert storage.queue_1_evicted_bits == 100
+    assert storage.partition_1_written_bits == 20
+    assert storage.partition_2_written_bits == 0
+    assert storage.queue_1_assembly_bits == 20
+    storage.UpdateState(macros.sec2nano(2))
+    assert storage.queue_1_downlinked_packets == 0
+    storage.UpdateState(macros.sec2nano(3))
+    assert storage.queue_1_downlinked_packets == 1
+    assert storage.queue_1_queue_bits == 60
+    assert storage.partition_1_written_bits == storage.admitted_bits == 60
+    assert storage.max_error_bits == 0

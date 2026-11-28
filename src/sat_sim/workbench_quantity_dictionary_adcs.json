@@ -4,8 +4,12 @@
     "cmg": {
       "name": "控制力矩陀螺",
       "classification": "physical",
-      "source_blob": "70545a1c6cd624d6a7e88aacf94c8a0ebefc79f0",
+      "source_blob": "20504446b2b02a98895c494140bf38ea538c95ba",
       "parameters": [
+        ["gimbal_travel_limit_rad", "框架角行程上限", "rad"],
+        ["gimbal_accel_limit_rad_s2", "框架角加速度上限", "rad/s²"],
+        ["gimbal_drive_torque_limit_nm", "框架驱动力矩上限", "N*m"],
+        ["gimbal_inertia_kg_m2", "框架转动惯量", "kg*m^2"],
         [
           "wheel_inertia_kg_m2",
           "飞轮转动惯量",
@@ -30,9 +34,30 @@
           "wheel_torque_nm",
           "飞轮指令力矩",
           "N*m"
+        ],
+        [
+          "gimbal_rate_limit_rad_s",
+          "框架角速度上限",
+          "rad/s"
+        ],
+        [
+          "wheel_speed_limit_rad_s",
+          "飞轮角速度上限",
+          "rad/s"
+        ],
+        [
+          "gimbal_rate_profile_rad_s",
+          "框架角速度指令序列",
+          "rad/s"
+        ],
+        [
+          "wheel_torque_profile_nm",
+          "飞轮力矩指令序列",
+          "N*m"
         ]
       ],
       "outputs": [
+        ["adcs.cmg.gimbal_rate_rad_s", "框架实际角速度", "rad/s", "number", "trace"],
         [
           "adcs.cmg.wheel_speed_rad_s",
           "飞轮角速度",
@@ -94,8 +119,10 @@
     "imu": {
       "name": "惯性测量单元",
       "classification": "physical",
-      "source_blob": "bb178d64a7f6510286d45b2a8ed48c3e8d0b49b7",
+      "source_blob": "1267942eac6e8cb0101c3193c237d28463a1929c",
       "parameters": [
+        ["measurement_period_s", "测量周期", "s"],
+        ["measurement_delay_s", "测量输出延迟", "s"],
         [
           "true_gyro_rad_s",
           "真实角速度输入",
@@ -130,9 +157,52 @@
           "physics_backend",
           "物理计算后端",
           "none"
+        ],
+        [
+          "imu_gyro_bias_random_walk_std_rad_s_sqrt_s",
+          "陀螺零偏随机游走强度",
+          "rad/s/√s"
+        ],
+        [
+          "imu_accel_bias_random_walk_std_m_s2_sqrt_s",
+          "加速度计零偏随机游走强度",
+          "m/s²/√s"
+        ],
+        [
+          "imu_gyro_quantization_lsb_rad_s",
+          "陀螺量化步长",
+          "rad/s"
+        ],
+        [
+          "imu_accel_quantization_lsb_m_s2",
+          "加速度计量化步长",
+          "m/s^2"
+        ],
+        [
+          "imu_gyro_max_rad_s",
+          "陀螺量程上限",
+          "rad/s"
+        ],
+        [
+          "imu_accel_max_m_s2",
+          "加速度计量程上限",
+          "m/s^2"
+        ],
+        [
+          "imu_gyro_white_noise_std_rad_s",
+          "陀螺白噪声标准差",
+          "rad/s"
+        ],
+        [
+          "imu_accel_white_noise_std_m_s2",
+          "加速度计白噪声标准差",
+          "m/s^2"
         ]
       ],
       "outputs": [
+        ["adcs.imu.measurement_valid", "测量输出有效", "none", "bool", "trace"],
+        ["adcs.imu.measurement_age_s", "测量龄期", "s", "number", "trace"],
+        ["adcs.imu.measurement_time_s", "测量采集时刻", "s", "number", "trace"],
         [
           "adcs.imu.gyro_x_rad_s",
           "陀螺角速度测量 X 分量",
@@ -201,8 +271,12 @@
     "magnetometer": {
       "name": "磁强计",
       "classification": "physical",
-      "source_blob": "6359a04cd7e29ad1a951c11d3c1e125a4cb92039",
+      "source_blob": "ed042bb50efcc18efd628bcc2b802fb1be7e4ffb",
       "parameters": [
+        ["measurement_range_t", "单轴量程", "T"],
+        ["resolution_t", "测量分辨率", "T"],
+        ["noise_std_t", "测量噪声标准差", "T"],
+        ["noise_seed", "噪声随机种子", "none"],
         [
           "magnetic_field_t",
           "输入地磁场矢量",
@@ -279,8 +353,38 @@
     "mtb": {
       "name": "磁力矩器",
       "classification": "physical",
-      "source_blob": "0e8c5bd51a4dfcc16cf6f5a25d3c8b60148b1f58",
+      "source_blob": "eaf780ac77c4c07979be48b9432039f2b06889c3",
       "parameters": [
+        [
+          "bar_axis_1",
+          "1 号磁棒安装方向",
+          "none"
+        ],
+        [
+          "bar_polarity_1",
+          "1 号磁棒极性",
+          "none"
+        ],
+        [
+          "bar_axis_2",
+          "2 号磁棒安装方向",
+          "none"
+        ],
+        [
+          "bar_polarity_2",
+          "2 号磁棒极性",
+          "none"
+        ],
+        [
+          "bar_axis_3",
+          "3 号磁棒安装方向",
+          "none"
+        ],
+        [
+          "bar_polarity_3",
+          "3 号磁棒极性",
+          "none"
+        ],
         [
           "command_mode",
           "磁矩指令模式",
@@ -468,7 +572,7 @@
     "reaction_wheel": {
       "name": "反作用轮组",
       "classification": "physical",
-      "source_blob": "97207c07b5ac9d47b62e178ccf7e66bfe2a0581f",
+      "source_blob": "4889c42c00762dd66651e2a5c03ccc28a8d6b2c6",
       "parameters": [
         [
           "physics_backend",
@@ -514,6 +618,31 @@
           "torque_profile_nm",
           "指令力矩时序",
           "N*m"
+        ],
+        [
+          "rw_coulomb_friction_nm",
+          "库仑摩擦力矩",
+          "N*m"
+        ],
+        [
+          "rw_command_deadband_nm",
+          "指令力矩死区",
+          "N*m"
+        ],
+        [
+          "rw_motor_response_time_constant_s",
+          "电机响应时间常数",
+          "s"
+        ],
+        [
+          "rw_motor_current_limit_a",
+          "电机电流上限",
+          "A"
+        ],
+        [
+          "rw_motor_torque_constant_nm_per_a",
+          "电机力矩常数",
+          "N*m/A"
         ]
       ],
       "outputs": [
@@ -723,8 +852,13 @@
     "star_tracker": {
       "name": "星敏感器",
       "classification": "physical",
-      "source_blob": "b9ff63bac114ed90dfa6cd71f2f4ce9004499276",
+      "source_blob": "d6dfe7613e64ad2b6299bc2944a4535c0bd307c9",
       "parameters": [
+        ["frame_period_s", "曝光周期", "s"],
+        ["exposure_time_s", "单帧曝光时间", "s"],
+        ["output_delay_s", "曝光后输出延迟", "s"],
+        ["sun_exclusion_angle_deg", "太阳规避半角", "deg"],
+        ["sun_separation_deg", "太阳离轴角", "deg"],
         [
           "true_sigma_bn",
           "真实姿态误差参数",
@@ -734,6 +868,11 @@
           "drift_rate_mrp_s",
           "姿态漂移速率",
           "MRP/s"
+        ],
+        [
+          "star_tracker_noise_std_arcsec",
+          "姿态噪声标准差",
+          "arcsec"
         ],
         [
           "max_drift_norm",
@@ -747,6 +886,8 @@
         ]
       ],
       "outputs": [
+        ["adcs.star_tracker.sun_excluded", "太阳规避触发", "bool", "bool", "trace"],
+        ["adcs.star_tracker.measurement_age_s", "测量龄期", "s", "number", "trace"],
         [
           "adcs.star_tracker.valid",
           "星敏感器数据有效状态",
@@ -801,7 +942,7 @@
     "sun_sensor": {
       "name": "太阳敏感器",
       "classification": "physical",
-      "source_blob": "30ffbf9a7e33bf3b95446ee2081cc07a199d9fb1",
+      "source_blob": "c8a36308e387d938aa48c6476214b6900c44598a",
       "parameters": [
         [
           "sun_direction_b",

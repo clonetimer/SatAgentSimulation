@@ -182,6 +182,34 @@ def test_imu_component_adapter_fails_closed_for_native_fault_mode():
         ImuAdapter().run(spec)
 
 
+def test_native_imu_acquires_faster_than_replay_and_reports_waiting_samples():
+    pytest.importorskip("Basilisk")
+    from sat_sim.adapters.component_source_native_misc import ImuAdapter
+
+    spec = {
+        "capability_id": "component.imu.v1",
+        "task_type": "component",
+        "target": {"level": "component", "name": "imu", "mode": "nominal"},
+        "simulation": {"duration_s": 1.0, "sample_s": 0.25},
+        "parameters": {"physics_backend": "basilisk_native", "measurement_period_s": 0.1,
+                       "measurement_delay_s": 0.35, "true_gyro_rad_s": [.012, -.004, .003]},
+    }
+    result = ImuAdapter().run(spec)
+    rows = result.trace_rows
+    assert [row["time_s"] for row in rows] == [.25, .5, .75, 1.]
+    assert rows[0]["adcs.imu.measurement_valid"] is False
+    assert rows[0]["adcs.imu.gyro_x_rad_s"] is None
+    assert rows[1]["adcs.imu.measurement_time_s"] == pytest.approx(.1)
+    assert rows[2]["adcs.imu.measurement_time_s"] == pytest.approx(.4)
+    assert rows[2]["adcs.imu.measurement_age_s"] == pytest.approx(.35)
+    assert rows[2]["adcs.imu.gyro_x_rad_s"] == pytest.approx(.012)
+
+    spec["parameters"]["measurement_delay_s"] = 2.
+    waiting = ImuAdapter().run(spec)
+    assert not any(row["adcs.imu.measurement_valid"] for row in waiting.trace_rows)
+    assert waiting.summary["qoi"]["adcs.imu.gyro_error_norm_rad_s"] is None
+
+
 def test_magnetometer_component_adapter_routes_explicit_native_backend_into_run_result():
     pytest.importorskip("Basilisk")
     from sat_sim.adapters.component_source_native_misc import MagnetometerAdapter
@@ -204,6 +232,27 @@ def test_magnetometer_component_adapter_routes_explicit_native_backend_into_run_
     assert result.metadata["native_provenance"] == "Basilisk.simulation.magnetometer.Magnetometer"
     assert result.trace_rows
     assert result.trace_rows[-1]["adcs.magnetometer.field_x_t"] == pytest.approx(2.01e-5, abs=1e-10)
+
+
+def test_native_magnetometer_applies_shared_readout_to_calibrated_sensor_vector():
+    pytest.importorskip("Basilisk")
+    from sat_sim.adapters.component_source_native_misc import MagnetometerAdapter
+
+    spec = {
+        "target": {"mode": "nominal"},
+        "simulation": {"duration_s": 1.0, "sample_s": 0.25},
+        "parameters": {
+            "physics_backend": "basilisk_native", "magnetic_field_t": [2e-5, -9e-6, 2e-6],
+            "bias_t": [1e-5, 0.0, 0.0], "measurement_range_t": 1.1e-5, "resolution_t": 4e-6,
+        },
+    }
+    fields = tuple(f"adcs.magnetometer.field_{axis}_t" for axis in "xyz")
+    adapter = MagnetometerAdapter()
+    result = adapter.run(spec)
+    assert tuple(result.trace_rows[0][field] for field in fields) == pytest.approx((1.1e-5, -8e-6, 0.0))
+    assert result.summary["qoi"]["adcs.magnetometer.field_norm_t"] == pytest.approx(
+        (1.1e-5 ** 2 + 8e-6 ** 2) ** 0.5
+    )
 
 
 def test_magnetometer_component_adapter_rejects_nonuniform_scale_for_native_backend():
@@ -242,6 +291,35 @@ def test_star_tracker_component_adapter_routes_native_quaternion_into_mrp_run_tr
     assert "not_optical_star_visibility" in result.metadata["validity_semantics"]
     assert result.trace_rows
     assert result.trace_rows[-1]["adcs.star_tracker.sigma_x"] == pytest.approx(0.04, abs=1e-6)
+
+
+def test_native_star_tracker_delivers_completed_frames_after_delay_at_recording_cadence():
+    pytest.importorskip("Basilisk")
+    from sat_sim.adapters.component_source_native_misc import StarTrackerAdapter
+
+    spec = {
+        "target": {"mode": "nominal"},
+        "simulation": {"duration_s": 1.03, "sample_s": 0.25},
+        "parameters": {
+            "physics_backend": "basilisk_native", "true_sigma_bn": [0.04, 0.0, 0.0],
+            "frame_period_s": 0.1, "exposure_time_s": 0.03, "output_delay_s": 0.12,
+            "sun_exclusion_angle_deg": 30, "sun_separation_deg": 31,
+        },
+    }
+    result = StarTrackerAdapter().run(spec)
+    rows = result.trace_rows
+    assert [row["time_s"] for row in rows] == [0, 0.25, 0.5, 0.75, 1]
+    assert not rows[0]["adcs.star_tracker.valid"]
+    assert rows[0].get("adcs.star_tracker.sigma_x") is None
+    assert rows[1]["adcs.star_tracker.measurement_age_s"] == pytest.approx(0.12)
+    assert rows[2]["adcs.star_tracker.measurement_age_s"] == pytest.approx(0.17)
+    assert rows[2]["adcs.star_tracker.sigma_x"] == pytest.approx(0.04)
+
+    spec["parameters"]["sun_separation_deg"] = 30
+    excluded = StarTrackerAdapter().run(spec)
+    assert all(row["adcs.star_tracker.sun_excluded"] for row in excluded.trace_rows)
+    assert all(not row["adcs.star_tracker.valid"] for row in excluded.trace_rows)
+    assert all(row.get("adcs.star_tracker.sigma_x") is None for row in excluded.trace_rows)
 
 
 def test_star_tracker_component_adapter_fails_closed_for_native_drift_modifier():

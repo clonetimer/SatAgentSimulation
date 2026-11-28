@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Literal
 
 from components.antenna.builder import (
@@ -29,6 +30,7 @@ from components.transmitter.builder import (
 
 from .schemas import CommDataBasiliskConfig, CommDataConfig, CommDataStepInput
 from components.antenna.schemas import SimpleAntennaNativeConfig
+import numpy as np
 from components.ground_station.schemas import GroundAccessNativeConfig
 from components.link_budget.schemas import LinkBudgetNativeConfig
 
@@ -262,29 +264,119 @@ def build_comm_data_basilisk_sim(config: "CommDataBasiliskConfig | None" = None)
 
     data_name = str(cfg.data_name)
     instrument = build_simple_instrument("commDataPayloadInstrument", cfg.instrument_baud_bps, data_name)
-    storage = build_simple_storage_unit("commDataStorageUnit", cfg.storage_capacity_bits, cfg.initial_storage_bits)
-    storage.addDataNodeToModel(instrument.nodeDataOutMsg)
+    if cfg.queue_routing:
+        from .installed_queues import InstalledStorageQueues
+        storage = InstalledStorageQueues(cfg.partition_settings, cfg.queue_routing, data_name,
+                                         instrument.nodeDataOutMsg, cfg.step_s, full_disk_policy=cfg.full_disk_policy,
+                                         rate_limits=cfg.storage_rate_limits)
+    elif cfg.partition_settings:
+        from .installed_storage import InstalledStoragePartitions
+        storage = InstalledStoragePartitions(cfg.partition_settings, data_name, instrument.nodeDataOutMsg,
+                                            full_disk_policy=cfg.full_disk_policy, rate_limits=cfg.storage_rate_limits,
+                                            step_s=cfg.step_s)
+    else:
+        storage = build_simple_storage_unit("commDataStorageUnit", cfg.storage_capacity_bits, cfg.initial_storage_bits)
+        storage.addDataNodeToModel(instrument.nodeDataOutMsg)
     transmitter = build_simple_transmitter("commDataTransmitter", cfg.transmitter_baud_bps, data_name)
     transmitter_storage_node_baud = float(cfg.transmitter_baud_bps)
     try:
-        transmitter.addStorageUnitToTransmitter(storage.storageUnitDataOutMsg)
+        transmitter.addStorageUnitToTransmitter(getattr(storage, "readStorageOutMsg", storage.storageUnitDataOutMsg))
     except Exception as exc:
         raise RuntimeError(
             "Comm/Data native wiring failed: transmitter could not subscribe to "
             "the storage status message"
         ) from exc
+    radio_modules = {}
+    if cfg.radio_values or cfg.queue_routing:
+        from Basilisk.simulation import spacecraft
+        from Basilisk.utilities import simIncludeGravBody
+        from .installed_radio import GroundStationSelector, InstalledRadio, station_configs, station_windows
+        sc = spacecraft.Spacecraft()
+        sc.ModelTag = "commOrbit"
+        sc.hub.mHub = 100.0
+        sc.hub.IHubPntBc_B = np.eye(3).tolist()
+        gravity = simIncludeGravBody.gravBodyFactory()
+        earth = gravity.createEarth()
+        earth.isCentralBody = True
+        gravity.addBodiesTo(sc)
+        radius = 7_000_000.0
+        sc.hub.r_CN_NInit = [radius, 0., 0.]
+        sc.hub.v_CN_NInit = [0., (earth.mu / radius) ** 0.5, 0.]
+        grounds = tuple(build_ground_location(f"commGroundStation{index}", config)
+                        for index, config in enumerate(station_configs(cfg.radio_values), 1))
+        for ground in grounds:
+            ground.addSpacecraftToModel(sc.scStateOutMsg)
+            sim.AddModelToTask(task_name, ground, None, 90)
+        ground = grounds[0]
+        windows = station_windows(cfg.radio_values, len(grounds))
+        if len(grounds) > 1 or any(windows):
+            ground = GroundStationSelector(grounds, windows=windows)
+            sim.AddModelToTask(task_name, ground, None, 85)
+        bounded_read = cfg.storage_rate_limits is not None and math.isfinite(cfg.storage_rate_limits[1])
+        read_gate = storage if cfg.queue_routing or bounded_read else None
+        radio = InstalledRadio(cfg.radio_values, sc.scStateOutMsg, ground, cfg.transmitter_baud_bps,
+                               transmitter=transmitter, storage_reader=read_gate)
+        radio_modules.update(spacecraft=sc, ground_station=ground, installed_radio=radio)
+        for model, priority in ((sc, 100), (transmitter, 80), (radio, 70)):
+            sim.AddModelToTask(task_name, model, None, priority)
+    drain_msg = radio.nodeDataOutMsg if radio_modules else transmitter.nodeDataOutMsg
+    startup = None
+    if cfg.transmitter_startup_delay_s is not None:
+        from .startup_gate import StartupDataGate
+        startup = StartupDataGate(
+            drain_msg, cfg.transmitter_startup_delay_s,
+            requested=cfg.transmitter_start_requested,
+            power_available=not radio_modules or radio.available_w >= radio.amp.standby_power_w,
+            drain_enabled=cfg.native_storage_drain_enabled,
+        )
+        drain_msg = startup.nodeDataOutMsg
+        sim.AddModelToTask(task_name, startup, None, 60)
+        if not radio_modules:
+            sim.AddModelToTask(task_name, transmitter, None, 80)
+    from .fec_delivery import FecPacketDownlink, delivery_settings
+    from .packet_waveform import selected_waveform_packet
+    fec_settings = delivery_settings(cfg.radio_values,
+                                     cfg.queue_routing.packet_bits if cfg.queue_routing else None)
+    if fec_settings:
+        fec = FecPacketDownlink(
+            storage, data_name, cfg.transmitter_baud_bps, fec_settings,
+            lambda: (radio.modcod_profile, radio.predicted_ebn0_db,
+                     radio.link_active and cfg.native_storage_drain_enabled and
+                     (startup is None or startup.startup_ready)),
+            available_rate=lambda: radio.modcod_rate_bps,
+            waveform_packet=selected_waveform_packet(cfg.radio_values),
+        )
+        drain_msg = fec.nodeDataOutMsg
+        radio_modules["fec_delivery"] = fec
+        sim.AddModelToTask(task_name, fec, None, 55)
     if cfg.native_storage_drain_enabled:
         transmitter.nodeBaudRate = -abs(float(cfg.transmitter_baud_bps))
         transmitter_storage_node_baud = float(transmitter.nodeBaudRate)
-        storage.addDataNodeToModel(transmitter.nodeDataOutMsg)
+        storage.addDataNodeToModel(drain_msg)
 
-    for model in [instrument, storage, transmitter]:
+    for model in ([instrument, storage] if radio_modules or startup else [instrument, storage, transmitter]):
         sim.AddModelToTask(task_name, model)
 
     period = macros.sec2nano(float(cfg.step_s))
     inst_rec = instrument.nodeDataOutMsg.recorder(period)
     storage_rec = storage.storageUnitDataOutMsg.recorder(period)
-    tx_rec = transmitter.nodeDataOutMsg.recorder(period)
+    tx_rec = drain_msg.recorder(period)
+    extra_rec = {}
+    if startup:
+        extra_rec["transmitter_startup"] = startup.recorder(period)
+        sim.AddModelToTask(task_name, extra_rec["transmitter_startup"])
+    if cfg.queue_routing:
+        extra_rec["installed_queues"] = storage.recorder(period)
+        sim.AddModelToTask(task_name, extra_rec["installed_queues"])
+    elif cfg.partition_settings:
+        extra_rec["installed_storage"] = storage.recorder(period)
+        sim.AddModelToTask(task_name, extra_rec["installed_storage"])
+    if radio_modules:
+        extra_rec['installed_radio'] = radio.recorder(period)
+        sim.AddModelToTask(task_name, extra_rec['installed_radio'])
+    if fec_settings:
+        extra_rec["fec_delivery"] = fec.recorder(period)
+        sim.AddModelToTask(task_name, extra_rec["fec_delivery"])
     for rec in [inst_rec, storage_rec, tx_rec]:
         sim.AddModelToTask(task_name, rec)
 
@@ -299,12 +391,14 @@ def build_comm_data_basilisk_sim(config: "CommDataBasiliskConfig | None" = None)
             "instrument": instrument,
             "storage": storage,
             "transmitter": transmitter,
+            **({"transmitter_startup": startup} if startup else {}),
+            **radio_modules,
         },
-        recorders={"instrument": inst_rec, "storage": storage_rec, "transmitter": tx_rec},
+        recorders={"instrument": inst_rec, "storage": storage_rec, "transmitter": tx_rec, **extra_rec},
         message_handles={
             "instrument_node_data_out": instrument.nodeDataOutMsg,
             "storage_unit_data_out": storage.storageUnitDataOutMsg,
-            "transmitter_node_data_out": transmitter.nodeDataOutMsg,
+            "transmitter_node_data_out": drain_msg,
         },
         base_parameters={
             "data_name": data_name,
@@ -383,7 +477,9 @@ def build_comm_data_native_rf_access_chain(
         spacecraft_antenna, "space", operating_mode=sc_ant_cfg.operating_mode, available=sc_ant_cfg.available
     )
     seed_simple_antenna_environment(
-        ground_antenna, "ground", operating_mode=gd_ant_cfg.operating_mode, available=gd_ant_cfg.available
+        ground_antenna, "ground", operating_mode=gd_ant_cfg.operating_mode, available=gd_ant_cfg.available,
+        frequency_hz=gd_ant_cfg.frequency_hz,
+        position_from_planet_m=[float(x) for x in np.asarray(ground.r_LP_P_Init).reshape(3)]
     )
 
     # Close the native SimpleAntenna environment inputs instead of relying on
@@ -436,6 +532,9 @@ def build_whole_spacecraft_native_rf_access_chain(
     pointing_loss_enabled: bool,
     frequency_loss_enabled: bool,
     atmospheric_attenuation_enabled: bool,
+    ground_frequency_hz: float | None = None,
+    ground_receiver: dict[str, float] | None = None,
+    ground_config: GroundAccessNativeConfig | None = None,
     sun_msg: Any | None = None,
     planet_msgs: tuple[Any, ...] = (),
     eclipse_msg: Any | None = None,
@@ -446,8 +545,10 @@ def build_whole_spacecraft_native_rf_access_chain(
     whole-spacecraft layer supplies only mission-level RF parameters.
     """
 
+    receiver = ground_receiver or {}
     return build_comm_data_native_rf_access_chain(
         sc_state_msg=sc_state_msg,
+        ground_config=ground_config,
         spacecraft_antenna_config=SimpleAntennaNativeConfig(
             model_tag="wholeSpacecraftSpaceAntenna",
             antenna_name="spacecraft",
@@ -462,9 +563,10 @@ def build_whole_spacecraft_native_rf_access_chain(
         ground_antenna_config=SimpleAntennaNativeConfig(
             model_tag="wholeSpacecraftGroundAntenna",
             antenna_name="ground",
-            frequency_hz=float(frequency_hz),
-            bandwidth_hz=float(bandwidth_hz),
-            directivity_db=20.0,
+            frequency_hz=float(receiver.get("frequency_hz", frequency_hz if ground_frequency_hz is None else ground_frequency_hz)),
+            bandwidth_hz=float(receiver.get("bandwidth_hz", bandwidth_hz)),
+            directivity_db=float(receiver.get("gain_dbi", 20.0)),
+            equivalent_noise_temp_k=float(receiver.get("noise_temp_k", 290.0)),
             tx_power_w=5.0,
             rx_power_w=1.0,
             operating_mode="rx",
@@ -538,6 +640,6 @@ def build_comm_data_native_odh_downlink(
     downlink.setRequireFullPacket(False)
     downlink.setRemovalPolicy(downlinkHandling.DownlinkHandling.RemovalPolicy_REMOVE_DELIVERED_ONLY)
     downlink.linkBudgetInMsg.subscribeTo(link_msg)
-    downlink.addStorageUnitToDownlink(storage.storageUnitDataOutMsg)
+    downlink.addStorageUnitToDownlink(getattr(storage, "readStorageOutMsg", storage.storageUnitDataOutMsg))
     storage.addDataNodeToModel(downlink.nodeDataOutMsg)
     return downlink, link_msg

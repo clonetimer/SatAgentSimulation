@@ -34,6 +34,10 @@ def initialize_battery(config: BatteryConfig) -> BatteryState:
     return BatteryState(capacity_wh * soc, capacity_wh, soc, 0.0)
 
 
+def limit_battery_power_w(net_power_w: float, max_charge_w: float, max_discharge_w: float) -> float:
+    return max(-max_discharge_w, min(max_charge_w, net_power_w))
+
+
 def step_battery(
     state: BatteryState,
     config: BatteryConfig,
@@ -47,7 +51,8 @@ def step_battery(
         if temp_c is not None:
             net_power_w = net_power_w * _temperature_factor(temp_c, config)
         charge_limit_w = _cc_cv_charge_limit(state.soc, config)
-        charge_power_w = min(net_power_w, charge_limit_w)
+        charge_power_w = limit_battery_power_w(net_power_w, min(charge_limit_w, config.max_charge_power_w),
+                                                 config.max_discharge_power_w)
         efficiency = max(config.charge_efficiency, 1e-12)
         storage_wh = max(
             config.min_soc * state.capacity_wh,
@@ -56,10 +61,12 @@ def step_battery(
         shunt_wh = (net_power_w - (storage_wh - state.storage_wh) * 3600 / dt_s / efficiency) * dt_s / 3600 if net_power_w > 0 else 0.0
         shunt_wh = max(0.0, shunt_wh)
     else:
+        discharge_power_w = limit_battery_power_w(net_power_w, config.max_charge_power_w,
+                                                    config.max_discharge_power_w)
         efficiency = 1 / max(config.discharge_efficiency, 1e-12)
         storage_wh = max(
             config.min_soc * state.capacity_wh,
-            min(config.max_soc * state.capacity_wh, state.storage_wh + net_power_w * dt_s / 3600 * efficiency),
+            min(config.max_soc * state.capacity_wh, state.storage_wh + discharge_power_w * dt_s / 3600 * efficiency),
         )
         shunt_wh = 0.0
     return BatteryState(
@@ -68,6 +75,16 @@ def step_battery(
         storage_wh / state.capacity_wh if state.capacity_wh > 0 else 0.0,
         state.shunt_dissipated_wh + shunt_wh,
     )
+
+
+def battery_terminal_power_w(config: BatteryConfig, before_wh: float, after_wh: float, dt_s: float) -> float:
+    """Recover average terminal power from the energy actually stored or released."""
+    if dt_s <= 0.:
+        return 0.
+    energy_power_w = (after_wh - before_wh) * 3600. / dt_s
+    if energy_power_w >= 0.:
+        return energy_power_w / max(config.charge_efficiency, 1e-12)
+    return energy_power_w * max(config.discharge_efficiency, 1e-12)
 
 
 def simulate_battery_power_profile(

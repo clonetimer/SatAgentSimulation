@@ -141,6 +141,7 @@ def create_interactive_router(
             "continuous": session.spec.continuous,
             "telemetry_streams": session.allowed_telemetry_streams,
             "telemetry_catalog": session.telemetry_catalog,
+            "payload_telecommands_supported": session.spec.capability_id == "whole_spacecraft.unified_native.v1",
             "runtime_mode": ("SUPERVISED_NATIVE_CHILD" if
                              session.runtime.__class__.__name__ == "SupervisedContinuousNativeRuntime"
                              else "IN_PROCESS_NATIVE"),
@@ -149,7 +150,7 @@ def create_interactive_router(
     @router.get("/capabilities")
     def interactive_capabilities():
         from .runtime_factory import runtime_capability_catalog
-        return {**runtime_capability_catalog(), "enabled": manager.enabled}
+        return {**runtime_capability_catalog(), "enabled": manager.enabled, "configuration_preview_supported": True}
 
     @router.post("/sessions", status_code=201)
     def create_session(spec: InteractiveSessionSpec, request: Request):
@@ -598,6 +599,13 @@ def create_interactive_router(
     @router.get("/sessions/{session_id}/events")
     def read_session_events(session_id: str, after_sequence: int = -1):
         return {"events": get_session(session_id).session_events(after_sequence)}
+
+    @router.get("/sessions/{session_id}/configuration-preview")
+    def read_archived_configuration_preview(session_id: str):
+        session = get_session(session_id)
+        if session.snapshot().archive_status != "SEALED":
+            raise HTTPException(409, detail={"reason_code": "ARCHIVE_NOT_SEALED"})
+        return {"session_id": session_id, "rows": session.spec.configuration_preview}
 
     @router.get("/sessions/{session_id}/telemetry-history/{stream}")
     def read_verified_telemetry_history(

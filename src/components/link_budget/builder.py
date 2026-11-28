@@ -53,9 +53,13 @@ def basilisk_available() -> bool:
     return _messaging is not None and _sysModel is not None
 
 
+def free_space_path_loss_db(slant_range_m: float, carrier_hz: float) -> float:
+    wavelength_m = 299792458.0 / carrier_hz
+    return 20 * log10(4 * pi * max(1, slant_range_m) / wavelength_m)
+
+
 def compute_link_budget(c, slant_range_m):
-    wl = 299792458.0 / c.freq_hz
-    fspl = 20 * log10(4 * pi * max(1, slant_range_m) / wl)
+    fspl = free_space_path_loss_db(slant_range_m, c.freq_hz)
     pr = 10 * log10(max(c.tx_power_w, 1e-12)) + c.tx_gain_dbi + c.rx_gain_dbi - fspl - c.misc_loss_db
     eb = pr - (-228.6 + 10 * log10(c.noise_temp_k)) - 10 * log10(max(1, c.raw_rate_bps))
     ber = max(0, min(1, 0.5 * erfc(sqrt(max(0, 10 ** (eb / 10))))))

@@ -56,6 +56,7 @@ class EpsBasicAdapter:
             "eclipse_duration_s", "pdu_bus_max_w", "solar_tracking_max_slew_rate_rad_s",
         )
         ratio_keys = (
+            "min_soc", "max_soc", "battery_charge_efficiency", "battery_discharge_efficiency",
             "initial_soc", "solar_array_efficiency", "solar_incidence_cos", "pdu_efficiency",
             "solar_deployment_fraction", "payload_min_soc", "comm_min_soc", "heater_min_soc", "adcs_min_soc", "load_shed_soc_threshold",
         )
@@ -74,6 +75,9 @@ class EpsBasicAdapter:
                 value = params.get(key)
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
                     issues.append(ValidationIssue("error", f"$.parameters.{key}", "must be within [0, 1]", "range"))
+        lower, upper = params.get("min_soc", 0.), params.get("max_soc", 1.)
+        if isinstance(lower, (int, float)) and isinstance(upper, (int, float)) and lower > upper:
+            issues.append(ValidationIssue("error", "$.parameters.max_soc", "最高荷电状态须大于或等于最低荷电状态", "range"))
         for key in ("load_profile_w", "shadow_profile"):
             if key in params:
                 value = params.get(key)

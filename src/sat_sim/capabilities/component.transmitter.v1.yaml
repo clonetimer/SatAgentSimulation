@@ -14,6 +14,8 @@ adapter:
 implementation:
   model_modules: &id001
   - components.transmitter.builder
+  - components.transmitter.startup
+  - components.transmitter.modcod
   legacy_demo_runner: components.transmitter.runner
   uses_legacy_runner: false
   basilisk_required: false
@@ -27,6 +29,24 @@ modes:
     supported: true
     degradation_types: [output_power_decay, frequency_stability_drift]
 parameters:
+  rf_transmitter_startup_delay_s: {type: number, label: 发射机启动延时, unit: s, min: 0, required: false, input_hint: 从开机请求得到供电后计时。撤销开机或断电会重新计时。留空或填 0 可立即就绪。}
+  rf_modcod_mode: {type: string, label: 调制编码模式, default: legacy, enum: [legacy, fixed, adaptive], enum_labels: {legacy: 沿用原有速率模型, fixed: 固定档位, adaptive: 自适应档位}}
+  rf_modcod_profile: {type: integer, label: 固定档位或自适应最高档, default: 3, enum: [1, 2, 3], enum_labels: {'1': BPSK 1/2, '2': QPSK 1/2, '3': QPSK 3/4}}
+  rf_modcod_symbol_rate: {type: number, label: 符号率, unit: Bd, default: 200000.0, min: 1}
+  rf_modcod_bpsk_half_db: {type: number, label: BPSK 1/2 所需 Eb/N₀, unit: dB, default: 0, min: -100, max: 100}
+  rf_modcod_qpsk_half_db: {type: number, label: QPSK 1/2 所需 Eb/N₀, unit: dB, default: 4, min: -100, max: 100}
+  rf_modcod_qpsk_three_quarter_db: {type: number, label: QPSK 3/4 所需 Eb/N₀, unit: dB, default: 8, min: -100, max: 100}
+  rf_modcod_upgrade_margin_db: {type: number, label: 升档附加余量, unit: dB, default: 2, min: 0, max: 100, input_hint: 升档须额外满足此余量。当前档低于最低链路余量时降档。}
+  receiver_cn0_db_hz: {type: number, unit: dB-Hz, default: 60, min: -100, max: 200, input_hint: 单机试验的接收载噪密度比。}
+  receiver_cn0_profile_db_hz: {type: 'array[number]', unit: dB-Hz, required: false, input_hint: 每采样间隔一个值。填写后覆盖常值。}
+  commanded_on_profile: {type: 'array[bool]', unit: bool, required: false}
+  requested_rate_profile_bps: {type: 'array[number]', unit: bit/s, required: false}
+  available_power_profile_w: {type: 'array[number]', unit: W, required: false}
+  amp_type: {type: string, enum: [sspa, twt], default: sspa, enum_labels: {sspa: 固态功放, twt: 行波管功放}}
+  gain_db: {type: number, unit: dB, required: false, default: 30}
+  input_power_w: {type: number, unit: W, required: false, default: 0.001, min: 0}
+  min_input_power_w: {type: number, unit: W, required: false, default: 1.0e-06, min: 0}
+  max_input_power_w: {type: number, unit: W, required: false, default: 0.1, min: 0}
   max_tx_power_w:
     type: number
     unit: W
@@ -96,6 +116,12 @@ consumes:
   unit: W
 - name: parameters.commanded_on
   unit: bool
+- name: parameters.rf_transmitter_startup_delay_s
+  unit: s
+- name: parameters.rf_modcod_symbol_rate
+  unit: Bd
+- name: parameters.receiver_cn0_db_hz
+  unit: dB-Hz
 produces:
 - name: communication.transmitter.*
 - name: label.health_state
@@ -139,6 +165,33 @@ outputs:
   - name: comm.transmitter.efficiency
     unit: null
     dtype: number
+  - name: comm.transmitter.startup_requested
+    unit: bool
+    dtype: bool
+  - name: comm.transmitter.startup_powered
+    unit: bool
+    dtype: bool
+  - name: comm.transmitter.startup_ready
+    unit: bool
+    dtype: bool
+  - name: comm.transmitter.startup_elapsed_s
+    unit: s
+    dtype: number
+  - name: comm.transmitter.receiver_cn0_db_hz
+    unit: dB-Hz
+    dtype: number
+  - name: comm.transmitter.modcod_profile
+    unit: count
+    dtype: integer
+  - name: comm.transmitter.modcod_rate_bps
+    unit: bit/s
+    dtype: number
+  - name: comm.transmitter.modcod_ebn0_db
+    unit: dB
+    dtype: number
+  - name: comm.transmitter.modcod_margin_db
+    unit: dB
+    dtype: number
   summary:
   - name: qoi.*
     unit: mixed
@@ -163,6 +216,8 @@ source_binding:
   public_api:
   - TransmitterConfig
   - compute_transmitter
+  - TransmitterStartup
+  - ModcodController
   legacy_demo_runner: components.transmitter.runner
   uses_legacy_runner: false
   basilisk_required: false

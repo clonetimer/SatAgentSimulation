@@ -3964,6 +3964,8 @@ def _coerce_common_llm_aliases(spec: Mapping[str, Any], request: CapabilityAgent
             else {}
         )
         for name, value in list(out["parameters"].items()):
+            if name in {"mission_schedule", "pulse_schedule"}:
+                continue  # These schedules accept an explicit empty list.
             field_contract = parameter_contracts.get(name)
             if (
                 isinstance(field_contract, Mapping)

@@ -35,6 +35,12 @@ modes:
     - mtb_dipole_capacity_loss
     - mtb_response_lag_increase
 parameters:
+  bar_axis_1: {type: "array[number]", required: false, label: "1 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  bar_polarity_1: {type: string, required: false, label: "1 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
+  bar_axis_2: {type: "array[number]", required: false, label: "2 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  bar_polarity_2: {type: string, required: false, label: "2 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
+  bar_axis_3: {type: "array[number]", required: false, label: "3 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
+  bar_polarity_3: {type: string, required: false, label: "3 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
   command_mode:
     type: string
     required: false

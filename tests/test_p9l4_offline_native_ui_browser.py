@@ -325,11 +325,12 @@ def test_real_whole_spacecraft_offline_run_created_in_ui_and_restored_in_scene(t
                 for continuous in (False, True):
                     rejected = component_page.request.post(base + "/interactive/sessions", data={
                         "session_id": "wheel-negative", "capability_id": "component.reaction_wheel.v1",
-                        "task_spec": {}, "continuous": continuous})
+                        "task_spec": {"parameters": {"values": {"physics_backend": "basilisk_native"}}},
+                        "continuous": continuous})
                     assert rejected.status == 422
-                    assert rejected.json()["detail"]["reason_code"] == "INTERACTIVE_CAPABILITY_NOT_APPROVED"
+                    assert rejected.json()["detail"]["reason_code"] == "反作用轮实时模式当前支持项目参考模型"
                 assert component_page.request.get(base + "/interactive/sessions").json()["sessions"] == []
-                report["wheel_realtime_restriction"] = "both rejected; no session created"
+                report["wheel_realtime_restriction"] = "native wheel rejected in both real-time modes; no session created"
                 component_page.close()
             assert not report["page_errors"], report["page_errors"]
             assert not report["console_errors"], report["console_errors"]

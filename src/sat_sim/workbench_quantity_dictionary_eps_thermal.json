@@ -4,8 +4,10 @@
     "battery": {
       "name": "蓄电池",
       "classification": "physical",
-      "source_blob": "a0063adc238f82e4c8d2e3687e45b2bb32f606be",
+      "source_blob": "037197526cc88c151613c6663e3ccced640028e1",
       "parameters": [
+        ["max_charge_power_w", "最大充电功率", "W"],
+        ["max_discharge_power_w", "最大放电功率", "W"],
         [
           "capacity_wh",
           "额定储能容量",
@@ -53,6 +55,9 @@
         ]
       ],
       "outputs": [
+        ["eps.battery.terminal_power_w", "电池端实际功率", "W", "number", "trace"],
+        ["eps.battery.rejected_charge_w", "未吸收充电功率", "W", "number", "trace"],
+        ["eps.battery.unserved_demand_w", "未满足放电功率", "W", "number", "trace"],
         [
           "eps.battery.soc",
           "荷电状态",
@@ -212,8 +217,10 @@
     "heater": {
       "name": "加热器",
       "classification": "physical",
-      "source_blob": "ee7e6f5483950e9c8526bda6ce15dd12b2485449",
+      "source_blob": "be48db62a38029a5822b1e15b2fdcd6656becce9",
       "parameters": [
+        ["initial_heater_on", "初始开关状态", "none"],
+        ["thermal_efficiency", "电热转换效率", "ratio"],
         [
           "max_power_w",
           "最大加热功率",
@@ -241,16 +248,17 @@
         ]
       ],
       "outputs": [
+        ["thermal.heater.delivered_heat_w", "实际供热功率", "W", "number", "trace"],
         [
           "thermal.heater.node_temp_k",
-          "加热对象节点温度",
+          "控温测点温度",
           "K",
           "number",
           "trace"
         ],
         [
           "thermal.heater.power_w",
-          "加热功率",
+          "加热器电功率",
           "W",
           "number",
           "trace"
@@ -274,8 +282,12 @@
     "pdu": {
       "name": "配电单元",
       "classification": "physical",
-      "source_blob": "94ff96884bdd17a896a2b0fb94d87c50020528e2",
+      "source_blob": "1dc8a96a68b648a968530102471e2d5896c5d6bc",
       "parameters": [
+        ["pdu_initial_off_branches", "初始断开的支路", "none"],
+        ["pdu_restore_order", "支路恢复顺序", "none"],
+        ["pdu_restore_delay_s", "逐支路恢复延时", "s"],
+        ["branch_power_limits_w", "支路功率上限", "W"],
         [
           "bus_max_w",
           "母线最大供电功率",
@@ -293,6 +305,26 @@
         ]
       ],
       "outputs": [
+        ["eps.pdu.bus_requested_power_w", "平台请求功率", "W", "number", "trace"],
+        ["eps.pdu.bus_limited_power_w", "平台限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.bus_delivered_power_w", "平台实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.adcs_requested_power_w", "姿控请求功率", "W", "number", "trace"],
+        ["eps.pdu.adcs_limited_power_w", "姿控限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.adcs_delivered_power_w", "姿控实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.payload_requested_power_w", "载荷请求功率", "W", "number", "trace"],
+        ["eps.pdu.payload_limited_power_w", "载荷限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.payload_delivered_power_w", "载荷实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.comm_requested_power_w", "数传请求功率", "W", "number", "trace"],
+        ["eps.pdu.comm_limited_power_w", "数传限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.comm_delivered_power_w", "数传实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.heater_requested_power_w", "加热器请求功率", "W", "number", "trace"],
+        ["eps.pdu.heater_limited_power_w", "加热器限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.heater_delivered_power_w", "加热器实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.adcs_enabled", "姿控支路供电", "1", "number", "trace"],
+        ["eps.pdu.comm_enabled", "通信支路供电", "1", "number", "trace"],
+        ["eps.pdu.heater_enabled", "加热器支路供电", "1", "number", "trace"],
+        ["eps.pdu.payload_enabled", "载荷支路供电", "1", "number", "trace"],
+        ["eps.pdu.branch_limited_power_w", "支路限功率削减量", "W", "number", "trace"],
         [
           "eps.pdu.requested_power_w",
           "请求配电功率",
@@ -347,8 +379,11 @@
     "power_sink": {
       "name": "功率负载",
       "classification": "logical",
-      "source_blob": "02443fc2b23b914e1e43c3686b88b40f538990eb",
+      "source_blob": "45d3d0f2b63fae05c8ec91552ba0a4fb7e27686f",
       "parameters": [
+        ["mode_power_w","各模式功率表","W"],
+        ["startup_power_w","启动功率","W"],
+        ["startup_duration_s","启动持续时间","s"],
         [
           "base_w",
           "基础功耗",
@@ -373,6 +408,11 @@
           "enabled_profile",
           "设备启用时序",
           "bool"
+        ],
+        [
+          "mode_profile",
+          "工作模式序列",
+          "none"
         ]
       ],
       "outputs": [
@@ -395,8 +435,12 @@
     "radiator": {
       "name": "散热器",
       "classification": "physical",
-      "source_blob": "af260fde126a926ee9cc55b3b225149d45f36517",
+      "source_blob": "5a25d75c3ca8578e1467e4df7492cb218fc5277c",
       "parameters": [
+        ["normal_b","散热面法线","none"],
+        ["space_view_factor","对空间可见比例","ratio"],
+        ["earth_view_factor","对地可见比例","ratio"],
+        ["contact_conductance_w_k","接触热导","W/K"],
         [
           "area_m2",
           "散热面积",
@@ -460,6 +504,10 @@
           "number",
           "trace"
         ],
+        ["thermal.radiator.surface_temperature_k","散热面温度","K","number","trace"],
+        ["thermal.radiator.net_heat_rejection_w","净排热功率","W","number","trace"],
+        ["thermal.radiator.earth_view_factor","对地有效视因数","ratio","number","trace"],
+        ["thermal.radiator.space_view_factor","对空间有效视因数","ratio","number","trace"],
         [
           "thermal.radiator.margin_w",
           "散热能力裕度",
@@ -493,7 +541,7 @@
     "solar_panel": {
       "name": "太阳电池阵",
       "classification": "physical",
-      "source_blob": "4d5eeb1e8c943851df91ce92680b086f485553c7",
+      "source_blob": "e615f32160afe2c18ece34d866387fdeb7a48e36",
       "parameters": [
         [
           "max_power_w",
@@ -758,7 +806,7 @@
     "thermal_node": {
       "name": "热节点",
       "classification": "logical",
-      "source_blob": "dddc2d77d15e5e8c3780cefcfb24c71e8ec44cca",
+      "source_blob": "dd1b92ba0de66b954d97ea58ed2cb4c69395e1f0",
       "parameters": [
         [
           "ambient_k",
@@ -834,6 +882,16 @@
           "illumination_factor",
           "固定光照系数",
           "ratio"
+        ],
+        [
+          "min_temp_k",
+          "最低温度",
+          "K"
+        ],
+        [
+          "max_temp_k",
+          "最高温度",
+          "K"
         ]
       ],
       "outputs": [

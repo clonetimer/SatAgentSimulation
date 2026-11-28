@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>姿控分系统 · 单轴指向</title>
+<link rel="stylesheet" href="mission-icons.css"><link rel="stylesheet" href="power-studio.css"><link rel="stylesheet" href="adcs-studio.css">
+<link rel="stylesheet" href="spacecraft-composition.css">
+<link rel="stylesheet" href="studio-embedded.css">
+<header><strong><i class="mission-icon" data-icon="orbit" aria-hidden="true"></i> 卫星仿真工作台</strong><a href="workbench-v2.html?object=adcs">返回任务设计 ↗</a></header>
+<main>
+  <div class="title"><div><small id="scopeTrail">分系统视图 / 参数演示</small><h1>姿控分系统</h1></div>
+    <div class="comp-tabs" role="tablist" aria-label="姿控视图"><button id="pointingTab" role="tab" aria-selected="true" aria-controls="pointingPanel">单轴指向</button><button id="partsTab" role="tab" aria-selected="false" aria-controls="partsPanel" tabindex="-1">组成部件</button></div><div class="presets" role="group" aria-label="演示工况"><button data-case="aligned">对准</button><button data-case="offset">指向偏差</button><button data-case="limited">力矩受限</button></div>
+  </div>
+
+  <div id="partsPanel" class="comp-view" role="tabpanel" aria-labelledby="partsTab" hidden></div>
+  <div id="pointingPanel" class="layout" role="tabpanel" aria-labelledby="pointingTab">
+    <section class="att-board">
+      <div class="board-head"><h2>单轴指向</h2><span>演示读数</span></div>
+      <div class="att-field">
+        <div class="dial"><canvas id="scale" aria-hidden="true"></canvas><img id="satellite" src="adcs-plan.webp" alt="卫星俯视结构示意"></div>
+        <div class="angle-readout"><small>指向偏差</small><output id="angleValue" for="angle"></output>
+          <div class="key"><i></i>目标方向</div><div class="key current"><i></i>星体指向</div>
+        </div>
+      </div>
+      <label class="angle-control">调整偏差<input id="angle" type="range" min="-45" max="45" step="1" value="18"><span>±45°</span></label>
+      <div class="chain" role="group" aria-label="选择控制环节">
+        <button data-part="sensor"><i class="mission-icon" data-icon="orbit"></i><strong>角速度测量</strong><span id="rateOut"></span></button>
+        <button data-part="controller"><i class="mission-icon" data-icon="cpu"></i><strong>控制力矩指令</strong><span id="commandOut"></span></button>
+        <button data-part="wheel"><i class="mission-icon" data-icon="settings-2"></i><strong>星体执行力矩</strong><span id="bodyOut"></span></button>
+      </div>
+    </section>
+    <aside>
+      <div class="panel-head"><small>部件参数 · 演示值</small><h2 id="component"></h2></div>
+      <div class="assembly" aria-hidden="true"><i id="selectedDevice"></i></div>
+      <div id="sensor" class="inputs">
+        <label>星体角速度 <span>°/s</span><input id="rate" type="number" step="any" value="0.4" required></label>
+        <label>陀螺零偏 <span>°/s</span><input id="bias" type="number" step="any" value="0" required></label>
+      </div>
+      <div id="controller" class="inputs" hidden>
+        <label>比例增益 <span>N·m/rad</span><input id="kp" type="number" min="0" step="any" value="0.04" required></label>
+        <label>微分增益 <span>N·m·s/rad</span><input id="kd" type="number" min="0" step="any" value="0.06" required></label>
+      </div>
+      <div id="wheel" class="inputs" hidden><label>可用力矩上限 <span>N·m</span><input id="limit" type="number" min="0" step="any" value="0.02" required></label><a class="wheel-drill" href="workbench-v2.html#model/adcs/wheel" target="_parent">查看反作用轮单机结构</a></div>
+      <div class="authority"><div><small>力矩限幅</small><strong id="torqueState" role="status"></strong></div><div class="meter"><i id="torqueFill"></i></div><small id="torqueNote"></small></div>
+      <details><summary>演示计算条件</summary><p>单轴、目标静止。测量角速度取星体角速度与零偏之和。比例微分控制器按指向偏差与测量角速度计算指令，再按力矩上限对称限幅。图示为当前输入的瞬时截面。</p></details>
+    </aside>
+  </div>
+</main>
+<script src="spacecraft-composition.js"></script><script src="adcs-studio.js"></script></html>

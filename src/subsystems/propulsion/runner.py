@@ -79,6 +79,54 @@ def run_and_save_nominal_reference_case(save_dir: str | Path) -> dict[str, objec
     return summary
 
 
+def propulsion_recorder_rows(ctx):
+    from Basilisk.utilities import macros
+
+    sc_rec = ctx.recorders["spacecraft"]
+    tank_rec = ctx.recorders["fuel_tank"]
+    thr_rec = ctx.recorders.get("thruster_0")
+
+    thrusters = [rec for name, rec in ctx.recorders.items() if name.startswith("thruster_")]
+    forces = [rec.thrustForce_B for rec in thrusters]
+    torques = [rec.thrustTorquePntB_B for rec in thrusters]
+    rows: list[PropulsionBasiliskTraceRow] = []
+    for i, t_ns in enumerate(list(sc_rec.times())):
+        t_s = float(t_ns) * macros.NANO2SEC
+        fuel_mass = float(tank_rec.fuelMass[i]) if hasattr(tank_rec, "fuelMass") else float("nan")
+        fuel_mdot = float(tank_rec.fuelMassDot[i]) if hasattr(tank_rec, "fuelMassDot") else 0.0
+        thrust_force = 0.0
+        thrust_force_b_x = 0.0
+        thrust_factor = 0.0
+        if thr_rec is not None and i < len(thr_rec.times()):
+            if hasattr(thr_rec, "thrustForce"):
+                thrust_force = float(thr_rec.thrustForce[i])
+            if hasattr(thr_rec, "thrustForce_B"):
+                thrust_force_b_x = float(thr_rec.thrustForce_B[i][0])
+            if hasattr(thr_rec, "thrustFactor"):
+                thrust_factor = float(thr_rec.thrustFactor[i])
+        rows.append(
+            PropulsionBasiliskTraceRow(
+                time_s=t_s,
+                position_x_m=float(sc_rec.r_BN_N[i][0]),
+                velocity_x_m_s=float(sc_rec.v_BN_N[i][0]),
+                position_y_m=float(sc_rec.r_BN_N[i][1]),
+                position_z_m=float(sc_rec.r_BN_N[i][2]),
+                velocity_y_m_s=float(sc_rec.v_BN_N[i][1]),
+                velocity_z_m_s=float(sc_rec.v_BN_N[i][2]),
+                fuel_mass_kg=fuel_mass,
+                fuel_mass_dot_kg_s=fuel_mdot,
+                thrust_force_n=thrust_force,
+                thrust_force_b_x_n=thrust_force_b_x,
+                thrust_factor=thrust_factor,
+                **{f"net_{quantity}_b_{axis}_{unit}": sum(float(arr[i][j]) for arr in arrays)
+                   for quantity, unit, arrays in (("force", "n", forces), ("torque", "nm", torques))
+                   for j, axis in enumerate("xyz")},
+            )
+        )
+
+    return rows
+
+
 def run_propulsion_basilisk_scenario(
     propulsion_config=None,
     native_config: PropulsionBasiliskConfig | None = None,
@@ -103,39 +151,8 @@ def run_propulsion_basilisk_scenario(
     sim.ConfigureStopTime(macros.sec2nano(float(ncfg.duration_s)))
     sim.ExecuteSimulation()
 
-    sc_rec = ctx.recorders["spacecraft"]
-    tank_rec = ctx.recorders["fuel_tank"]
-    thr_rec = ctx.recorders.get("thruster_0")
+    rows = propulsion_recorder_rows(ctx)
     initial_mass = float(ctx.base_parameters["initial_fuel_mass_kg"])
-
-    rows: list[PropulsionBasiliskTraceRow] = []
-    for i, t_ns in enumerate(list(sc_rec.times())):
-        t_s = float(t_ns) * macros.NANO2SEC
-        fuel_mass = float(tank_rec.fuelMass[i]) if hasattr(tank_rec, "fuelMass") else float("nan")
-        fuel_mdot = float(tank_rec.fuelMassDot[i]) if hasattr(tank_rec, "fuelMassDot") else 0.0
-        thrust_force = 0.0
-        thrust_force_b_x = 0.0
-        thrust_factor = 0.0
-        if thr_rec is not None and i < len(thr_rec.times()):
-            if hasattr(thr_rec, "thrustForce"):
-                thrust_force = float(thr_rec.thrustForce[i])
-            if hasattr(thr_rec, "thrustForce_B"):
-                thrust_force_b_x = float(thr_rec.thrustForce_B[i][0])
-            if hasattr(thr_rec, "thrustFactor"):
-                thrust_factor = float(thr_rec.thrustFactor[i])
-        rows.append(
-            PropulsionBasiliskTraceRow(
-                time_s=t_s,
-                position_x_m=float(sc_rec.r_BN_N[i][0]),
-                velocity_x_m_s=float(sc_rec.v_BN_N[i][0]),
-                fuel_mass_kg=fuel_mass,
-                fuel_mass_dot_kg_s=fuel_mdot,
-                thrust_force_n=thrust_force,
-                thrust_force_b_x_n=thrust_force_b_x,
-                thrust_factor=thrust_factor,
-            )
-        )
-
     initial_fuel = rows[0].fuel_mass_kg if rows else initial_mass
     final_fuel = rows[-1].fuel_mass_kg if rows else initial_fuel
     final_vx = rows[-1].velocity_x_m_s if rows else 0.0

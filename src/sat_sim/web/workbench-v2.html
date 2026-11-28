@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卫星工作台 · 整星总览</title><link rel="stylesheet" href="mission-icons.css"><link rel="stylesheet" href="workbench-v2.css?v=carrier-replay-1"><link rel="stylesheet" href="spacecraft-composition.css"><link rel="stylesheet" href="spacecraft-studio.css?v=archive-config-2"><link rel="stylesheet" href="configuration-preview.css?v=1">
+<script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
+<link rel="stylesheet" href="archive-flight.css?v=2">
+<header><strong>◉　卫星仿真工作台</strong><nav aria-label="工作区"><button id="modelNav" aria-current="page">卫星浏览</button><button id="tasksNav">任务库</button><button id="library">仿真回放</button></nav><a href="/">完整工作台 ↗</a></header>
+<main>
+<section id="create" hidden><div class="heading"><h1>新建任务</h1><button id="cancelNew">返回任务库</button></div>
+<div class="method-grid">
+<button id="formEntry"><b aria-hidden="true" class="mission-icon" data-icon="sliders-horizontal"></b><strong>表单向导</strong><small>配置对象与运行参数</small></button>
+<button id="sceneEntry"><b aria-hidden="true" class="mission-icon" data-icon="orbit"></b><strong>数字场景</strong><small>从卫星部件开始</small></button>
+<button id="graphEntry"><b aria-hidden="true" class="mission-icon" data-icon="workflow"></b><strong>图形拖拽</strong><small>编排任务流程</small></button>
+<button id="textEntry"><b aria-hidden="true" class="mission-icon" data-icon="messages-square"></b><strong>自然语言</strong><small>起草任务需求</small></button>
+</div></section>
+<section id="compose" hidden><div class="heading"><div><small>新建任务 / 界面预览</small><h1 id="composeTitle"></h1></div><button id="changeMethod">更换方式</button></div>
+<article class="viewport" id="scenePreview" hidden><div class="viewport-head"><strong>整星数字样机</strong></div><div class="stage"><img src="workbench-satellite.webp" alt="整星结构及中央电池舱"><button id="sceneBattery">◎　配置电池</button></div></article>
+<div class="sheet" id="graphPreview" hidden><h2>任务流程</h2><div id="flowNodes" aria-label="流程节点"></div><div class="actions"><button id="moveLeft">前移节点</button><button id="moveRight">后移节点</button></div></div>
+<div class="sheet" id="textPreview" hidden><label for="requestDraft">任务需求</label><textarea id="requestDraft" rows="5" placeholder="例如：运行整星 60 秒，记录电池荷电状态。"></textarea><small>需求草稿仅在当前页面保留。</small></div></section>
+<section id="tasks" hidden><div class="heading"><h1>任务库</h1><button id="newTask">新建配置</button></div>
+<label class="task-query">查找任务<input id="taskQuery" type="search" placeholder="任务名或标识"></label>
+<div id="taskList" class="task-list" aria-live="polite"></div><div id="taskPages" class="actions"><button id="prevTasks">上一页</button><small id="taskCount"></small><button id="nextTasks">下一页</button></div></section>
+<section id="model">
+<div class="heading"><div><nav id="modelTrail" aria-label="模型层级" hidden></nav><h1 id="modelTitle">整星工作台</h1></div><div class="actions"><button id="editModelParameters" type="button">模型配置</button><button id="objectCreate" class="primary" disabled>创建仿真</button><a id="resumeLiveMonitor" class="replay-entry" hidden>打开实时监控</a><a class="replay-entry" href="#archive">▷　打开仿真回放</a></div></div>
+<div id="wholeOverview" class="columns"><article class="viewport">
+<div class="viewport-head"><strong>整星数字样机</strong><div id="aspectControls" aria-label="整星示意视角"><button id="assembledView" aria-pressed="false">外观</button><button id="insideView" aria-pressed="true">剖视</button><button id="topView" aria-pressed="false">俯视</button></div></div>
+<div class="stage"><img id="craft" src="spacecraft-structure.webp" alt="整星内部与太阳翼结构示意图"><button id="wheelPick" class="craft-callout">反作用轮</button><button id="batteryPick" class="craft-callout">蓄电池</button></div>
+<div class="caption"><span>结构示意</span><button class="assembly-trigger" id="wholePartsBtn" type="button">整星组成</button></div>
+<div id="subsystems"><h2>分系统导航</h2><div id="systemRail" role="group" aria-label="选择分系统"></div></div></article>
+<aside id="inspector"><div id="systemDetail" aria-live="polite"></div></aside></div>
+<details id="objectPhysics"><summary>本次仿真物理参数</summary><form id="physicalFields"></form></details><div id="modelStudios"></div><section id="catalogStage" hidden></section><nav id="deviceLinks" aria-label="单机详情" hidden></nav></section>
+<section id="editor" hidden>
+<div class="heading"><div><small id="editorTrail">任务设计</small><h1>配置仿真</h1></div><div id="levels" class="segments" aria-label="仿真层级"></div></div>
+<div class="columns"><article class="viewport"><div class="viewport-head"><strong id="objectTitle">整星数字样机</strong><a id="deviceStudio" href="#model">浏览模型</a></div>
+<div class="stage"><img id="taskCraft" src="workbench-satellite.webp" alt="整星电池舱位置示意"><div id="diagram" hidden></div><button id="pick">配置电池</button></div></article>
+<form id="settings"><h2>本次运行</h2><label id="objLabel">仿真对象<select id="objects"></select></label><div class="field">运行模式<div class="segments" id="modes"></div></div><p id="limit" class="muted"></p>
+<label id="durLabel">仿真时长（s）<input id="duration" type="number" value="60" min="1" max="3600" step="1" required></label>
+<div id="partInspector" hidden aria-live="polite"><small>选中部件</small><strong id="partName"></strong><span id="partInfo"></span></div>
+<details id="equipment"><summary>电池参数</summary><label>电池容量（Wh）<input id="capacity" type="number" min="0.001" max="1000000" step="any" value="160" required></label></details>
+<details><summary>记录与时间设置</summary><label>主遥测记录间隔（s）<input id="period" type="number" value="10" min="1" max="3600" step="1" required></label></details>
+<button class="primary">检查配置</button></form></div></section>
+<section id="review" hidden><h1>运行前检查</h1><div class="sheet"><dl id="facts"></dl><div class="actions"><button id="back">返回修改</button><button class="primary" id="start">开始演示运行</button></div></div></section>
+<section id="console" hidden><div class="heading"><div><small>运行台 / 演示</small><h1 id="runTitle"></h1></div><span class="tag" id="runObject"></span></div>
+<div class="time-deck"><div class="deck-head"><span>仿真时间</span><strong id="runState" role="status"></strong></div><div class="time-line"><output id="clock"></output><span id="endTime"></span></div>
+<progress id="progress" aria-label="仿真进度"></progress><div class="sample-head"><span>记录节拍</span><span id="cadence"></span></div><div id="sampleStrip" aria-hidden="true"></div><div class="deck-head"><small id="windowStart"></small><small id="windowEnd"></small></div></div>
+<div class="transport"><button id="pause">暂停</button><button id="step">单步</button><button id="finish">结束并回放</button></div></section>
+<section id="offline" hidden><small>离线仿真</small><h1>运行状态</h1><div class="sheet"><div class="heading"><progress id="offlineProgress" aria-label="离线任务执行中"></progress><strong id="jobStatus" role="status"></strong><button id="refreshJob">刷新状态</button></div><details><summary>运行标识</summary><p id="jobId"></p></details></div></section>
+<section id="liveWorkspace" hidden><div class="heading"><h1>整星实时监控</h1><div class="actions"><a id="liveArchive" href="/#view=interactive">实时归档回放</a><a href="#model">返回整星</a></div></div><section id="liveMonitor" aria-label="整星运行与遥测"></section></section>
+<section id="archive" hidden><small>运行档案</small><h1>选择运行回放</h1><div class="sheet" id="list" aria-live="polite"></div></section>
+<section id="replay" hidden><div class="heading"><div><small id="source"></small><h1>遥测回放</h1></div><div class="actions"><details id="telemetryExport" hidden><summary>导出遥测</summary><a id="telemetryCsv" download>下载 CSV</a><a id="telemetryJsonl" download>下载 JSONL</a></details><button id="study" hidden>参数敏感性</button><button id="return">返回</button></div></div><section id="energyReplay" hidden aria-label="整星电源回放">
+<div class="energy-scene"><div id="energyArt" role="img" aria-label="整星结构示意"></div><div class="flow-caption"><span>太阳电池阵</span><span>配电单元</span><span>蓄电池</span></div><div class="energy-path" role="group" aria-label="回放层级"><button data-energy="whole">整星</button><span>›</span><button data-energy="power">电源</button><span>›</span><button data-energy="battery">蓄电池</button></div></div>
+<div class="energy-inspector"><h2 id="energyTitle"></h2><small id="energyTime"></small><dl><dt>太阳电池阵输出</dt><dd id="solarReading"></dd><dt>电源净功率</dt><dd id="netReading"></dd><dt>蓄电池荷电状态</dt><dd id="socReading"></dd></dl><meter id="socMeter" min="0" max="1" aria-label="蓄电池荷电状态"></meter></div>
+</section><div class="sheet"><div class="playbar"><button id="prevFrame" aria-label="上一帧">‹</button><button id="play">逐点播放</button><button id="nextFrame" aria-label="下一帧">›</button><label>时间游标<input id="scrub" type="range" value="0" min="0"></label><small id="extent"></small></div><div class="chart-head"><label>设备或来源<select id="signalOwner"></select></label><label>遥测信号<select id="signal"></select></label><output id="reading"></output></div><p id="attitudeSource" hidden></p><p id="replayCarrier" hidden></p><canvas id="plot" aria-label="所选遥测信号随仿真时间的变化，点击定位记录点"></canvas><details id="referenceFields"><summary>模型参数与运行边界</summary><div class="reference-filters"><label>参数来源<select id="referenceOwner"></select></label><label>查找参数<input type="search" id="referenceSearch" placeholder="名称或字段标识"></label></div><small id="referenceCount" aria-live="polite"></small><dl></dl></details><details><summary>运行来源</summary><p id="identity"></p></details></div>
+<section id="waveformReplay" class="sheet" hidden aria-labelledby="waveformTitle">
+  <h2 id="waveformTitle">调制与纠错</h2>
+  <div class="waveform-controls">
+    <label id="waveformPacketPicker" hidden>业务包与发送次序<select id="waveformPacket"></select></label>
+    <label id="waveformSidePicker">波形来源<select id="waveformSide"><option value="rx">接收</option><option value="tx">发射</option></select></label>
+  </div>
+  <div id="waveformReadout" role="status"><p id="waveformStatus"></p>
+    <dl id="waveformBer" class="waveform-ber">
+      <div><dt>译码前误码率</dt><dd id="waveformBerBefore"></dd></div>
+      <div><dt>译码后误码率</dt><dd id="waveformBerAfter"></dd></div>
+    </dl>
+  </div>
+  <p class="muted" id="waveformNote"></p>
+  <div id="waveformPlots" class="columns">
+    <div><h3>I/Q 波形</h3><canvas id="iqPlot" aria-label="I/Q 波形，横轴为包内或帧内时间"></canvas></div>
+    <div><h3>接收星座图</h3><canvas id="constellationPlot" aria-label="接收星座图，横轴为 I，纵轴为 Q"></canvas></div>
+  </div>
+</section></section>
+<section id="sensitivity" hidden>
+  <div class="heading"><div><small>实验设计</small><h1>电池容量敏感性</h1></div><button id="backToCurve">返回基准曲线</button></div>
+  <div class="columns">
+    <article class="sheet"><h2>容量扫描方案</h2><div id="scanBars"></div><small>观测指标：最低荷电状态</small></article>
+    <aside class="sheet"><h2>基准运行</h2><dl><dt>首帧容量</dt><dd id="baseCapacity"></dd><dt>记录时间段</dt><dd id="baseSpan"></dd><dt>段内最低荷电状态</dt><dd id="baseSoc"></dd></dl>
+      <label for="spread">容量变化幅度 <output id="spreadValue"></output></label>
+      <input id="spread" type="range" min="1" max="50" step="1" value="20">
+      <small>两组变参工况待运行</small>
+    </aside>
+  </div>
+</section>
+<dialog id="physicsDialog" aria-labelledby="physicsTitle"><header class="heading"><h2 id="physicsTitle">模型配置</h2><button type="button" id="closePhysics">完成</button></header><div id="physicsBody"></div></dialog><dialog id="objectDialog" aria-labelledby="creationTitle"><form id="objectTiming"><div class="heading"><h2 id="creationTitle">创建仿真</h2><button type="button" id="dismissObject">关闭</button></div><strong id="createTarget"></strong><label>运行模式<select id="objectMode"><option value="offline">离线仿真</option><option value="limited">限时实时</option><option value="continuous">持续实时</option></select></label><small id="modeNote" role="status"></small><div id="timeFields"></div><section id="liveDesign" hidden></section><output id="objectCheck" role="status"></output><section id="confirmedValues"></section><button class="primary" id="checkObject">检查配置</button></form></dialog>
+<dialog id="wholeAssembly" aria-labelledby="wholeTitle"><div class="dialog-head"><h2 id="wholeTitle">整星模型组成</h2><button id="closeWhole" class="comp-close">关闭</button></div><div id="wholeTree" class="comp-view"></div></dialog><p id="notice" role="status"></p>
+</main><script src="spacecraft-composition.js"></script><script src="adcs-studio.js"></script><script src="power-studio.js"></script><script src="wheel-studio.js"></script><script src="replay-field-roles.js"></script><script src="spacecraft-studio.js?v=transmitter-link-budget-2"></script><script src="live-scenes.js?v=archive-config-2"></script><script src="live-object-view.js?v=archive-config-2"></script><script src="object-creation.js?v=archive-config-2"></script><script src="workbench-v2.js?v=battery-cold-check-2"></script></html>

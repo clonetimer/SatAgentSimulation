@@ -1,0 +1,8 @@
+:host {display:block; color:#e7f1f5; color-scheme:dark; --mint:#87e2d2;--text:#e7f1f5;--base:#091927;--board:#102536;--line:#344c5d;--soft:#afc4d0;--amber:#f3bb72}
+:host([hidden]), :host .title h1, :host .title > div:first-child > small {
+  display: none;
+}
+:host main { width: 100%; max-width: none; padding: 0; }
+:host .title { justify-content: flex-end; margin-bottom: 12px; }
+:host footer { padding-inline: 0; }
+.wheel-drill { display: inline-block; margin-top: 12px; color: #a6dfd8; text-decoration: underline; text-underline-offset: 3px; }

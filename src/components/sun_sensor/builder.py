@@ -6,6 +6,7 @@ from __future__ import annotations
 from utils.runtime_diagnostics import DiagnosticCategory, record_runtime_diagnostic
 from .schemas import SunSensorConfig
 
+import math
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -77,13 +78,16 @@ def _matrix3(value):
 
 
 def measure_sun_sensor(sun, shadow, c):
-    n = norm(v3(sun))
-    inten = n * max(0, min(1, shadow))
-    return SunSensorMeasurement(
-        inten >= c.min_intensity and n > 0,
-        unit(sun) if n > 0 and inten >= c.min_intensity else (0, 0, 0),
-        inten,
-    )
+    magnitude = norm(v3(sun))
+    normal = v3(c.n_hat_b)
+    if not norm(normal):
+        raise ValueError("sun sensor boresight must be nonzero")
+    direction = unit(sun) if magnitude else (0., 0., 0.)
+    cosine = max(-1., min(1., sum(x * y for x, y in zip(direction, unit(normal)))))
+    in_view = cosine > 0 and math.acos(cosine) <= c.fov_rad
+    intensity = magnitude * max(0., min(1., shadow)) * cosine if in_view else 0.
+    valid = in_view and intensity > 0 and intensity >= c.min_intensity
+    return SunSensorMeasurement(valid, direction if valid else (0., 0., 0.), intensity)
 
 
 def simulate_sun_sensor_profile(suns, shadows, c):

@@ -38,6 +38,15 @@ class OnboardStorageState:
     stored_bits: float = 0.0
     overflow_bits: float = 0.0
     downlinked_bits: float = 0.0
+    overwritten_bits: float = 0.0
+
+
+def initial_data_after_transfer(before, after, initial_bits):
+    """Track the oldest data cohort through FIFO read and overwrite."""
+    sent = after.downlinked_bits - before.downlinked_bits
+    sent_initial = min(initial_bits, sent)
+    evicted = after.overwritten_bits - before.overwritten_bits
+    return max(0., initial_bits - sent_initial - evicted), sent_initial
 
 
 def step_onboard_storage(
@@ -45,14 +54,22 @@ def step_onboard_storage(
     config: OnboardStorageConfig,
     generated_bits: float,
     downlinked_bits: float,
+    *,
+    overwrite_oldest: bool = False,
 ) -> OnboardStorageState:
-    available = max(0.0, state.stored_bits + generated_bits - downlinked_bits)
+    buffered = max(0.0, state.stored_bits + generated_bits)
+    sent = min(buffered, max(downlinked_bits, 0.0))
+    available = buffered - sent
     overflow = max(0.0, available - config.capacity_bits)
     stored = min(config.capacity_bits, available)
+    old_after_read = max(0.0, state.stored_bits - sent)
+    new_after_read = max(0.0, available - old_after_read)
+    overwritten = min(old_after_read, overflow if overwrite_oldest else max(0.0, overflow - new_after_read))
     return OnboardStorageState(
         stored_bits=stored,
         overflow_bits=state.overflow_bits + overflow,
-        downlinked_bits=state.downlinked_bits + max(downlinked_bits, 0.0),
+        downlinked_bits=state.downlinked_bits + sent,
+        overwritten_bits=state.overwritten_bits + overwritten,
     )
 
 

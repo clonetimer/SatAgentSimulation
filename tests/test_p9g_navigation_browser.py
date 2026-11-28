@@ -93,6 +93,7 @@ def test_navigation_uses_existing_routes_and_preserves_task_form(tmp_path, monke
             assert primary.count() == 4 and all(item.is_visible() for item in primary.all())
             assert page.locator('#wizardView').is_visible()
             methods = page.locator('#wizardOptions [data-creation-method]')
+            assert methods.locator('.tool-miniature').count() == 5
             assert methods.locator('strong').all_text_contents() == [
                 '表单向导', 'JSON 编辑', '图形拖拽', '数字场景', '自然语言',
             ]

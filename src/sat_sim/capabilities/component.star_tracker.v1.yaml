@@ -24,14 +24,20 @@ modes:
     supported: true
     degradation_types: [centroid_noise_growth, boresight_drift]
 parameters:
+  frame_period_s: {type: number, label: 曝光周期, unit: s, required: false, min: 0.001, input_hint: 留空时按曝光时间连续采集；仅设置延迟时沿用记录周期。}
+  exposure_time_s: {type: number, label: 单帧曝光时间, unit: s, required: false, min: 0.001}
+  output_delay_s: {type: number, label: 曝光后输出延迟, unit: s, required: false, min: 0, default: 0}
+  sun_exclusion_angle_deg: {type: number, label: 太阳规避半角, unit: deg, required: false, min: 0, max: 180}
+  sun_separation_deg: {type: number, label: 太阳离轴角, unit: deg, required: false, min: 0, max: 180}
   physics_backend:
     type: string
     enum: [project_reference, basilisk_native]
     unit: none
     required: false
     default: project_reference
-    description: Explicit engine. basilisk_native uses official Basilisk StarTracker attitude measurement from prescribed SCStates truth; nominal only, identity mounting, no optical star catalog/FOV/occultation or drift-rate modifier.
+    description: Explicit engine. basilisk_native uses official Basilisk StarTracker attitude measurement from prescribed SCStates truth, with optional timed capture and prescribed Sun exclusion; nominal only, identity mounting, no optical star catalog/FOV/occultation or drift-rate modifier.
   true_sigma_bn: {type: "array[number]", unit: MRP, required: false, default: [0.1, 0.0, 0.0]}
+  star_tracker_noise_std_arcsec: {type: number, label: 星敏姿态噪声标准差, unit: arcsec, default: 0.0, required: false, min: 0.0, max: 0.0}
   drift_rate_mrp_s: {type: "array[number]", unit: MRP/s, required: false, default: [0.0, 0.0, 0.0]}
   max_drift_norm: {type: number, unit: MRP, required: false, default: 1.0, min: 0.0}
 simulation_parameters:
@@ -39,6 +45,8 @@ simulation_parameters:
   sample_s: {unit: s, required: true, min: 0.001}
 outputs:
   trace:
+  - {name: adcs.star_tracker.sun_excluded, unit: bool, dtype: bool}
+  - {name: adcs.star_tracker.measurement_age_s, unit: s, dtype: number}
   - name: adcs.star_tracker.valid
     unit: bool
     dtype: bool
@@ -98,3 +106,16 @@ integration_contract:
   implementation_class: project_deterministic_model
   couplings: {supported: [], unsupported: ["*"]}
   limitations: [Independent component model; closed-loop propagation requires an ADCS capability.]
+
+backend_profiles:
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, true_sigma_bn, drift_rate_mrp_s, max_drift_norm, star_tracker_noise_std_arcsec, frame_period_s, exposure_time_s, output_delay_s, sun_exclusion_angle_deg, sun_separation_deg]
+    parameter_overrides:
+      star_tracker_noise_std_arcsec: {min: 0.0, max: 3600.0}
+      drift_rate_mrp_s: {enum: [[0.0, 0.0, 0.0]]}
+      max_drift_norm: {min: 1.0, max: 1.0}
+    simulation_parameters:
+      duration_s: {unit: s, required: true, default: 10}
+      sample_s: {unit: s, required: true, default: 1}
+      solver.step_s: {unit: s, default: 1}

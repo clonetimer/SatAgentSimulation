@@ -43,9 +43,11 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
     )
 
 
-def test_catalog_loads_all_frozen_initial_operations() -> None:
+def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 10
+    assert len(catalog.operations()) == 13
+    switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
+    assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {"session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set"} <= set(catalog.operations())
 
 

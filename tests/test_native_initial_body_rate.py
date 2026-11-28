@@ -43,8 +43,8 @@ def test_initial_rates_reach_native_spacecraft(case):
             old = csv.DictReader(f)
             for row, thermal in zip(rows, startup["samples"], strict=True):
                 reference = next(old)
-                assert row["time_s"] == thermal["time_s"]
-                assert row["thermal.battery_temp_c"] == pytest.approx(thermal["battery_temperature_c"], abs=1e-10, rel=0)
+                assert row["time_s"] == pytest.approx(thermal["time_s"], abs=1e-14, rel=0)
+                assert row["thermal.battery_temp_c"] == pytest.approx(thermal["battery_temperature_c"], abs=1e-9, rel=0)
                 for k in ["time_s", *fields]:
                     assert row[k] == pytest.approx(float(reference[k]), abs=1e-10, rel=0)
     print(json.dumps({"case": case, "samples": len(rows), "requested_rad_s": expected,

@@ -79,7 +79,11 @@ def test_unknown_backend_fails_and_existing_capability_contract_is_unchanged():
     with pytest.raises(ValueError, match="backend"):
         select_capability_backend(get_capability(CID), "typo")
     rw = get_capability("component.reaction_wheel.v1")
-    assert select_capability_backend(rw, "basilisk_native").data == rw.data
+    assert select_capability_backend(rw, "project_reference").data == rw.data
+    native_rw = select_capability_backend(rw, "basilisk_native").data
+    assert "torque_profile_nm" not in native_rw["parameters"]
+    assert "torque_profile_nm" in rw.data["parameters"]
+    assert "rw_command_deadband_nm" in native_rw["parameters"]
 
 
 def test_native_contract_is_preserved_in_compilation_and_bundle_snapshot(tmp_path):
@@ -87,11 +91,11 @@ def test_native_contract_is_preserved_in_compilation_and_bundle_snapshot(tmp_pat
     prepared = prepare_run(_native_spec(), output_root=tmp_path)
     from pathlib import Path
     root = Path(prepared.bundle_root)
-    contract = json.loads((root / "runtime/capability_contract.json").read_text())["contract"]
+    contract = json.loads((root / "runtime/capability_contract.json").read_text(encoding="utf-8"))["contract"]
     assert "full_pressure_pa" not in contract["parameters"]
     assert PREFIX + "pressure_pa" not in {row["name"] for row in contract["outputs"]["trace"]}
     assert contract["selected_physics_backend"] == "basilisk_native"
-    compiled = json.loads((root / "runtime/compiled_task.json").read_text())
+    compiled = json.loads((root / "runtime/compiled_task.json").read_text(encoding="utf-8"))
     assert compiled["metadata"]["source_binding"]["basilisk_required"] is True
 
 

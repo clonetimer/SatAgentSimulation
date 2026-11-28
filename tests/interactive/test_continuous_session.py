@@ -175,10 +175,26 @@ def test_bounded_session_is_not_silently_converted_to_continuous() -> None:
     assert session.current_time_s == pytest.approx(0.2)
 
 
-def test_continuous_factory_is_fail_closed_for_non_whole_spacecraft() -> None:
-    unsupported = _spec().model_copy(update={"capability_id": "subsystem.eps.unified_native.v1"})
-    with pytest.raises(ValueError, match="CONTINUOUS_MODE_REQUIRES_WHOLE_UNIFIED_RUNTIME"):
-        build_persistent_runtime(unsupported)
+@pytest.mark.parametrize("capability", [
+    "component.reaction_wheel.v1", "subsystem.adcs_unified_native.v1",
+    "subsystem.eps.unified_native.v1", "subsystem.comm_data.unified_native.v1",
+])
+def test_continuous_object_publishes_beyond_setup_duration(capability) -> None:
+    if capability != "component.reaction_wheel.v1":
+        pytest.importorskip("Basilisk")
+    spec = _spec().model_copy(update={"capability_id": capability})
+    runtime, end = build_persistent_runtime(spec, supervised=False)
+    assert end is None
+    runtime.prepare()
+    try:
+        times = []
+        for stop in (0.2, 0.4, 0.6):
+            runtime.advance_to(stop)
+            times.extend(row["time_s"] for row in runtime.read_delta())
+        assert times == sorted(set(times))
+        assert times[-1] > 0.2
+    finally:
+        runtime.finalize()
 
 
 def test_continuous_factory_reports_no_session_deadline() -> None:
@@ -186,6 +202,39 @@ def test_continuous_factory_reports_no_session_deadline() -> None:
     assert end_time is None
     assert runtime.config.interactive_unbounded is True
     assert runtime.config.duration_s == pytest.approx(0.2)
+
+
+def test_comm_data_live_downlink_command_cannot_exceed_storage_read_limit() -> None:
+    pytest.importorskip("Basilisk")
+    model = "subsystem.comm_data.unified_native.v1"
+    spec = _spec().model_copy(update={
+        "capability_id": model,
+        "task_spec": {"simulation": {"solver": {"step_s": 0.1}}, "parameters": {"values": {
+            "initial_storage_bits": 1000,
+            "instrument_baud_bps": 300,
+            "storage_max_write_rate_bps": 100,
+            "storage_max_read_rate_bps": 60,
+        }}},
+    })
+    runtime, _ = build_persistent_runtime(spec, supervised=False)
+    runtime.prepare()
+    try:
+        runtime.apply_command(Telecommand(
+            command_id="limited-read",
+            session_id=spec.session_id,
+            session_revision=0,
+            operation="comm_data.downlink.set",
+            target="subsystem.comm_data",
+            parameters={"enabled": True, "rate_bps": 800},
+            actor_id="operator",
+            actor_role=ActorRole.OPERATOR,
+            execute_at_sim_time_s=0,
+        ))
+        stop = runtime.advance_to(0.2)[-1]
+        assert stop["comm.storage.total_read_bits"] == pytest.approx(12)
+        assert stop["comm.storage.total_written_bits"] == pytest.approx(20)
+    finally:
+        runtime.finalize()
 
 
 def test_native_basilisk_continues_past_initial_setup_duration() -> None:

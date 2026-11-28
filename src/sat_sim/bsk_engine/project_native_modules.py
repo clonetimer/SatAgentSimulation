@@ -18,7 +18,31 @@ import numpy as np
 from Basilisk.architecture import messaging, sysModel  # type: ignore
 from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
 
+from components.magnetometer.readout import condition_magnetic_field
+
 from .types import BSKEventSpec
+
+
+class MagnetometerReadout(sysModel.SysModel):
+    def __init__(self, raw, settings):
+        super().__init__()
+        self.input = messaging.TAMSensorMsgReader()
+        self.input.subscribeTo(raw)
+        self.output = messaging.TAMSensorMsg()
+        self.limit, self.resolution, self.noise, self.seed = settings
+
+    def Reset(self, current_sim_nanos):  # noqa: N802
+        self.generator = random.Random(self.seed)
+
+    def UpdateState(self, current_sim_nanos):  # noqa: N802
+        if not self.input.isWritten():
+            return
+        payload = self.input()
+        payload.tam_S = condition_magnetic_field(
+            payload.tam_S, limit_t=self.limit, resolution_t=self.resolution,
+            noise_std_t=self.noise, generator=self.generator,
+        )
+        self.output.write(payload, current_sim_nanos, self.moduleID)
 
 
 def _seconds(nanos: int) -> float:
@@ -101,6 +125,193 @@ class NativeEventStatus(sysModel.SysModel):
         _write_status(self.constraintOutMsg, any(e.category == "constraint" for e in active), current_sim_nanos, self.moduleID)
 
 
+class PrimaryActuatorRouter(sysModel.SysModel):
+    """Keep the installed wheel and CMG states while selecting the feedback path."""
+
+    def __init__(self, request, primary, guidance, auto_thresholds=None):
+        super().__init__()
+        self.request = request
+        self.primary = primary
+        self.guidance = guidance
+        self.auto_thresholds = auto_thresholds
+        self.automatic = auto_thresholds is not None
+        self.last_switch_ns = 0
+        self.pending_selection = None
+        self.reason = messaging.DeviceStatusMsg()
+        self.automatic_status = messaging.DeviceStatusMsg()
+        self.wheel_request = messaging.CmdTorqueBodyMsg()
+        self.mode = messaging.DeviceStatusMsg()
+        self.wheel_request.write(messaging.CmdTorqueBodyMsgPayload())
+
+    def UpdateState(self, nanos):
+        def switch(primary, reason):
+            self.primary = primary
+            self.last_switch_ns = nanos
+            _write_status(self.reason, reason, nanos, self.moduleID)
+
+        if nanos == 0:
+            _write_status(self.reason, 0, nanos, self.moduleID)
+        selection = self.pending_selection
+        self.pending_selection = None
+        if selection is not None:
+            self.automatic = selection == "auto"
+            if not self.automatic and selection != self.primary:
+                switch(selection, 1)
+        elif self.automatic:
+            enter, leave, hold_ns = self.auto_thresholds
+            if nanos - self.last_switch_ns >= hold_ns:
+                sigma = self.guidance.read().sigma_BR
+                error = 4.0 * math.degrees(math.atan(math.hypot(*sigma)))
+                if self.primary == "wheels" and error >= enter:
+                    switch("cmg_pyramid", 2)
+                elif self.primary == "cmg_pyramid" and error <= leave:
+                    switch("wheels", 3)
+        request = self.request.read() if self.primary == "wheels" else messaging.CmdTorqueBodyMsgPayload()
+        self.wheel_request.write(request, nanos, self.moduleID)
+        _write_status(self.mode, 1 if self.primary == "wheels" else 2, nanos, self.moduleID)
+        _write_status(self.automatic_status, self.automatic, nanos, self.moduleID)
+
+
+class PyramidCmgController(sysModel.SysModel):
+    """Four constant-speed SGCMGs with individual gimbal drive limits."""
+
+    def __init__(self, request, spacecraft_state, values, step_s, selector=None):
+        super().__init__()
+        from components.cmg.builder import effective_gimbal_acceleration
+        from components.cmg.schemas import SingleGimbalCmgConfig
+
+        self.request = request
+        self.state = spacecraft_state
+        self.step_s = step_s
+        self.selector = selector
+        self.configs = []
+        skew = math.atan(math.sqrt(2.0))
+        for index, azimuth in enumerate((0., math.pi/2, math.pi, 3*math.pi/2)):
+            def setting(key, default):
+                return values.get(f"cmg_{index}_{key}", values.get(f"cmg_{key}", default))
+
+            inertia = setting("wheel_inertia_kg_m2", 1.0)
+            speed = setting("wheel_speed_rad_s", 10.0)
+            limit = setting("gimbal_rate_limit_rad_s", 1.0)
+            angle = setting("initial_gimbal_angle_rad", 0.0)
+            travel = setting("gimbal_travel_limit_rad", None)
+            accel = setting("gimbal_accel_limit_rad_s2", None)
+            drive_torque = setting("gimbal_drive_torque_limit_nm", None)
+            gimbal_inertia = setting("gimbal_inertia_kg_m2", 0.01)
+            if not all(map(math.isfinite, (inertia, speed, limit, angle))) or inertia <= 0 or limit < 0:
+                raise ValueError(f"NATIVE_CMG_PARAMETERS_INVALID: CMG {index+1}")
+            if (not math.isfinite(gimbal_inertia) or gimbal_inertia <= 0
+                    or any(not math.isfinite(bound) or bound < 0 for bound in (travel, accel, drive_torque) if bound is not None)):
+                raise ValueError(f"NATIVE_CMG_GIMBAL_DRIVE_INVALID: CMG {index+1}")
+            speed_limit = values.get(f"cmg_{index}_wheel_speed_limit_rad_s", values.get("cmg_wheel_speed_limit_rad_s"))
+            if speed_limit is not None:
+                if not math.isfinite(speed_limit) or speed_limit < 0:
+                    raise ValueError(f"NATIVE_CMG_SPEED_LIMIT_INVALID: CMG {index+1}")
+                speed = max(-speed_limit, min(speed_limit, speed))
+            c, s = math.cos(azimuth), math.sin(azimuth)
+            self.configs.append(SingleGimbalCmgConfig(
+                wheel_inertia_kg_m2=inertia, wheel_speed_rad_s=speed, wheel_speed_limit_rad_s=speed_limit,
+                spin_axis_g0_b=(-s, c, 0.), gimbal_axis_b=(math.sin(skew)*c, math.sin(skew)*s, math.cos(skew)),
+                gimbal_rate_limit_rad_s=limit, gimbal_angle_rad=angle,
+                gimbal_travel_limit_rad=travel,
+                gimbal_accel_limit_rad_s2=effective_gimbal_acceleration(accel, drive_torque, gimbal_inertia),
+            ))
+        self.torque = messaging.CmdTorqueBodyMsg()
+        self.motion = messaging.VSCMGSpeedMsg()
+        self.momentum = np.array([c.wheel_inertia_kg_m2 * c.wheel_speed_rad_s for c in self.configs])
+        self.rate_limit = np.array([c.gimbal_rate_limit_rad_s for c in self.configs])
+        self.Reset(0)
+
+    def Reset(self, _nanos):
+        from components.cmg.builder import SingleGimbalCmgState, propagate_single_cmg_state
+        self.drives = [propagate_single_cmg_state(
+            SingleGimbalCmgState(c.wheel_speed_rad_s, c.gimbal_angle_rad), c, 0., 0., 0.,
+        ) for c in self.configs]
+        self.rates = np.zeros(4)
+        self.previous_ns = None
+
+    def UpdateState(self, nanos):
+        from components.cmg.builder import propagate_single_cmg_state, spin_axis_b, transverse_axis_b
+
+        if self.previous_ns is not None:
+            dt = _seconds(nanos - self.previous_ns)
+            self.drives = [propagate_single_cmg_state(state, config, rate, 0., dt)
+                           for state, config, rate in zip(self.drives, self.configs, self.rates)]
+        self.previous_ns = nanos
+        spins = np.array([spin_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, self.drives)])
+        transverse = np.array([transverse_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, self.drives)])
+        # Body reaction torque is -dH/dt in inertial space, expressed in B.
+        transport = np.cross(self.state.read().omega_BN_B, self.momentum @ spins)
+        if self.selector is None or self.selector.primary == "cmg_pyramid":
+            jacobian = -self.momentum * transverse.T
+            request = np.asarray(self.request.read().torqueRequestBody) + transport
+            rates = np.linalg.pinv(jacobian, rcond=1e-5) @ request
+            self.rates = np.clip(rates, -self.rate_limit, self.rate_limit)
+        else:
+            self.rates.fill(0.0)
+        predicted = [propagate_single_cmg_state(state, config, rate, 0., self.step_s)
+                     for state, config, rate in zip(self.drives, self.configs, self.rates)]
+        next_spins = np.array([spin_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, predicted)])
+        torque = -(self.momentum @ (next_spins - spins)) / self.step_s - transport
+        payload = messaging.CmdTorqueBodyMsgPayload()
+        payload.torqueRequestBody = torque.tolist()
+        self.torque.write(payload, nanos, self.moduleID)
+        motion = messaging.VSCMGSpeedMsgPayload()
+        motion.gimbalAngles = [state.gimbal_angle_rad for state in self.drives]
+        motion.gimbalRates = [
+            state.gimbal_rate_rad_s if c.gimbal_accel_limit_rad_s2 is not None or c.gimbal_travel_limit_rad is not None else rate
+            for state, c, rate in zip(self.drives, self.configs, self.rates)
+        ]
+        self.motion.write(motion, nanos, self.moduleID)
+
+
+class MissionTimeline(sysModel.SysModel):
+    def __init__(self, rows, switch):
+        super().__init__()
+        self.rows = rows
+        self.switch = switch
+        self.index = 0
+
+    def Reset(self, nanos):
+        self.index = 0
+
+    def UpdateState(self, nanos):
+        if self.index < len(self.rows) and _seconds(nanos) + 1e-10 >= self.rows[self.index][0]:
+            mode = int(self.rows[self.index][1])
+            self.switch(("standby", "observation", "downlink", "safe")[mode], {})
+            self.index += 1
+
+
+class MagneticBarController(sysModel.SysModel):
+    """Allocate the field-perpendicular torque across the installed bars."""
+
+    def __init__(self, torque, measurement, mount, alignment, limits, lag_s, initial):
+        super().__init__()
+        self.torque = torque
+        self.measurement = measurement
+        self.mount = np.asarray(mount)
+        self.body_to_bar = np.linalg.pinv(alignment)
+        from components.mtb.schemas import MtbConfig
+        from components.mtb.builder import MtbState
+        self.drive = MtbConfig(3, tuple(limits), lag_s)
+        self.actual = MtbState(tuple(initial))
+        self.previous_ns = None
+        self.command = messaging.MTBCmdMsg()
+
+    def UpdateState(self, nanos):
+        field = self.mount.T @ self.measurement.read().tam_S
+        from components.mtb.builder import allocate_bar_dipoles, update_mtb_dipole
+
+        dipole = allocate_bar_dipoles(self.torque.read().torqueRequestBody, field, self.body_to_bar, 1e-24)
+        if self.previous_ns is not None or self.drive.lag_tau_s == 0:
+            dt = _seconds(nanos - self.previous_ns) if self.previous_ns is not None else 0.
+            self.actual = update_mtb_dipole(dipole, self.actual, self.drive, dt)
+        self.previous_ns = nanos
+        payload = messaging.MTBCmdMsgPayload()
+        payload.mtbDipoleCmds = list(self.actual.dipole_am2)
+        self.command.write(payload, nanos, self.moduleID)
+
+
 class AdcsSensorFusion(sysModel.SysModel):
     """Deterministic attitude estimate from measured star, Sun/Earth and magnetic vectors.
 
@@ -115,6 +326,12 @@ class AdcsSensorFusion(sysModel.SysModel):
         self.starInMsg = messaging.STSensorMsgReader()
         self.imuInMsg = messaging.IMUSensorMsgReader()
         self.magInMsg = messaging.TAMSensorMsgReader()
+        self.second_mag = None
+        self.css_units = []
+        self.shadowInMsg = messaging.EclipseMsgReader()
+        self.cssSunInMsg = messaging.SpicePlanetStateMsgReader()
+        self.cssOrbitInMsg = messaging.SCStatesMsgReader()
+        self.cssUsedOutMsg = messaging.DeviceStatusMsg()
         self.magReferenceInMsg = messaging.MagneticFieldMsgReader()
         self.sunBodyInMsg = messaging.TAMSensorMsgReader()
         self.sunReferenceInMsg = messaging.TAMSensorMsgReader()
@@ -129,6 +346,7 @@ class AdcsSensorFusion(sysModel.SysModel):
         self.bodyRateValidOutMsg = messaging.DeviceStatusMsg()
         # DCMs map body B into the respective sensor frames. The defaults are
         # identity and are overwritten from the actual official Basilisk models.
+        self.combination = "automatic"
         self.starMountDcmCB = np.eye(3).tolist()
         self.imuMountDcmPB = np.eye(3).tolist()
         self.magMountDcmSB = np.eye(3).tolist()
@@ -136,7 +354,16 @@ class AdcsSensorFusion(sysModel.SysModel):
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._last_valid_omega_body = np.zeros(3, dtype=float)
-        self.UpdateState(current_sim_nanos)
+        if self.combination == "star":
+            self._last_star_attitude = list(RigidBodyKinematics.EP2MRP(
+                RigidBodyKinematics.C2EP(self.initial_attitude)
+            ))
+        if self.combination in ("imu_only", "star_imu"):
+            self.propagated_attitude = self.initial_attitude.copy()
+            self.previous_time = current_sim_nanos
+        # Environment vectors first become available on the first dynamics tick.
+        if self.combination in ("automatic", "star") and self.starValidInMsg().deviceStatus:
+            self.UpdateState(current_sim_nanos)
 
     @staticmethod
     def _slerp_mrp(star_sigma: Sequence[float], coarse_sigma: Sequence[float], coarse_weight: float = 0.1) -> list[float]:
@@ -163,6 +390,48 @@ class AdcsSensorFusion(sysModel.SysModel):
             )
         quaternion /= max(float(np.linalg.norm(quaternion)), 1.0e-15)
         return list(RigidBodyKinematics.EP2MRP(quaternion.tolist()))
+
+    def _css_update(self, sigma, reference):
+        """One damped least-squares attitude update from individual CSS projections."""
+        distance = np.linalg.norm(np.asarray(self.cssSunInMsg().PositionVector) - self.cssOrbitInMsg().r_BN_N)
+        if distance < 1 or not self.shadowInMsg.isWritten():
+            return sigma, 0
+        flux = self.shadowInMsg().shadowFactor * (149597870700. / distance) ** 2
+        if flux < 1e-6:
+            return sigma, 0
+        attitude = RigidBodyKinematics.MRP2C(sigma)
+        sun = attitude @ reference
+        jacobian, residuals, mask = [], [], 0
+        for unit, sensor, reader in self.css_units:
+            if not reader.isWritten():
+                continue
+            measured = reader().OutputData
+            normal = np.asarray(sensor.nHat_B).reshape(3)
+            cosine = float(normal @ sun)
+            observed = (measured / sensor.scaleFactor - sensor.senBias) / flux
+            if not (sensor.minOutput < measured < sensor.maxOutput and observed > 0
+                    and cosine > max(0., math.cos(sensor.fov))):
+                continue
+            response, slope = cosine, 1.
+            if sensor.kellyFactor > 0:
+                exponent = cosine**2 / sensor.kellyFactor
+                decay = math.exp(-exponent)
+                response *= 1 - decay
+                slope = 1 - decay + 2 * exponent * decay
+            gradient = slope * np.cross(sun, normal)
+            if np.linalg.norm(gradient) < 1e-7:
+                continue
+            jacobian.append(gradient)
+            residuals.append(observed - response)
+            mask |= 1 << (unit - 1)
+        if not mask:
+            return sigma, 0
+        # Unit-weight attitude prior constrains the unobserved rotation directions.
+        h = np.asarray(jacobian)
+        delta = np.linalg.solve(np.eye(3) + h.T @ h, h.T @ residuals)
+        # PRV2C uses passive rotations; the Jacobian above uses an active increment.
+        corrected = RigidBodyKinematics.PRV2C(-delta) @ attitude if np.linalg.norm(delta) > 1e-12 else attitude
+        return RigidBodyKinematics.EP2MRP(RigidBodyKinematics.C2EP(corrected)), mask
 
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         star = self.starInMsg()
@@ -212,6 +481,8 @@ class AdcsSensorFusion(sysModel.SysModel):
         dcm_sb = np.asarray(self.magMountDcmSB, dtype=float).reshape(3, 3)
         mag_sensor = np.asarray([float(x) for x in mag.tam_S], dtype=float)
         mag_body = dcm_sb.T @ mag_sensor
+        if self.second_mag is not None:
+            mag_body = (mag_body + self.second_mag_mount.T @ self.second_mag.read().tam_S) * 0.5
         mag_reference_n = [float(x) for x in mag_reference.magField_N]
         mag_norm = float(np.linalg.norm(mag_body))
         reference_norm = math.sqrt(sum(value * value for value in mag_reference_n))
@@ -232,13 +503,13 @@ class AdcsSensorFusion(sysModel.SysModel):
         # when the magnetic measurement or reference is unavailable.
         coarse_dcm = None
         magnetometer_used = False
-        if mag_valid and sun_valid:
+        if mag_valid and sun_valid and self.combination != "earth_magnetic":
             coarse_dcm = _triad_dcm(sun_body, mag_body.tolist(), sun_reference_n, mag_reference_n)
             magnetometer_used = coarse_dcm is not None
-        if coarse_dcm is None and mag_valid:
+        if coarse_dcm is None and mag_valid and self.combination != "sun_magnetic":
             coarse_dcm = _triad_dcm(earth_body, mag_body.tolist(), earth_reference_n, mag_reference_n)
             magnetometer_used = coarse_dcm is not None
-        if coarse_dcm is None and sun_valid:
+        if coarse_dcm is None and sun_valid and self.combination in ("automatic", "vectors"):
             coarse_dcm = _triad_dcm(sun_body, earth_body, sun_reference_n, earth_reference_n)
             magnetometer_used = False
 
@@ -246,6 +517,14 @@ class AdcsSensorFusion(sysModel.SysModel):
             list(RigidBodyKinematics.EP2MRP(RigidBodyKinematics.C2EP(np.asarray(coarse_dcm, dtype=float))))
             if coarse_dcm is not None else None
         )
+        inertial_mode = self.combination in ("imu_only", "star_imu")
+        if self.combination == "imu_only":
+            star_sigma = None
+        if self.combination == "star" or inertial_mode:
+            coarse_sigma = None
+            magnetometer_used = False
+        elif self.combination in ("vectors", "sun_magnetic", "earth_magnetic"):
+            star_sigma = None
         if star_sigma is not None and coarse_sigma is not None:
             sigma = self._slerp_mrp(star_sigma, coarse_sigma, coarse_weight=0.1)
             source_mode = 3
@@ -255,16 +534,41 @@ class AdcsSensorFusion(sysModel.SysModel):
         elif coarse_sigma is not None:
             sigma = coarse_sigma
             source_mode = 1
+        elif inertial_mode:
+            dt = _seconds(current_sim_nanos - self.previous_time)
+            source_mode = 6  # Hold the last estimate until a fresh IMU sample arrives.
+            if imu_sample_valid and dt > 0:
+                delta = omega_body * dt
+                if np.linalg.norm(delta) > 1e-14:
+                    self.propagated_attitude = RigidBodyKinematics.PRV2C(delta) @ self.propagated_attitude
+                source_mode = 4 if self.combination == "imu_only" else 5
+            sigma = RigidBodyKinematics.EP2MRP(RigidBodyKinematics.C2EP(self.propagated_attitude))
+        elif self.combination == "star":
+            sigma = self._last_star_attitude
+            source_mode = 7
         else:
             # Never publish a fabricated identity attitude into the controller.
             # A missing/degenerate measurement pair is a hard runtime failure;
             # the caller must not seal this as a successful ADCS result.
             raise ValueError("ADCS_FUSION_NO_VALID_ATTITUDE")
 
+        if inertial_mode:
+            self.previous_time = current_sim_nanos
+            if source_mode == 2:
+                self.propagated_attitude = RigidBodyKinematics.MRP2C(sigma)
+        css_mask = 0
+        if self.css_units and source_mode != 7:
+            sigma, css_mask = self._css_update(sigma, sun_reference_n)
+        if self.combination == "star" and source_mode == 2:
+            self._last_star_attitude = sigma
+        _write_status(self.cssUsedOutMsg, css_mask, current_sim_nanos, self.moduleID)
         payload = messaging.NavAttMsgPayload()
         payload.sigma_BN = sigma
         payload.omega_BN_B = [float(x) for x in omega_body]
-        payload.vehSunPntBdy = sun_body if sun_valid else [0.0, 0.0, 0.0]
+        if css_mask:
+            payload.vehSunPntBdy = list(RigidBodyKinematics.MRP2C(sigma) @ sun_reference_n)
+        else:
+            payload.vehSunPntBdy = sun_body if sun_valid else [0.0, 0.0, 0.0]
         payload.timeTag = _seconds(current_sim_nanos)
         self.attOutMsg.write(payload, current_sim_nanos, self.moduleID)
         _write_status(self.sourceModeOutMsg, source_mode, current_sim_nanos, self.moduleID)
@@ -347,6 +651,8 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         "adcs_star_tracker_dropout", "adcs_star_tracker_misalignment",
         "adcs_sensor_failure",
     }
+    BLACKOUTS = {"adcs_star_tracker_signal_loss", "adcs_star_tracker_blinding", "adcs_star_tracker_dropout",
+                 "adcs_star_tracker_fov_obstruction", "adcs_sensor_failure"}
 
     def __init__(self, events: Sequence[BSKEventSpec], *, seed: int = 0) -> None:
         super().__init__(); self.ModelTag = "project_star_tracker_fault_injector"
@@ -354,12 +660,20 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         self.starInMsg = messaging.STSensorMsgReader(); self.starOutMsg = messaging.STSensorMsg()
         self.spacecraftStateInMsg = messaging.SCStatesMsgReader()
         self.earth_occultation_half_angle_rad = 0.0
+        self.second_half_angle_rad = None
+        self.installed = True
+        self.second_tracker = None
+        self.primary_exposure = self.second_exposure = None
+        self.second_to_first = np.eye(3)
+        self.second_boresight_b = np.array([0., 0., 1.])
         self.boresight_b = np.array([0., 0., 1.])
         self.validOutMsg = messaging.DeviceStatusMsg(); self._last = [1.0, 0.0, 0.0, 0.0]
         self._rng = random.Random(int(seed) + 701)
 
-    def _earth_blocks_field(self) -> bool:
-        if self.earth_occultation_half_angle_rad == 0:
+    def _earth_blocks_field(self, boresight_b, half_angle=None) -> bool:
+        if half_angle is None:
+            half_angle = self.earth_occultation_half_angle_rad
+        if half_angle == 0:
             return False
         if not self.spacecraftStateInMsg.isWritten():
             return True
@@ -370,19 +684,35 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         if not math.isfinite(distance) or distance <= earth_radius_m:
             return True
         nadir_b = RigidBodyKinematics.MRP2C(state.sigma_BN) @ (-position / distance)
-        separation = math.acos(float(np.clip(nadir_b @ self.boresight_b, -1, 1)))
-        return separation + self.earth_occultation_half_angle_rad <= math.asin(earth_radius_m / distance)
+        separation = math.acos(float(np.clip(nadir_b @ boresight_b, -1, 1)))
+        return separation + half_angle <= math.asin(earth_radius_m / distance)
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self.UpdateState(current_sim_nanos)
 
+    def optical_blocked(self, nanos, boresight, half_fov):
+        return self._earth_blocks_field(boresight, half_fov) or bool(_active(self.events, nanos, self.BLACKOUTS))
+
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         source = self.starInMsg(); quaternion = [float(value) for value in source.qInrtl2Case]
+        visible = self.primary_exposure.valid if self.primary_exposure is not None else not self._earth_blocks_field(self.boresight_b)
+        if self.second_tracker is not None:
+            second = np.asarray(self.second_tracker.read().qInrtl2Case)
+            second_visible = (self.second_exposure.valid if self.second_exposure is not None
+                              else not self._earth_blocks_field(self.second_boresight_b, self.second_half_angle_rad))
+            if second_visible and np.linalg.norm(second) > 0:
+                # Express both inertial-to-case attitudes in the primary case frame.
+                aligned = np.asarray(RigidBodyKinematics.C2EP(self.second_to_first @ RigidBodyKinematics.EP2C(second)))
+                if visible:
+                    first = np.asarray(quaternion)
+                    aligned = first + (aligned if first @ aligned >= 0 else -aligned)
+                quaternion = (aligned / np.linalg.norm(aligned)).tolist()
+                visible = True
         active = _active(self.events, current_sim_nanos); valid = True; stuck = False
         sigma = list(RigidBodyKinematics.EP2MRP(quaternion)) if any(abs(value) > 0.0 for value in quaternion) else [0.0, 0.0, 0.0]
         for event in active:
             effect = event.effect
-            if effect in {"adcs_star_tracker_signal_loss", "adcs_star_tracker_blinding", "adcs_star_tracker_dropout", "adcs_star_tracker_fov_obstruction", "adcs_sensor_failure"}:
+            if effect in self.BLACKOUTS:
                 valid = False
             elif effect == "adcs_star_tracker_stuck_at_last":
                 stuck = True
@@ -393,7 +723,7 @@ class StarTrackerFaultInjector(sysModel.SysModel):
             elif effect == "adcs_star_tracker_accuracy_loss":
                 noise_arcsec = _event_number(event, ("noise_arcsec",), 30.0)
                 sigma = [value + math.tan(math.radians(self._rng.gauss(0.0, noise_arcsec / 3600.0)) / 4.0) for value in sigma]
-        if self._earth_blocks_field():
+        if not self.installed or not visible:
             valid = stuck = False
         if stuck:
             quaternion = list(self._last)
@@ -549,6 +879,10 @@ class ImuFaultInjector(sysModel.SysModel):
 
     def __init__(self, events: Sequence[BSKEventSpec], *, seed: int = 0, base_noise_std_rad_s: float = 1.0e-5) -> None:
         super().__init__()
+        self.second_imu = None
+        self.primary_timing = None
+        self.second_timing = None
+        self.second_to_first = np.eye(3)
         self.ModelTag = "project_imu_fault_injector"
         self.events = tuple(event for event in events if event.effect in self.EFFECTS)
         self.seed = int(seed)
@@ -591,6 +925,10 @@ class ImuFaultInjector(sysModel.SysModel):
         # from the value (zero angular rate is a valid physical measurement).
         source_written = bool(self.imuInMsg.isWritten())
         source = self.imuInMsg() if source_written else messaging.IMUSensorMsgPayload()
+        if source_written and self.second_imu is not None and (self.second_timing is None or self.second_timing.valid):
+            second = self.second_imu.read()
+            for field in ("AngVelPlatform", "AccelPlatform", "DRFramePlatform", "DVFramePlatform"):
+                setattr(source, field, ((np.asarray(getattr(source, field)) + self.second_to_first @ np.asarray(getattr(second, field))) * 0.5).tolist())
         source_time_ns = int(self.imuInMsg.timeWritten()) if source_written else None
         imu_sample_ready = False
         if source_time_ns is not None:
@@ -602,6 +940,10 @@ class ImuFaultInjector(sysModel.SysModel):
             ):
                 imu_sample_ready = True
             self._last_imu_sample_time_ns = source_time_ns
+        if self.primary_timing is not None:
+            imu_sample_ready = self.primary_timing.valid
+        if self.second_timing is not None:
+            imu_sample_ready = imu_sample_ready and self.second_timing.valid
         bias = [0.0, 0.0, 0.0]
         accel_bias = [0.0, 0.0, 0.0]
         noise_scale = 1.0
@@ -933,6 +1275,8 @@ class PowerDataModeGate(sysModel.SysModel):
         self.downlinkCmdOutMsg = messaging.DeviceCmdMsg()
         self.payloadStatusOutMsg = messaging.DeviceStatusMsg()
         self.downlinkStatusOutMsg = messaging.DeviceStatusMsg()
+        self.mission_mode_code = 0
+        self.modeCodeOutMsg = messaging.DeviceStatusMsg()
         self.safeModeStatusOutMsg = messaging.DeviceStatusMsg()
         self.payloadPowerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.commPowerPermitInMsg = messaging.DeviceStatusMsgReader()
@@ -991,7 +1335,8 @@ class PowerDataModeGate(sysModel.SysModel):
         payload_forced_off = any(event.effect == "payload_instrument_off" for event in active)
         downlink_forced_off = any(event.effect == "comm_data_downlink_link_loss" for event in active)
         thermal_safe = self._permit(self.thermalStatusInMsg, self._has_thermal_status)
-        safe_mode = int(soc < threshold or not thermal_safe)
+        _write_status(self.modeCodeOutMsg, self.mission_mode_code, current_sim_nanos, self.moduleID)
+        safe_mode = int(self.mission_mode_code == 3 or soc < threshold or not thermal_safe)
         payload_power_permit = self._permit(self.payloadPowerPermitInMsg, self._has_payload_power_permit)
         comm_power_permit = self._permit(self.commPowerPermitInMsg, self._has_comm_power_permit)
         payload_enabled = int(not payload_forced_off and not safe_mode and payload_power_permit and pointing_error_deg <= self.max_pointing_error_deg)
@@ -1063,20 +1408,38 @@ class StorageBalanceObserver(sysModel.SysModel):
 class NativeRfDownlinkGate(sysModel.SysModel):
     """Gate a native LinkBudget message by access, pointing, thermal and PDU permits.
 
-    The module never creates or raises CNR. It only passes the native RF payload
-    through when every mission condition is true; otherwise it publishes an OFF
-    link with zero CNR so DownlinkHandling cannot drain storage.
+    It can replace the transmit antenna response on the native link budget
+    before checking margin and modulation. An ineligible link publishes zero CNR.
     """
 
-    def __init__(self, *, max_pointing_error_deg: float = 20.0) -> None:
+    def __init__(self, *, max_pointing_error_deg: float = 20.0, margin_threshold=None,
+                 modcod_settings=None, startup_delay_s=None, misc_loss_db: float = 0.0) -> None:
         super().__init__()
+        from components.link_budget.margin import LinkMargin
+        from components.transmitter.modcod import ModcodController
+        from components.transmitter.startup import TransmitterStartup
         self.ModelTag = "project_native_rf_downlink_gate"
         self.max_pointing_error_deg = float(max_pointing_error_deg)
+        self.margin_threshold = margin_threshold or LinkMargin(None, 0.0)
+        self.rate_request = None
+        self.write_rate = None
+        self.antenna_power_ratio = None
+        self.misc_loss_power_ratio = 10.0 ** (-max(-300.0, min(300.0, misc_loss_db)) / 10.0)
+        self.modcod = ModcodController(modcod_settings, self.margin_threshold) if modcod_settings else None
+        self.modcod_profile = 0
+        self.modcod_rate_bps = 0.0
+        self.startup = TransmitterStartup(startup_delay_s) if startup_delay_s is not None else None
+        self.startup_requested = self.startup_powered = self.startup_ready = False
+        self.startup_elapsed_s = 0.0
+        self.predicted_ebn0_db = self.margin_db = math.nan
+        self.margin_ok = self.link_active = False
         self.accessInMsg = messaging.AccessMsgReader()
         self.linkBudgetInMsg = messaging.LinkBudgetMsgReader()
         self.guidInMsg = messaging.AttGuidMsgReader()
         self.commandPermitInMsg = messaging.DeviceStatusMsgReader()
         self.thermalStatusInMsg = messaging.DeviceStatusMsgReader()
+        self.transmitterRequestInMsg = messaging.DeviceCmdMsgReader()
+        self.transmitterPowerInMsg = messaging.DeviceStatusMsgReader()
         self.linkBudgetOutMsg = messaging.LinkBudgetMsg()
         self.trace: list[dict[str, Any]] = []
         self.read_errors: list[str] = []
@@ -1084,9 +1447,20 @@ class NativeRfDownlinkGate(sysModel.SysModel):
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self.trace.clear()
         self.read_errors.clear()
+        if self.modcod:
+            self.modcod.current = 0
+        if self.startup:
+            self.startup.reset()
         self.UpdateState(current_sim_nanos)
 
+    def recorder(self, period):
+        from components.transmitter.modcod import MODCOD_QUANTITIES
+        from components.transmitter.startup import STARTUP_QUANTITIES
+        return self.logger(("predicted_ebn0_db", "margin_db", "margin_ok", "link_active", *MODCOD_QUANTITIES,
+                            *(STARTUP_QUANTITIES if self.startup is not None else ())), period)
+
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
+        from components.link_budget.margin import ebn0_from_cnr
         try:
             access = self.accessInMsg()
             native = self.linkBudgetInMsg()
@@ -1099,7 +1473,37 @@ class NativeRfDownlinkGate(sysModel.SysModel):
             access = None; native = None; guidance = None; permit = False; thermal_safe = False
         pointing_error_deg = PowerDataModeGate._pointing_error_deg(getattr(guidance, "sigma_BR", [0.0, 0.0, 0.0])) if guidance is not None else float("inf")
         geometric_access = bool(int(getattr(access, "hasAccess", 0))) if access is not None else False
-        active = bool(geometric_access and permit and thermal_safe and pointing_error_deg <= self.max_pointing_error_deg and native is not None)
+        eligible = geometric_access and permit and thermal_safe and pointing_error_deg <= self.max_pointing_error_deg and native is not None
+        cnr2 = max(0., float(native.CNR2)) * self.misc_loss_power_ratio if native is not None else 0.
+        if self.antenna_power_ratio is not None:
+            antenna_ratio = self.antenna_power_ratio()
+            cnr2 *= antenna_ratio
+            eligible = eligible and antenna_ratio > 0.
+        if self.startup is not None:
+            requested = self.transmitterRequestInMsg.isWritten() and bool(self.transmitterRequestInMsg().deviceCmd)
+            powered = (self.transmitterPowerInMsg.isWritten() and
+                       bool(self.transmitterPowerInMsg().deviceStatus) and thermal_safe)
+            (self.startup_requested, self.startup_powered, self.startup_ready,
+             self.startup_elapsed_s) = self.startup.update(current_sim_nanos, requested, powered)
+            eligible = eligible and self.startup_ready
+        estimate = None
+        if self.modcod and self.rate_request is not None:
+            decision = self.modcod.evaluate(self.rate_request(), lambda rate: (
+                ebn0_from_cnr(cnr2, native.bandwidth, rate) if eligible else None
+            ))
+            self.modcod_profile, self.modcod_rate_bps = decision.profile, decision.rate_bps
+            self.write_rate(decision.rate_bps)
+            estimate, margin, self.margin_ok = decision.ebn0_db, decision.margin_db, bool(decision.profile)
+        elif geometric_access and native is not None and self.rate_request is not None:
+            # DownlinkHandling is configured to receive on antenna 2.
+            estimate = ebn0_from_cnr(cnr2, native.bandwidth, self.rate_request())
+            margin, self.margin_ok = self.margin_threshold.evaluate(estimate)
+        else:
+            margin, self.margin_ok = self.margin_threshold.evaluate(None)
+        self.predicted_ebn0_db = math.nan if estimate is None else estimate
+        self.margin_db = math.nan if margin is None else margin
+        active = bool(eligible and self.margin_ok)
+        self.link_active = active
         out = messaging.LinkBudgetMsgPayload()
         if native is not None:
             out.antennaName1 = str(getattr(native, "antennaName1", "spacecraft") or "spacecraft")
@@ -1111,7 +1515,7 @@ class NativeRfDownlinkGate(sysModel.SysModel):
             out.antennaState1 = int(getattr(native, "antennaState1", 2))
             out.antennaState2 = int(getattr(native, "antennaState2", 1))
             out.CNR1 = max(0.0, float(getattr(native, "CNR1", 0.0)))
-            out.CNR2 = max(0.0, float(getattr(native, "CNR2", 0.0)))
+            out.CNR2 = cnr2
         else:
             out.antennaState1 = 0
             out.antennaState2 = 0
@@ -1146,6 +1550,9 @@ class PropulsionBurnController(sysModel.SysModel):
     ) -> None:
         super().__init__()
         self.ModelTag = "project_propulsion_burn_controller"
+        self.schedule = ()
+        self.next_pulse = 0
+        self.ends = [0.] * len(on_time_s)
         self.burn_start_s = max(float(burn_start_s), 0.0)
         self.on_time_s = tuple(max(float(value), 0.0) for value in on_time_s)
         self.min_soc = max(0.0, min(float(min_soc), 1.0))
@@ -1158,6 +1565,7 @@ class PropulsionBurnController(sysModel.SysModel):
             }
         )
         self.batteryInMsg = messaging.PowerStorageStatusMsgReader()
+        self.mission_inhibit = False
         self.safeModeInMsg = messaging.DeviceStatusMsgReader()
         self.commandOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.burnStatusOutMsg = messaging.DeviceStatusMsg()
@@ -1169,6 +1577,8 @@ class PropulsionBurnController(sysModel.SysModel):
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._issued = False
         self._issued_at_s = None
+        self.next_pulse = 0
+        self.ends = [0.] * len(self.on_time_s)
         self._issued_duration_s = 0.0
         payload = messaging.THRArrayOnTimeCmdMsgPayload()
         payload.OnTimeRequest = [0.0] * len(payload.OnTimeRequest)
@@ -1182,7 +1592,16 @@ class PropulsionBurnController(sysModel.SysModel):
         safe_mode = self.safeModeInMsg()
         capacity = max(float(battery.storageCapacity), 1.0e-12)
         soc = float(battery.storageLevel) / capacity
-        permitted = int(soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        permitted = int(not self.mission_inhibit and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        if self.schedule:
+            self._issued = True
+            if self.next_pulse < len(self.schedule) and now_s + 1e-10 >= self.schedule[self.next_pulse][0]:
+                self.burn_start_s, *self.on_time_s = self.schedule[self.next_pulse]
+                self.next_pulse += 1
+                self._issued = not permitted
+        if self.mission_inhibit and now_s >= self.burn_start_s:
+            # Consume an inhibited scheduled request rather than firing it on exit from safe mode.
+            self._issued = True
         _write_status(self.permissionStatusOutMsg, permitted, current_sim_nanos, self.moduleID)
         if not self._issued and now_s + 1.0e-12 >= self.burn_start_s and permitted:
             impulse_ratio = 1.0
@@ -1207,7 +1626,12 @@ class PropulsionBurnController(sysModel.SysModel):
             payload = messaging.THRArrayOnTimeCmdMsgPayload()
             values = list(payload.OnTimeRequest)
             for index, value in enumerate(self.on_time_s[: len(values)]):
-                values[index] = value * impulse_ratio
+                if self.schedule:
+                    if value:
+                        self.ends[index] = now_s + value * impulse_ratio
+                    values[index] = max(0., self.ends[index] - now_s)
+                else:
+                    values[index] = value * impulse_ratio
             payload.OnTimeRequest = values
             self.commandOutMsg.write(payload, current_sim_nanos, self.moduleID)
             self._issued = True

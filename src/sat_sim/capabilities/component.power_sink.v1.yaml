@@ -28,6 +28,10 @@ modes:
     supported: true
     degradation_types: [load_drift, efficiency_decay]
 parameters:
+  mode_power_w: {type: object, label: 各模式功率表, unit: W, required: false}
+  startup_power_w: {type: number, label: 启动功率, unit: W, required: false, min: 0}
+  startup_duration_s: {type: number, label: 启动持续时间, unit: s, required: false, min: 0, default: 0}
+  mode_profile: {type: 'array[string]', unit: none, required: false}
   base_w:
     type: number
     unit: W

@@ -389,13 +389,14 @@ def build_simple_antenna_native(config: SimpleAntennaNativeConfig):
     return antenna
 
 
-def seed_simple_antenna_environment(antenna, environment: str, *, operating_mode: str = "rxtx", available: bool = True) -> None:
+def seed_simple_antenna_environment(antenna, environment: str, *, operating_mode: str = "rxtx", available: bool = True,
+                                    frequency_hz: float | None = None, position_from_planet_m=None) -> None:
     """Seed ``AntennaLogMsg.environment`` before ``LinkBudget.Reset``.
 
     Basilisk LinkBudget classifies a link as space-space or space-ground during
     Reset, before scheduled SimpleAntenna modules publish their first samples.
-    Pre-seeding only the placement/state fields prevents a transient zero
-    payload from permanently selecting the wrong pointing-loss branch.
+    The ground carrier frequency and station radius also feed the atmospheric
+    absorption table, which Basilisk computes once at reset.
     """
     require_basilisk()
     normalized = str(environment).strip().lower()
@@ -404,6 +405,10 @@ def seed_simple_antenna_environment(antenna, environment: str, *, operating_mode
         raise ValueError(f"unsupported antenna environment: {environment!r}")
     payload = _messaging.AntennaLogMsgPayload()
     payload.environment = int(environment_values[normalized])
+    if frequency_hz is not None:
+        payload.frequency = float(frequency_hz)
+    if position_from_planet_m is not None:
+        payload.r_AP_N = list(position_from_planet_m)
     payload.antennaState = _antenna_state_value(operating_mode, available=available)
     antenna.antennaOutMsg.write(payload)
 

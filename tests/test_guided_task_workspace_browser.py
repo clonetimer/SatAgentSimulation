@@ -437,7 +437,7 @@ def test_guided_single_component_shortcut_selects_verified_native_reaction_wheel
             assert backend.locator("option").count() == 2
             assert "Basilisk 原生物理" in backend.locator('option[value="basilisk_native"]').inner_text()
 
-            wheels = form.locator('[data-field-path="parameters.values.num_wheels"] input')
+            wheels = form.locator('[data-field-path="parameters.values.num_wheels"] select')
             assert wheels.input_value() == "1"
             torque = form.locator('[data-field-path="parameters.values.max_motor_torque_nm"] input')
             assert float(torque.input_value()) == pytest.approx(0.005)

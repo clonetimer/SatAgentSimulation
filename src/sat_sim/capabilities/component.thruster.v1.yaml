@@ -30,7 +30,7 @@ parameters:
     unit: none
     default: project_reference
     required: false
-    description: Native mode records one nominal contiguous burn or an all-zero control on a single-thruster spacecraft and fuel tank fixture. Preflight reserves one native step of fuel flow for burn transitions. Positive burns require a per-step tank mass decrement large enough to bound cumulative rounding to one fuel step. Faults, degradation and constraints require project_reference.
+    description: Native mode records one nominal contiguous burn or an all-zero control on a single-thruster spacecraft and fuel tank fixture. Optional valve delays and thrust ramps shape the native pulse. Preflight reserves one native step of fuel flow for transitions. Positive burns require a per-step tank mass decrement large enough to bound cumulative rounding to one fuel step. Faults, degradation and constraints require project_reference.
   native_step_s:
     type: number
     unit: s
@@ -39,6 +39,10 @@ parameters:
     default: 0.01
     description: Native physics and recorder period. Standard simulation and solver integration steps must match this value after nanosecond rounding. A canonical TaskSpec with no integration step infers sample_s. Set the integration step explicitly when sampling more slowly. The task period and compiled burn duration must round-trip through native seconds. Sample and burn intervals must span complete native steps. Up to 100000 native steps per run.
   thrust_n: {type: number, unit: N, required: false, default: 1.0, min: 0.0}
+  valve_open_delay_s: {type: number, label: 阀门开启延迟, unit: s, required: false, min: 0, input_hint: 点火指令须持续到开启延迟结束。}
+  valve_close_delay_s: {type: number, label: 阀门关闭延迟, unit: s, required: false, min: 0}
+  thrust_rise_time_s: {type: number, label: 推力上升时间, unit: s, required: false, min: 0, input_hint: 从零线性升至额定推力的时间。}
+  thrust_fall_time_s: {type: number, label: 推力关断时间, unit: s, required: false, min: 0, input_hint: 从额定推力线性降至零的时间。}
   isp_s: {type: number, unit: s, required: false, default: 280.0, min: 0.000001}
   on_time_s: {type: number, unit: s, required: false, default: 0.1, min: 0.0}
   on_time_profile_s: {type: "array[number]", unit: s, required: false}
@@ -47,6 +51,8 @@ simulation_parameters:
   sample_s: {unit: s, required: true, min: 0.001}
 outputs:
   trace:
+  - {name: propulsion.thruster.actual_thrust_n, unit: N, dtype: number}
+  - {name: propulsion.thruster.interval_mean_thrust_n, unit: N, dtype: number}
   - name: propulsion.thruster.cumulative_impulse_ns
     unit: N*s
     dtype: number
@@ -91,7 +97,7 @@ source_binding:
   uses_legacy_runner: false
   basilisk_required: false
 fidelity_level: basic
-known_physics_limits: [Ideal constant-thrust pulse model; no plume or valve transient dynamics.]
+known_physics_limits: [Project-reference valve transport delays and linear thrust ramps with constant specific impulse; no plume or chamber pressure dynamics.]
 lifecycle:
   status: active
   replacement: null
@@ -106,3 +112,16 @@ integration_contract:
   implementation_class: project_deterministic_model
   couplings: {supported: [], unsupported: ["*"]}
   limitations: [Native mode uses a free 10 kg carrier with 1 kg initial propellant and a 2 kg tank capacity as a test fixture. Spacecraft installation geometry and mission coupling are outside the component contract.]
+
+backend_profiles:
+  project_reference:
+    parameter_names: [physics_backend, thrust_n, isp_s, on_time_s, on_time_profile_s, valve_open_delay_s, valve_close_delay_s, thrust_rise_time_s, thrust_fall_time_s]
+  basilisk_native:
+    modes: {nominal: {supported: true}}
+    parameter_names: [physics_backend, native_step_s, thrust_n, isp_s, on_time_s, on_time_profile_s, valve_open_delay_s, valve_close_delay_s, thrust_rise_time_s, thrust_fall_time_s]
+    parameter_overrides:
+      on_time_profile_s: {input_hint: 各采样周期的开机时长须按积分步长对齐，整段仿真支持一次连续点火。}
+    simulation_parameters:
+      duration_s: {unit: s, required: true, default: 10}
+      sample_s: {unit: s, required: true, default: 0.1}
+      solver.step_s: {unit: s, default: 0.01}

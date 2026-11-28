@@ -27,8 +27,6 @@ class NativeSrpSelection:
             raise ValueError("NATIVE_SRP_MODEL_UNSUPPORTED")
         if model == "disabled":
             return cls("disabled", None, None)
-        if adcs_only:
-            raise ValueError("NATIVE_SRP_REQUIRES_WHOLE_SPACECRAFT")
         if environment_profile != "spice_wmm":
             raise ValueError("NATIVE_SRP_REQUIRES_SPICE_WMM")
         if values.get("srp_reference_area_m2") is None or values.get("srp_coefficient_reflection") is None:

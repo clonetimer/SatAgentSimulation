@@ -37,6 +37,21 @@ modes:
     supported: true
     degradation_types: [energy_margin_degradation]
 parameters:
+  pdu_initial_off_branches: {type: "array[string]", label: 初始断开的支路, required: false}
+  pdu_branch_power_limits_w: {type: object, label: 支路功率上限, unit: W, required: false}
+  pdu_restore_order: {type: "array[string]", label: 支路恢复顺序, required: false}
+  pdu_restore_delay_s: {type: number, label: 逐支路恢复延时, unit: s, min: 0, required: false}
+  battery_charge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  battery_discharge_efficiency: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  battery_max_charge_power_w: {type: number, label: 最大充电功率, unit: W, required: false, min: 0}
+  battery_max_discharge_power_w: {type: number, label: 最大放电功率, unit: W, required: false, min: 0}
+  min_soc: {type: number, unit: ratio, required: false, default: 0, min: 0, max: 1}
+  max_soc: {type: number, unit: ratio, required: false, default: 1, min: 0, max: 1}
+  adcs_min_soc: {type: number, unit: ratio, required: false, default: 0.2, min: 0, max: 1}
+  heater_min_soc: {type: number, unit: ratio, required: false, default: 0.3, min: 0, max: 1}
+  recovery_soc: {type: number, unit: ratio, required: false, default: 0.65, min: 0, max: 1}
+  heater_power_w: {type: number, unit: W, required: false, default: 0, min: 0}
+  use_simple_solar_panel: {type: boolean, default: true, required: false}
   battery_capacity_wh:
     type: number
     unit: Wh
@@ -63,6 +78,13 @@ parameters:
     default: 0.25
     min: 0.0
     max: 1.0
+  power_sink_branch: {type: string, label: 功率负载接入支路, default: "off", enum: ["off", bus, adcs, payload, comm, heater], enum_labels: {"off": 未安装, bus: 平台, adcs: 姿控, payload: 载荷, comm: 通信, heater: 热控}}
+  power_sink_mode: {type: string, label: 功率负载试验模式, default: standby, enum: [standby, observation, downlink, safe, nominal], enum_labels: {standby: 待机, observation: 观测, downlink: 数传, safe: 安全, nominal: 标称}}
+  power_sink_base_w: {type: number, label: 基础功率, unit: W, required: false, min: 0}
+  power_sink_nominal_power_w: {type: number, label: 标称功率, unit: W, required: false, min: 0}
+  power_sink_mode_power_w: {type: object, label: 各模式功率表, unit: W, required: false}
+  power_sink_startup_power_w: {type: number, label: 启动功率, unit: W, required: false, min: 0}
+  power_sink_startup_duration_s: {type: number, label: 启动持续时间, unit: s, required: false, min: 0}
   bus_power_w:
     type: number
     unit: W
@@ -117,7 +139,31 @@ time_grid:
   duration_field: simulation.duration_s
   sample_field: simulation.sample_s
 outputs:
+  trace_metadata:
+    eps.pdu.branch_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_requested_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_delivered_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_limited_power_w: {unit: W, dtype: number}
+    eps.battery.terminal_power_w: {unit: W, dtype: number}
+    eps.battery.rejected_charge_w: {unit: W, dtype: number}
+    eps.battery.unserved_demand_w: {unit: W, dtype: number}
   trace_fields:
+  - eps.pdu.adcs_enabled
+  - eps.pdu.comm_enabled
+  - eps.pdu.heater_enabled
+  - eps.pdu.payload_enabled
   - time_s
   - eps.battery_storage_j
   - eps.battery_capacity_j
@@ -129,10 +175,31 @@ outputs:
   - eps.bus_load_w
   - eps.payload_load_enabled_w
   - eps.pdu_payload_channel_enabled
+  - eps.pdu_charge_recovery_required
   - eps.pdu_shed_reason
   - eps.adcs_load_enabled_w
   - eps.comm_load_enabled_w
   - eps.net_power_w
+  - eps.pdu.branch_limited_power_w
+  - eps.pdu.bus_requested_power_w
+  - eps.pdu.bus_delivered_power_w
+  - eps.pdu.bus_limited_power_w
+  - eps.pdu.adcs_requested_power_w
+  - eps.pdu.adcs_delivered_power_w
+  - eps.pdu.adcs_limited_power_w
+  - eps.pdu.payload_requested_power_w
+  - eps.pdu.payload_delivered_power_w
+  - eps.pdu.payload_limited_power_w
+  - eps.pdu.comm_requested_power_w
+  - eps.pdu.comm_delivered_power_w
+  - eps.pdu.comm_limited_power_w
+  - eps.pdu.heater_requested_power_w
+  - eps.pdu.heater_delivered_power_w
+  - eps.pdu.heater_limited_power_w
+  - eps.battery.terminal_power_w
+  - eps.battery.rejected_charge_w
+  - eps.battery.unserved_demand_w
+  - eps.power_sink.demand_w
   - eps.load_shed_active
   qoi:
   - runtime_truth_status

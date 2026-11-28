@@ -16,6 +16,7 @@ implementation:
   model_modules:
   - components.data_queue.builder
   - components.data_queue.model
+  - components.data_queue.multi_queue
   legacy_demo_runner: components.data_queue.runner
   uses_legacy_runner: false
   basilisk_required: false
@@ -29,6 +30,23 @@ modes:
     supported: true
     degradation_types: [throughput_decay, packet_error_growth]
 parameters:
+  queue_streams: {type: 'array[array[number]]', label: 多队列配置, unit: none, required: false}
+  queue_scheduler:
+    type: string
+    label: 下传调度
+    unit: none
+    default: strict_priority
+    enum: [strict_priority, round_robin]
+    enum_labels: {strict_priority: 严格优先级, round_robin: 轮询}
+    input_hint: 优先级 1 最高，同级按队列编号排序。轮询时，数据包逐包轮转，连续流平分链路带宽。
+  queue_overflow_policy:
+    type: string
+    label: 溢出策略
+    unit: none
+    default: drop_newest
+    enum: [drop_newest, drop_oldest]
+    enum_labels: {drop_newest: 丢弃最新数据, drop_oldest: 丢弃最旧数据}
+  packet_size_bits: {type: integer, label: 固定包长, unit: bit, min: 1, required: false, input_hint: 留空时采用连续比特流。}
   capacity_bits:
     type: number
     unit: bit
@@ -101,6 +119,25 @@ time_grid:
   sample_field: simulation.sample_s
 outputs:
   trace:
+  - {name: comm.data_queue.slot_progress_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_1.queue_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_1.downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_1.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_1.evicted_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_2.queue_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_2.downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_2.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_2.evicted_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_3.queue_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_3.downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_3.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_3.evicted_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_4.queue_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_4.downlinked_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_4.rejected_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.stream_4.evicted_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.assembly_bits, unit: bit, dtype: number}
+  - {name: comm.data_queue.transmit_progress_bits, unit: bit, dtype: number}
   - name: task_id
     unit: none
     dtype: string
@@ -176,6 +213,7 @@ source_binding:
   source_modules:
   - components.data_queue.builder
   - components.data_queue.model
+  - components.data_queue.multi_queue
   public_api:
   - build_nominal_data_queue_config
   - DataQueueState

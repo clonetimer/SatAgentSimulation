@@ -6,12 +6,13 @@ from .schemas import BatteryNativeConfig
 import csv
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Iterable
 
 from .model import (
     apply_battery_config_faults,
+    battery_terminal_power_w,
     build_nominal_battery_config,
     initialize_battery,
     simulate_battery_power_profile,
@@ -104,6 +105,73 @@ def build_simple_battery(
 def attach_power_nodes_to_battery(battery, node_msgs: Iterable[object]) -> None:
     for msg in node_msgs:
         battery.addPowerNodeToModel(msg)
+
+
+def build_installed_battery(model_tag: str, config: BatteryConfig):
+    """Use the stock storage module for its native contract, or schedule the component law."""
+    if not 0 <= config.min_soc <= config.max_soc <= 1:
+        raise ValueError("battery SOC bounds must satisfy 0 <= minimum <= maximum <= 1")
+    if not all(0 <= value <= 1 for value in (config.charge_efficiency, config.discharge_efficiency)):
+        raise ValueError("battery efficiencies must lie in [0,1]")
+    if not all(value >= 0. for value in (config.max_charge_power_w, config.max_discharge_power_w)):
+        raise ValueError("battery charge and discharge limits must be nonnegative")
+    if ((config.min_soc, config.max_soc, config.charge_efficiency, config.discharge_efficiency) == (0, 1, 1, 1)
+            and not any(map(math.isfinite, (config.max_charge_power_w, config.max_discharge_power_w)))):
+        return build_simple_battery(model_tag, config.capacity_wh, config.initial_soc)
+    require_basilisk_battery()
+    return ComponentBatteryStorage(model_tag, config)
+
+
+class ComponentBatteryStorage(_sysModel.SysModel if _sysModel else object):
+    """Basilisk message adapter around the existing component battery state update."""
+
+    def __init__(self, tag, config):
+        super().__init__()
+        self.ModelTag = tag
+        # Installed storage accepts power bounds directly at the battery terminals.
+        self.config = replace(config, max_charge_current_a=math.inf)
+        self.storageCapacity = config.capacity_wh * 3600
+        self.state = initialize_battery(config)
+        self.storedCharge_Init = self.state.storage_wh * 3600
+        self.nodes = []
+        self.batPowerOutMsg = _messaging.PowerStorageStatusMsg()
+        self.batteryFaultInMsg = _messaging.PowerStorageFaultMsgReader()
+        self.previous_ns = 0
+        self.terminal_power_w = self.rejected_charge_w = self.unserved_demand_w = 0.
+
+    def recorder(self, period):
+        return self.logger(("terminal_power_w", "rejected_charge_w", "unserved_demand_w"), period)
+
+    def addPowerNodeToModel(self, msg):
+        self.nodes.append(msg)
+
+    def Reset(self, current_ns):
+        self.previous_ns = current_ns
+        self.state = initialize_battery(self.config)
+        self.terminal_power_w = self.rejected_charge_w = self.unserved_demand_w = 0.
+
+    def UpdateState(self, current_ns):
+        capacity = self.storageCapacity
+        if self.batteryFaultInMsg.isLinked():
+            capacity *= self.batteryFaultInMsg().faultCapacityRatio
+        wh = capacity / 3600
+        if wh != self.state.capacity_wh:
+            stored = max(wh * self.config.min_soc, min(wh * self.config.max_soc, self.state.storage_wh))
+            self.state = BatteryState(stored, wh, stored / wh if wh else 0, self.state.shunt_dissipated_wh)
+        power = sum(node.read().netPower for node in self.nodes)
+        if current_ns > self.previous_ns:
+            dt = (current_ns - self.previous_ns) * 1e-9
+            before_wh = self.state.storage_wh
+            self.state = step_battery(self.state, self.config, power, dt)
+            self.terminal_power_w = battery_terminal_power_w(self.config, before_wh, self.state.storage_wh, dt)
+            self.rejected_charge_w = max(0., power - self.terminal_power_w) if power > 0. else 0.
+            self.unserved_demand_w = max(0., self.terminal_power_w - power) if power < 0. else 0.
+        self.previous_ns = current_ns
+        status = _messaging.PowerStorageStatusMsgPayload()
+        status.storageCapacity = capacity
+        status.storageLevel = self.state.storage_wh * 3600
+        status.currentNetPower = power
+        self.batPowerOutMsg.write(status, current_ns, self.moduleID)
 
 
 def run_battery_native_case(config: BatteryNativeConfig | None = None) -> tuple[BatteryNativeSummary, tuple[BatteryNativeTraceRow, ...]]:

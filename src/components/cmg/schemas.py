@@ -16,6 +16,8 @@ class SingleGimbalCmgConfig:
     gimbal_axis_b: tuple = (0, 0, 1)
     gimbal_rate_limit_rad_s: float | None = 1.0
     wheel_speed_limit_rad_s: float | None = 100.0
+    gimbal_travel_limit_rad: float | None = None
+    gimbal_accel_limit_rad_s2: float | None = None
 
 
 @dataclass(frozen=True)
