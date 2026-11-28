@@ -27,7 +27,16 @@ def test_interactive_feature_flag_is_off_by_default(monkeypatch: pytest.MonkeyPa
 
 
 def test_models_validate_against_public_schemas() -> None:
-    session = InteractiveSessionSpec(session_id="session-1", capability_id="whole_spacecraft.bsksim_foundation.v1", task_spec={})
+    session = InteractiveSessionSpec(
+        session_id="session-1",
+        capability_id="whole_spacecraft.unified_native.v1",
+        task_spec={"parameters": {"values": {"rw_viscous_friction_nms": 0.001}}},
+        configuration_preview=[{
+            "key": "rw_viscous_friction_nms", "level": "单机", "name": "黏性摩擦系数",
+            "value": 0.001, "display": "0.001 N·m·s/rad",
+            "source": "inherited", "device": "反作用轮",
+        }],
+    )
     command = Telecommand(
         command_id="command-1",
         session_id=session.session_id,

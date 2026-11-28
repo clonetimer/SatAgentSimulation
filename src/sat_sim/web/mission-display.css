@@ -7,11 +7,13 @@
 }
 .wizard-shell .wizard-header {
   position: relative; isolation: isolate; grid-column: 1/-1; overflow: hidden;
+  border-radius: 13px 13px 0 0;
   margin: 0; padding: 24px clamp(20px,3vw,44px); min-height: 112px;
   display: flex; flex-flow: row wrap; justify-content: space-between; gap: 12px;
   background: #102a40; color: white; border: 0;
 }
 .wizard-shell[data-step="welcome"] .wizard-header { min-height: 175px; }
+.wizard-shell[data-step="mode"] { overflow: visible; }
 .mission-heading { z-index: 1; }
 .wizard-header .mission-heading h1 { color:#a9c9d5; font-size:14px; letter-spacing:.08em; margin:0 0 5px; }
 .wizard-header #missionCurrentStep { color:white; font-size:clamp(22px,3vw,38px); font-weight:670; line-height:1.2; letter-spacing:-.04em; }
@@ -74,6 +76,7 @@
 #wizardOptions[data-step=welcome] [data-wizard-goal]:not([data-creation-method]) { display:flex; align-items:center; min-height:44px; padding:8px; flex-wrap:wrap; }
 #wizardOptions[data-step=welcome] [data-wizard-goal]:not([data-creation-method]) > small { display:none; }
 #wizardOptions[data-step=level],#wizardOptions[data-step=mode] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#wizardOptions[data-step=mode] > [data-wizard-resume] { grid-column:1/-1; overflow-wrap:anywhere; }
 #wizardOptions :is([data-wizard-mode],[data-wizard-level]) { gap:9px; padding:16px; }
 #wizardOptions :is([data-wizard-mode],[data-wizard-level]) .mission-glyph { width:44px;height:44px;background:var(--panel-2);border-radius:10px;font-size:25px; }
 .sampling-plan { grid-column:1/-1; margin:0; padding:12px 15px; color:var(--text); border:1px solid var(--line); border-radius:8px; }

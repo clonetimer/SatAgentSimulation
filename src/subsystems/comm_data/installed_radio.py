@@ -10,7 +10,6 @@ from components.antenna.builder import compute_antenna_gain
 from components.antenna.rf_response import antenna_response
 from components.antenna.schemas import AntennaConfig
 from components.ground_station.availability import station_availability, station_windows
-from components.ground_station.schemas import GroundAccessNativeConfig
 from components.ground_station.receiver import passband_fraction, receiver_overrides
 from components.link_budget.builder import compute_link_budget
 from components.link_budget.margin import link_margin_settings
@@ -20,32 +19,7 @@ from components.transmitter.modcod import MODCOD_QUANTITIES, ModcodController, m
 from components.transmitter.schemas import TransmitterConfig
 
 
-def station_config(values):
-    return GroundAccessNativeConfig(
-        ground_lat_rad=math.radians(values.get("rf_ground_lat_deg", 0.0)),
-        ground_lon_rad=math.radians(values.get("rf_ground_lon_deg", 0.0)),
-        ground_alt_m=values.get("rf_ground_alt_m", 0.0),
-        minimum_elevation_rad=math.radians(values.get("rf_min_elevation_deg", 0.0)),
-        maximum_range_m=values.get("rf_max_range_m", 2_500_000.0),
-    )
-
-
-def station_configs(values):
-    network = values.get("rf_station_network")
-    if network is None:
-        return (station_config(values),)
-    if not isinstance(network, (list, tuple)) or not 2 <= len(network) <= 4:
-        raise ValueError("装机地面站数量须为 2 至 4")
-    for row in network:
-        if (not isinstance(row, (list, tuple)) or len(row) != 5
-                or not all(type(x) in (int, float) and math.isfinite(x) for x in row)
-                or not (-90 <= row[0] <= 90 and -180 <= row[1] <= 180 and row[2] >= 0
-                        and 0 <= row[3] <= 90 and row[4] >= 0)):
-            raise ValueError("装机地面站的经纬度、海拔、最低仰角或最大斜距超出范围")
-    return tuple(GroundAccessNativeConfig(
-        ground_lat_rad=math.radians(lat), ground_lon_rad=math.radians(lon), ground_alt_m=alt,
-        minimum_elevation_rad=math.radians(elevation), maximum_range_m=distance,
-    ) for lat, lon, alt, elevation, distance in network)
+from .configuration import station_config, station_configs  # noqa: F401
 
 
 def station_trace(log, index):

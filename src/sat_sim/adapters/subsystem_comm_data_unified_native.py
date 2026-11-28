@@ -61,8 +61,8 @@ def comm_data_configuration(values, duration_s, step_s):
     from components.transmitter.modcod import FEC_DELIVERY_KEY, MODCOD_KEYS, WAVEFORM_KEY, modcod_settings
     from components.transmitter.startup import STARTUP_KEY, transmitter_startup_delay
     from subsystems.comm_data.schemas import CommDataBasiliskConfig
-    from subsystems.comm_data.installed_queues import queue_routing
-    from subsystems.comm_data.installed_storage import (
+    from subsystems.comm_data.configuration import queue_routing
+    from subsystems.comm_data.configuration import (
         installed_storage_settings, partition_settings, storage_policy, storage_rate_limits,
     )
 
@@ -127,9 +127,10 @@ class CommDataUnifiedNativeAdapter:
             modcod_settings(_values(spec))
         except ValueError as exc:
             issues.append(ValidationIssue("error", "$.parameters.values.rf_modcod_mode", str(exc), "range"))
-        from subsystems.comm_data.installed_radio import station_configs, station_windows
-        from subsystems.comm_data.installed_storage import installed_storage_settings, partition_settings, storage_policy
-        from subsystems.comm_data.installed_queues import queue_routing
+        from components.ground_station.availability import station_windows
+        from subsystems.comm_data.configuration import station_configs
+        from subsystems.comm_data.configuration import installed_storage_settings, partition_settings, storage_policy
+        from subsystems.comm_data.configuration import queue_routing
         try:
             stations = station_configs(_values(spec))
         except ValueError as exc:
@@ -155,7 +156,7 @@ class CommDataUnifiedNativeAdapter:
             except ValueError as exc:
                 issues.append(ValidationIssue("error", "$.parameters.values.storage_queue_routes", str(exc), "range"))
             else:
-                from subsystems.comm_data.fec_delivery import delivery_settings
+                from subsystems.comm_data.configuration import delivery_settings
                 try:
                     delivery_settings(_values(spec), routing.packet_bits if routing else None)
                 except ValueError as exc:

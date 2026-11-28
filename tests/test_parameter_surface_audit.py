@@ -97,7 +97,7 @@ def test_native_and_continuous_gaps_are_exposed_not_misreported_as_passed_physic
         assert key not in whole['native_source_keys_missing_whole_registry']
     assert "rw_configuration" not in whole["native_source_keys_missing_whole_registry"]
     assert "rw_friction_mode" not in whole["native_source_keys_missing_whole_registry"]
-    assert "gyro_base_noise_std_rad_s" in whole["native_source_keys_missing_whole_registry"]
+    assert "gyro_base_noise_std_rad_s" not in whole["native_source_keys_missing_whole_registry"]
     assert "rw_motor_current_limit_a" not in whole["native_source_keys_missing_whole_registry"]
     assert "rw_motor_torque_constant_nm_per_a" not in whole["native_source_keys_missing_whole_registry"]
     assert "adcs_drive_efficiency" not in whole["native_source_keys_missing_whole_registry"]

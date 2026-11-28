@@ -1,54 +1,10 @@
 """Work-conserving queue scheduling against the native downlink's actual drain."""
-from dataclasses import dataclass
 import math
 
-from components.data_queue.multi_queue import (
-    OVERFLOW_POLICIES, SCHEDULERS, allocate_downlink, overflow_losses,
-)
+from components.data_queue.multi_queue import allocate_downlink, overflow_losses
 from components.onboard_storage.builder import OnboardStorageState
+from .configuration import QueueRouting, queue_routing  # noqa: F401
 from .installed_storage import InstalledStoragePartitions
-
-
-@dataclass(frozen=True)
-class QueueRouting:
-    priorities: tuple
-    capacities: tuple
-    weights: tuple
-    scheduler: str
-    overflow: str
-    packet_bits: int | None = None
-
-
-def queue_routing(values, partitions):
-    streams = values.get("storage_queue_routes")
-    packet_bits = values.get("storage_queue_packet_size_bits")
-    if streams is None:
-        if packet_bits is not None:
-            raise ValueError("设置固定包长前须配置下传队列")
-        return None
-    if packet_bits is not None and (type(packet_bits) is not int or packet_bits <= 0):
-        raise ValueError("固定包长须为正整数")
-    if partitions is None or not isinstance(streams, (list, tuple)) or len(streams) != len(partitions[0]):
-        raise ValueError("请先配置分区，每个分区须对应一条队列")
-    priorities, capacities, weights = [], [], []
-    for row, partition in zip(streams, partitions[0], strict=True):
-        if (not isinstance(row, (list, tuple)) or len(row) != 3
-                or not all(type(value) in (int, float) and math.isfinite(value) for value in row)
-                or row[0] not in (1, 2, 3, 4) or not partition[1] <= row[1] <= partition[0]
-                or not 0 <= row[2] <= 100):
-            raise ValueError("优先级须为 1 至 4，队列容量须在分区初始占用和分区容量之间，载荷分流权重须为 0 至 100")
-        priorities.append(row[0])
-        capacities.append(row[1])
-        weights.append(row[2])
-    total = sum(weights)
-    if total <= 0:
-        raise ValueError("至少一条队列的载荷分流权重须大于 0")
-    scheduler = values.get("storage_queue_scheduler", "strict_priority")
-    overflow = values.get("storage_queue_overflow_policy", "drop_newest")
-    if scheduler not in SCHEDULERS or overflow not in OVERFLOW_POLICIES:
-        raise ValueError("未知的下传调度或溢出策略")
-    return QueueRouting(tuple(priorities), tuple(capacities), tuple(weight / total for weight in weights),
-                        scheduler, overflow, packet_bits)
 
 
 QUEUE_COUNTERS = ("queue_bits", "downlinked_bits", "rejected_bits", "evicted_bits")

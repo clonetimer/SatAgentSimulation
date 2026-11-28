@@ -936,7 +936,7 @@ def _build_unified_rows(
         position = state.r_BN_N[index]
         attitude_truth = _attitude_truth_from_mrp(state.sigma_BN[index])
         row: dict[str, Any] = {
-            "time_s": float(nanos) * 1.0e-9,
+            "time_s": float(nanos) / 1.0e9,
             "orbit.radius_m": _norm3(position),
             "orbit.phase_rad": math.atan2(float(position[1]), float(position[0])),
             "orbit.eclipse_factor": float(recorder_map["eclipse"].shadowFactor[index]),
@@ -1226,7 +1226,7 @@ def _build_unified_rows(
         )
         if switch_reason is not None:
             row["adcs.actuator.switch_reason_code"] = int(switch_reason.deviceStatus[index])
-            row["adcs.actuator.switch_time_s"] = float(switch_times[index]) * 1e-9
+            row["adcs.actuator.switch_time_s"] = float(switch_times[index]) / 1.0e9
             row["adcs.actuator.automatic_enabled"] = bool(recorder_map["actuator_automatic"].deviceStatus[index])
         row["label.fault_active"] = bool(recorder_map["event_fault"].deviceStatus[index])
         row["label.degradation_active"] = bool(recorder_map["event_degradation"].deviceStatus[index])
@@ -4641,9 +4641,10 @@ class _BaseUnifiedAdapter:
                 modcod_settings(values)
             except ValueError as exc:
                 issues.append(ValidationIssue("error", "$.parameters.values.rf_modcod_mode", str(exc), "range"))
-            from subsystems.comm_data.installed_radio import station_configs, station_windows
-            from subsystems.comm_data.installed_storage import installed_storage_settings, partition_settings, storage_policy
-            from subsystems.comm_data.installed_queues import queue_routing
+            from components.ground_station.availability import station_windows
+            from subsystems.comm_data.configuration import station_configs
+            from subsystems.comm_data.configuration import installed_storage_settings, partition_settings, storage_policy
+            from subsystems.comm_data.configuration import queue_routing
             try:
                 stations = station_configs(values)
             except ValueError as exc:
@@ -4670,7 +4671,7 @@ class _BaseUnifiedAdapter:
                 except ValueError as exc:
                     issues.append(ValidationIssue("error", "$.parameters.values.storage_queue_routes", str(exc), "range"))
                 else:
-                    from subsystems.comm_data.fec_delivery import delivery_settings
+                    from subsystems.comm_data.configuration import delivery_settings
                     from components.transmitter.modcod import FEC_DELIVERY_KEY
                     try:
                         delivery_settings(values, routing.packet_bits if routing else None)

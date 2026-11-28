@@ -7,9 +7,9 @@ import math
 from Basilisk.architecture import messaging, sysModel
 from components.transmitter.baseband import SYMBOLS
 from components.transmitter.fec import TAIL_BITS
-from components.transmitter.modcod import FEC_DELIVERY_KEY, PROFILES
+from components.transmitter.modcod import PROFILES
 from .ground_packet_receiver import COUNTERS as RECEIVER_COUNTERS, DETAILS as RECEIVER_DETAILS, GroundPacketReceiver
-from .packet_waveform import decode_packet, selected_waveform_packet
+from .packet_waveform import decode_packet
 
 
 COUNTERS = (
@@ -36,52 +36,7 @@ class Packet:
     resolved: bool = False
 
 
-def delivery_settings(values, queue_packets=None):
-    packet = queue_packets or values.get("downlink_packet_size_bits", 256)
-    retries = values.get("downlink_max_retransmissions", 10)
-    if values.get(FEC_DELIVERY_KEY):
-        selected_waveform_packet(values)
-        if type(packet) not in (int, float) or not math.isfinite(packet) or packet < 1 or int(packet) != packet:
-            raise ValueError("业务纠错的分包长度须为正整数")
-        if type(retries) is not int or retries < 0:
-            raise ValueError("业务纠错的最大重传次数须为非负整数")
-        delay = values.get("downlink_feedback_delay_s", 0.0)
-        timeout = values.get("downlink_retransmission_timeout_s", 1.0)
-        if not all(type(value) in (int, float) and math.isfinite(value) for value in (delay, timeout)):
-            raise ValueError("确认延时与重传超时须为有限数值")
-        if delay < 0 or timeout <= 0:
-            raise ValueError("确认延时须大于等于零，重传超时须大于零")
-        window = values.get("downlink_window_size", 1)
-        if type(window) is not int or not 1 <= window <= 256:
-            raise ValueError("下传窗口大小须为 1 至 256 个包")
-        first_failure = values.get("downlink_fail_first_sequence", 0)
-        ack_loss = values.get("downlink_lose_first_ack_sequence", 0)
-        if not all(type(value) is int and value >= 0 for value in (first_failure, ack_loss)):
-            raise ValueError("故障包序号须为非负整数，0 表示关闭")
-        capacity = values.get("downlink_ground_buffer_packets", 256)
-        gap_wait = values.get("downlink_ground_gap_wait_s", 0.0)
-        missing = values.get("downlink_missing_sequence", 0)
-        if type(capacity) is not int or not 0 <= capacity <= 256:
-            raise ValueError("地面乱序缓存上限须为 0 至 256 个包")
-        if type(gap_wait) not in (int, float) or not math.isfinite(gap_wait) or gap_wait < 0:
-            raise ValueError("缺包等待超时须为非负有限数值，0 表示关闭")
-        if type(missing) is not int or missing < 0:
-            raise ValueError("持续丢失包序号须为非负整数，0 表示关闭")
-        flow_control = values.get("downlink_ground_flow_control", False)
-        if type(flow_control) is not bool:
-            raise ValueError("地面接收流控须为启用或关闭")
-        probe_interval = values.get("downlink_window_probe_interval_s", 0.0)
-        drop_reopen = values.get("downlink_drop_first_window_reopen", False)
-        if (type(probe_interval) not in (int, float) or not math.isfinite(probe_interval)
-                or (probe_interval != 0 and probe_interval < 0.000001)):
-            raise ValueError("零窗口探测间隔须为 0 或至少 0.000001 秒")
-        if type(drop_reopen) is not bool:
-            raise ValueError("首次恢复窗口通告丢失须为启用或关闭")
-        if not flow_control and (probe_interval or drop_reopen):
-            raise ValueError("零窗口探测和通告丢失工况须先启用地面接收流控")
-        return (int(packet), retries, delay, timeout, window, first_failure, ack_loss, capacity,
-                gap_wait, missing, flow_control, probe_interval, drop_reopen)
-    return None
+from .configuration import delivery_settings  # noqa: F401
 
 
 def delivery_trace(log, index, backlog):

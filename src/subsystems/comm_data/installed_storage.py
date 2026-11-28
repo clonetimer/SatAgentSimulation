@@ -1,7 +1,6 @@
 """Installed storage partitions connected to the payload and native downlink."""
 from dataclasses import replace
 import math
-from sys import float_info
 
 from Basilisk.architecture import messaging, sysModel
 
@@ -9,52 +8,7 @@ from components.onboard_storage.builder import OnboardStorageState, initial_data
 from components.onboard_storage.schemas import OnboardStorageConfig
 
 
-def partition_settings(values):
-    rows = values.get("storage_partitions")
-    if rows is None:
-        return None
-    if not isinstance(rows, (list, tuple)) or not 2 <= len(rows) <= 4:
-        raise ValueError("请配置 2 至 4 个存储分区")
-    for row in rows:
-        if (not isinstance(row, (list, tuple)) or len(row) != 4
-                or not all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in row)
-                or not 0 < row[0] or row[1] > row[0]):
-            raise ValueError("分区容量须大于 0，初始占用须在容量内，读写上限须为非负有限数")
-    write = values.get("storage_write_partition", 1)
-    read = values.get("storage_read_partition", 1)
-    if any(type(index) is not int or not 1 <= index <= len(rows) for index in (write, read)):
-        raise ValueError("读写分区编号须对应已配置的分区")
-    return tuple(tuple(float(x) for x in row) for row in rows), write - 1, read - 1
-
-
-def storage_policy(values):
-    policy = values.get("storage_full_disk_policy")
-    if policy is not None and policy not in ("drop_newest", "overwrite_oldest"):
-        raise ValueError("请选择拒绝新数据或覆盖最早数据")
-    return policy
-
-
-def storage_rate_limits(values):
-    limits = tuple(values.get(f"storage_max_{kind}_rate_bps") for kind in ("write", "read"))
-    if any(type(limit) not in (int, float) or not math.isfinite(limit) or limit < 0
-           for limit in limits if limit is not None):
-        raise ValueError("存储总读写速率上限须为非负有限数")
-    if any(limit is not None for limit in limits):
-        return tuple(float(limit) if limit is not None else math.inf for limit in limits)
-    return None
-
-
-def installed_storage_settings(values):
-    settings = partition_settings(values)
-    limits = storage_rate_limits(values)
-    if settings is not None or (storage_policy(values) is None and limits is None):
-        return settings
-    capacity = float(values.get("storage_capacity_bits", 6.0e9))
-    initial = float(values.get("initial_storage_bits", 0.))
-    if not (math.isfinite(capacity) and 0. < capacity and 0. <= initial <= capacity):
-        raise ValueError("初始占用须在存储容量内")
-    # An interval cannot admit or withdraw more than the scheduled source can supply.
-    return ((capacity, initial, float_info.max, float_info.max),), 0, 0
+from .configuration import installed_storage_settings, partition_settings, storage_policy, storage_rate_limits  # noqa: F401
 
 
 STORAGE_COUNTERS = ("written_bits", "read_bits", "rejected_bits", "overwritten_bits",
