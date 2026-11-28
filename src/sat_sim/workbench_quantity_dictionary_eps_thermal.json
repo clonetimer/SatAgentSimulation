@@ -55,6 +55,9 @@
         ]
       ],
       "outputs": [
+        ["eps.battery.terminal_power_w", "电池端实际功率", "W", "number", "trace"],
+        ["eps.battery.rejected_charge_w", "未吸收充电功率", "W", "number", "trace"],
+        ["eps.battery.unserved_demand_w", "未满足放电功率", "W", "number", "trace"],
         [
           "eps.battery.soc",
           "荷电状态",
@@ -302,6 +305,21 @@
         ]
       ],
       "outputs": [
+        ["eps.pdu.bus_requested_power_w", "平台请求功率", "W", "number", "trace"],
+        ["eps.pdu.bus_limited_power_w", "平台限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.bus_delivered_power_w", "平台实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.adcs_requested_power_w", "姿控请求功率", "W", "number", "trace"],
+        ["eps.pdu.adcs_limited_power_w", "姿控限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.adcs_delivered_power_w", "姿控实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.payload_requested_power_w", "载荷请求功率", "W", "number", "trace"],
+        ["eps.pdu.payload_limited_power_w", "载荷限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.payload_delivered_power_w", "载荷实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.comm_requested_power_w", "数传请求功率", "W", "number", "trace"],
+        ["eps.pdu.comm_limited_power_w", "数传限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.comm_delivered_power_w", "数传实际供电功率", "W", "number", "trace"],
+        ["eps.pdu.heater_requested_power_w", "加热器请求功率", "W", "number", "trace"],
+        ["eps.pdu.heater_limited_power_w", "加热器限功率后输出", "W", "number", "trace"],
+        ["eps.pdu.heater_delivered_power_w", "加热器实际供电功率", "W", "number", "trace"],
         ["eps.pdu.adcs_enabled", "姿控支路供电", "1", "number", "trace"],
         ["eps.pdu.comm_enabled", "通信支路供电", "1", "number", "trace"],
         ["eps.pdu.heater_enabled", "加热器支路供电", "1", "number", "trace"],

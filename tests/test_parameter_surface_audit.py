@@ -73,7 +73,7 @@ def test_native_and_continuous_gaps_are_exposed_not_misreported_as_passed_physic
         assert key not in whole["native_source_keys_missing_whole_registry"]
         assert key not in whole["continuous_fields_without_source_lookup"]
     assert "earth_gravity_model" not in whole["native_source_keys_missing_whole_registry"]
-    assert "magnetic_field_model" in whole["whole_registry_keys_without_direct_lookup"]
+    assert "magnetic_field_model" not in whole["whole_registry_keys_without_direct_lookup"]
     for key in ("srp_model", "srp_reference_area_m2", "srp_coefficient_reflection"):
         assert key not in whole["native_source_keys_missing_whole_registry"]
     assert "propulsion_power_w" not in whole["native_source_keys_missing_whole_registry"]

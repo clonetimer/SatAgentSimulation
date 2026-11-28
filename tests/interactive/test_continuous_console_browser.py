@@ -263,7 +263,7 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
             page.get_by_text("已连接服务器遥控目录：13 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 10
+            assert page.locator("#continuousOperation option").count() == 13
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.

@@ -635,6 +635,14 @@
         ]
       ],
       "outputs": [
+        ["comm.storage.partition_1.initial_remaining_bits", "1 号分区剩余初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_1.initial_downlinked_bits", "1 号分区已下传初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_2.initial_remaining_bits", "2 号分区剩余初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_2.initial_downlinked_bits", "2 号分区已下传初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_3.initial_remaining_bits", "3 号分区剩余初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_3.initial_downlinked_bits", "3 号分区已下传初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_4.initial_remaining_bits", "4 号分区剩余初始数据量", "bit", "number", "trace"],
+        ["comm.storage.partition_4.initial_downlinked_bits", "4 号分区已下传初始数据量", "bit", "number", "trace"],
         ["comm.storage.partition_1.stored_bits", "分区 1 · 存储占用", "bit", "number", "trace"],
         ["comm.storage.partition_1.written_bits", "分区 1 · 累计写入", "bit", "number", "trace"],
         ["comm.storage.partition_1.read_bits", "分区 1 · 累计读取", "bit", "number", "trace"],
