@@ -721,6 +721,7 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                     'r1-fault-ui-test',
                 );
                 window.__r1FaultUI = ui;
+                ui.observe({state: 'RUNNING', telemetry_catalog: []});
                 document.body.append(ui.openButton, ui.faultButton);
             }""")
 
