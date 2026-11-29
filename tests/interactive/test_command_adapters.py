@@ -291,6 +291,7 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         ))
         cancelled = runtime.advance_to(4.5)[-1]
         assert cancelled["mission.timeline.status"] == 5
+        assert cancelled["mission.timeline.total_steps"] == 3
         assert cancelled["mission.timeline.remaining_steps"] == 0
         assert cancelled["mission.mode_code"] == 2
     finally:
