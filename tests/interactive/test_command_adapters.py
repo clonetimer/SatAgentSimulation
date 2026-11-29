@@ -62,6 +62,43 @@ def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_input
     assert metadata["summary"]["execution_status"] == "PASS"
 
 
+def test_reaction_wheel_operational_command_gates_one_real_native_wheel_and_restores_it() -> None:
+    runtime = UnifiedPersistentRuntime(_config(3.0))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["adcs.rw.enabled_0"] == 1
+
+        runtime.apply_command(_command(
+            "adcs.target.set", "subsystem.adcs",
+            {"sigma_rn": [0.2, 0.0, 0.0]}, "wheel-target",
+        ))
+        commanded = runtime.advance_to(1.0)[-1]
+        assert abs(commanded["adcs.rw.command_torque_nm_0"]) > 1e-8
+        assert abs(commanded["adcs.control.applied_torque_nm_0"]) > 1e-8
+
+        runtime.apply_command(_command(
+            "adcs.rw.enable.set", "subsystem.adcs",
+            {"wheel_index": 0, "enabled": False}, "wheel-zero-torque",
+        ))
+        disabled = runtime.advance_to(1.5)[-1]
+        assert disabled["adcs.rw.enabled_0"] == 0
+        # The FSW still requests torque, but the operational gate blocks it
+        # before fault handling and the official ReactionWheelStateEffector.
+        assert abs(disabled["adcs.rw.command_torque_nm_0"]) > 1e-8
+        assert disabled["adcs.control.applied_torque_nm_0"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "adcs.rw.enable.set", "subsystem.adcs",
+            {"wheel_index": 0, "enabled": True}, "wheel-enable",
+        ))
+        enabled = runtime.advance_to(2.0)[-1]
+        assert enabled["adcs.rw.enabled_0"] == 1
+        assert abs(enabled["adcs.control.applied_torque_nm_0"]) > 1e-8
+    finally:
+        runtime.finalize()
+
+
 def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_it() -> None:
     from dataclasses import replace
 
