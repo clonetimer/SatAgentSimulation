@@ -37,6 +37,29 @@ def test_housekeeping_heat_is_funded_by_actual_bus_and_payload_has_no_constant_h
         assert inactive["thermal.payload_heat_input_w"] == pytest.approx(.95*inactive["eps.loads.payload_power_w"])
 
 
+def test_operator_heater_modes_are_separate_from_fault_override():
+    from subsystems.thermal.thermal_network import ThermalHeater
+    from subsystems.thermal.network_config import build_nominal_thermal_network_config
+
+    heater = ThermalHeater("battery", build_nominal_thermal_network_config().heaters["battery"])
+    heater.set_control_mode("on")
+    heater.UpdateState(0)
+    assert heater._heater_on is True
+    assert heater.control_mode == "on"
+    assert heater.forced_state is None
+
+    heater.set_control_mode("off")
+    heater.UpdateState(1)
+    assert heater._heater_on is False
+    assert heater.control_mode == "off"
+    assert heater.forced_state is None
+
+    heater.set_control_mode("auto")
+    heater.UpdateState(2)
+    assert heater.control_mode == "auto"
+    assert heater.forced_state is None
+
+
 def test_heater_fault_scale_reports_actual_heat_and_electrical_consumption():
     from subsystems.thermal.thermal_network import ThermalHeater
     from subsystems.thermal.network_config import build_nominal_thermal_network_config
