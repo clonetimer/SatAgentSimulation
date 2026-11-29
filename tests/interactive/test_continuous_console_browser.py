@@ -736,6 +736,109 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
             browser.close()
 
 
+
+def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='adcs-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'adcs-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__adcsCommands = [];
+                window.__adcsUi = mountLiveCommands(
+                    document.querySelector('#adcs-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__adcsCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__adcsCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-adcs'
+                );
+                window.__adcsUi.observe({state: 'RUNNING'});
+                document.body.append(window.__adcsUi.openButton);
+                window.__adcsUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'adcs.control.strategy_code': 0,
+                        'adcs.control.loop_enabled': 1,
+                        'adcs.control.active': 1,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("adcs.strategy.set")
+            dialog.locator('[name="strategy"]').select_option("coast")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__adcsCommands.length === 1")
+            strategy_command = page.evaluate("window.__adcsCommands[0]")
+            assert strategy_command["operation"] == "adcs.strategy.set"
+            assert strategy_command["target"] == "subsystem.adcs"
+            assert strategy_command["parameters"] == {"strategy": "coast"}
+            page.evaluate("""() => window.__adcsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'adcs.control.strategy_code': 1,
+                    'adcs.control.loop_enabled': 1,
+                    'adcs.control.active': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "自由漂浮" in effect
+            assert "闭环已启用" in effect
+            assert "控制输出关闭" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("adcs.control.set")
+            dialog.locator('[name="enabled"]').select_option("off")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__adcsCommands.length === 2")
+            control_command = page.evaluate("window.__adcsCommands[1]")
+            assert control_command["operation"] == "adcs.control.set"
+            assert control_command["parameters"] == {"enabled": False}
+            page.evaluate("""() => window.__adcsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'adcs.control.strategy_code': 1,
+                    'adcs.control.loop_enabled': 0,
+                    'adcs.control.active': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "闭环已停用" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize("catalog_available", [True, False])
 def test_command_availability_when_catalog_arrives_after_session(
     tmp_path, monkeypatch, catalog_available,
