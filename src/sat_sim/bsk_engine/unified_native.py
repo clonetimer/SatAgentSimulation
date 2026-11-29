@@ -3643,6 +3643,22 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
                 apply_mission_mode(str(parameters["mode"]), {})
+            elif operation == "propulsion.burn.request":
+                if cfg.adcs_only:
+                    raise ValueError("propulsion.burn.request requires whole-spacecraft runtime")
+                if parameters.get("confirm") is not True:
+                    raise ValueError("PROPULSION_CONFIRMATION_REQUIRED")
+                propulsion_controller = whole_modules.get("propulsion_controller")
+                if propulsion_controller is None:
+                    raise ValueError("PROPULSION_NOT_ENABLED")
+                on_time_s = float(parameters["on_time_s"])
+                minimum_pulse_s = max(
+                    float(cfg.step_s),
+                    float(values.get("propulsion_min_pulse_s", 0.05)),
+                )
+                if not minimum_pulse_s <= on_time_s <= 10.0:
+                    raise ValueError("PROPULSION_BURN_DURATION_OUT_OF_RANGE")
+                propulsion_controller.request_burn(current_time_s, on_time_s)
             elif operation == "payload.observation.set":
                 if cfg.adcs_only:
                     raise ValueError("载荷观测指令需要整星实时会话")
