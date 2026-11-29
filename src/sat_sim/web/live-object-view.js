@@ -34,7 +34,9 @@ const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPo
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code',
-  'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
+  'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
+  'thermal.heater.heater_on','thermal.heater.power_w','thermal.heater.delivered_heat_w',
+  'thermal.heater.node_temp_k','thermal.heater.setpoint_k','thermal.heater.hysteresis_k','thermal.heater.max_power_w',
   ...wholePowerBranches.map(([key])=>key)];
 
 function liveBatteryState(energy,capacity,previousEnergy,previousCapacity){
@@ -768,6 +770,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'comm_data.downlink.set':['开始或停止下传','subsystem.comm_data'],
     'payload.observation.set':['请求或停止载荷观测','whole_spacecraft'],
     'payload.data_rate.set':['设置载荷数据生成率','whole_spacecraft'],
+    'thermal.heater.control.set':['热控加热器启停与模式','whole_spacecraft'],
+    'thermal.heater.parameters.set':['调整热控加热器参数','whole_spacecraft'],
   };
   const loadOptions=[['payload','载荷'],['downlink','数传'],['heater','加热器']];
   const names=Object.fromEntries(loadOptions);
@@ -857,6 +861,27 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const bits=number('bits','测试数据量（bit）',1000000,0,1000000000,'1');
       hint.textContent='测试数据在载荷获准生成数据时写入。';
       readParameters=()=>({bits:bits.valueAsNumber});
+    }else if(operation==='thermal.heater.control.set'){
+      const mode=select('mode','加热器控制模式',[
+        ['auto','自动温控'],['on','强制开启'],['off','强制关闭'],
+      ]);
+      mode.value=last?.operation===operation?last.parameters.mode:'auto';
+      hint.textContent='仅控制整星模型中的蓄电池加热器。强制开启仍受 EPS 配电许可和支路限功率约束；自动模式恢复温控回差逻辑。';
+      readParameters=()=>({mode:mode.value});
+    }else if(operation==='thermal.heater.parameters.set'){
+      const current=frame?.values??{};
+      const setpoint=number('setpoint_k','目标温度（K）',
+        last?.operation===operation?last.parameters.setpoint_k:(current['thermal.heater.setpoint_k']??286),240,310);
+      const hysteresis=number('hysteresis_k','温控回差全宽（K）',
+        last?.operation===operation?last.parameters.hysteresis_k:(current['thermal.heater.hysteresis_k']??5),0,20);
+      const power=number('power_w','加热器请求功率（W）',
+        last?.operation===operation?last.parameters.power_w:(current['thermal.heater.max_power_w']??12),0,100);
+      hint.textContent='修改实际 Basilisk 热控加热器的温度设定、回差和请求功率；实际耗电及供热以遥测为准。';
+      readParameters=()=>({
+        setpoint_k:setpoint.valueAsNumber,
+        hysteresis_k:hysteresis.valueAsNumber,
+        power_w:power.valueAsNumber,
+      });
     }else{
       const attitude=operation==='adcs.control.set';
       const action=select('enabled',attitude?'闭环控制':'低荷电任务保护',[['on','启用'],['off','停用']]);
@@ -903,6 +928,20 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       return state+' · 实际 '+(rate/1000).toFixed(1)+' kbit/s'+
         (command.operation==='payload.data_rate.set'?' · 设定 '+(p.rate_bps/1000).toFixed(1)+' kbit/s':'');
     }
+    if(command.operation==='thermal.heater.control.set'){
+      const active=values['thermal.heater.heater_on'],power=values['thermal.heater.power_w'];
+      if(active==null||!Number.isFinite(power))return '等待热控加热器遥测';
+      const state=active?'加热器实际开启':'加热器实际关闭';
+      return state+' · 实际电功率 '+power.toFixed(1)+' W'+
+        (p.mode==='auto'?' · 自动温控':p.mode==='on'?' · 强制开启请求':' · 强制关闭请求');
+    }
+    if(command.operation==='thermal.heater.parameters.set'){
+      const setpoint=values['thermal.heater.setpoint_k'],hysteresis=values['thermal.heater.hysteresis_k'];
+      const limit=values['thermal.heater.max_power_w'],actual=values['thermal.heater.power_w'];
+      if(![setpoint,hysteresis,limit,actual].every(Number.isFinite))return '等待热控参数与遥测';
+      return '参数已生效 · 设定 '+setpoint.toFixed(1)+' K · 回差 '+hysteresis.toFixed(1)+' K'+
+        ' · 功率上限 '+limit.toFixed(1)+' W · 当前实耗 '+actual.toFixed(1)+' W';
+    }
     return '';
   }
   function paint(){
@@ -925,7 +964,9 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
     const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
-      operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):label;
+      operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
+      operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
+      operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':label;
     const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,state:'RECEIVED'};
     last=command;sending=true;error.textContent='';paint();
     try{
