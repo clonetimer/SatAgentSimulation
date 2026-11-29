@@ -249,6 +249,11 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["mission.timeline.status"] == 0
         assert baseline["mission.timeline.total_steps"] == 0
+        with pytest.raises(ValueError, match="不允许"):
+            runtime.apply_command(_command(
+                "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"},
+                "timeline-pause-empty",
+            ))
         with pytest.raises(ValueError, match="积分步"):
             runtime.apply_command(_command(
                 "mission.timeline.load", "whole_spacecraft",
@@ -273,6 +278,11 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         assert first["mission.timeline.completed_steps"] == 1
         assert first["mission.timeline.remaining_steps"] == 2
         assert first["mission.mode_code"] == 1
+        with pytest.raises(ValueError, match="暂停或取消"):
+            runtime.apply_command(_command(
+                "mission.timeline.load", "whole_spacecraft",
+                {"schedule": [[1.0, 2]]}, "timeline-load-while-running",
+            ))
 
         runtime.apply_command(_command(
             "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"}, "timeline-pause",
