@@ -3377,6 +3377,36 @@ class UnifiedNativeRuntime:
             })
 
 
+        # Install the mission timeline before constructing native message recorders.
+        def apply_mission_mode(mode, overrides):
+            # Old tasks and the historical inertialPoint command requested both services.
+            profiles = {"standby": (0, False, False), "observation": (1, True, False),
+                        "downlink": (2, False, True), "safe": (3, False, False),
+                        "inertialPoint": (4, True, True)}
+            code, payload, downlink = profiles[mode]
+            safe = mode == "safe"
+            whole_modules["gate"].mission_mode_code = code
+            controller_burn = whole_modules.get("propulsion_controller")
+            if controller_burn is not None:
+                controller_burn.mission_inhibit = safe
+            requests = whole_modules["pdu_requests"]
+            for channel, default, key in (("payload", payload, "mission_payload_request"),
+                                          ("comm", downlink, "mission_downlink_request")):
+                policy = overrides.get(key, "auto")
+                requests[channel].requested = not safe and (default if policy == "auto" else policy == "on_request")
+            requests["adcs"].requested = True
+            requests["heater"].requested = True
+
+        if not cfg.adcs_only:
+            apply_mission_mode(values.get("mission_mode", "inertialPoint"), values)
+            from sat_sim.nominal_schedule import schedule_rows
+            from .project_native_modules import MissionTimeline
+            timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
+            if timeline or cfg.execution_controller is not None:
+                timeline_controller = MissionTimeline(timeline, apply_mission_mode)
+                add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
+                whole_modules["mission_timeline"] = timeline_controller
+
         messages = {
             "state": sc.scStateOutMsg,
             "guid": tracking.attGuidOutMsg,
@@ -3608,35 +3638,6 @@ class UnifiedNativeRuntime:
             instantiated.append({"tag": "native_vizard_vizInterface", "source": "basilisk_official_native"})
             connected("spacecraft.scStateOutMsg", "native_vizard_vizInterface")
             connected("reaction_wheels", "native_vizard_vizInterface")
-
-        def apply_mission_mode(mode, overrides):
-            # Old tasks and the historical inertialPoint command requested both services.
-            profiles = {"standby": (0, False, False), "observation": (1, True, False),
-                        "downlink": (2, False, True), "safe": (3, False, False),
-                        "inertialPoint": (4, True, True)}
-            code, payload, downlink = profiles[mode]
-            safe = mode == "safe"
-            whole_modules["gate"].mission_mode_code = code
-            controller_burn = whole_modules.get("propulsion_controller")
-            if controller_burn is not None:
-                controller_burn.mission_inhibit = safe
-            requests = whole_modules["pdu_requests"]
-            for channel, default, key in (("payload", payload, "mission_payload_request"),
-                                          ("comm", downlink, "mission_downlink_request")):
-                policy = overrides.get(key, "auto")
-                requests[channel].requested = not safe and (default if policy == "auto" else policy == "on_request")
-            requests["adcs"].requested = True
-            requests["heater"].requested = True
-
-        if not cfg.adcs_only:
-            apply_mission_mode(values.get("mission_mode", "inertialPoint"), values)
-            from sat_sim.nominal_schedule import schedule_rows
-            from .project_native_modules import MissionTimeline
-            timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
-            if timeline or cfg.execution_controller is not None:
-                timeline_controller = MissionTimeline(timeline, apply_mission_mode)
-                add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
-                whole_modules["mission_timeline"] = timeline_controller
 
         nominal_control = {
             "K": float(controller.K),
