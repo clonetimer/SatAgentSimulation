@@ -33,6 +33,8 @@ const liveMissionModes=['待机','观测','数传','安全','观测与数传（�
 const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPoint'];
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
+  'label.fault_active','adcs.rw.speed_rad_s_0','adcs.rw.effective_max_torque_nm_0',
+  'eps.battery_capacity_ratio','eps.solar_power_w','comm.command_permitted',
   'adcs.actuator.primary_code',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
   ...wholePowerBranches.map(([key])=>key)];
@@ -768,13 +770,26 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'comm_data.downlink.set':['开始或停止下传','subsystem.comm_data'],
     'payload.observation.set':['请求或停止载荷观测','whole_spacecraft'],
     'payload.data_rate.set':['设置载荷数据生成率','whole_spacecraft'],
+    'adcs.fault.inject':['姿控故障注入','subsystem.adcs'],
+    'eps.fault.inject':['电源故障注入','subsystem.eps'],
+    'comm_data.fault.inject':['通信数管故障注入','subsystem.comm_data'],
   };
   const loadOptions=[['payload','载荷'],['downlink','数传'],['heater','加热器']];
   const names=Object.fromEntries(loadOptions);
-  const dialog=document.createElement('dialog'),openButton=document.createElement('button');
+  const faultOptions={
+    'adcs.fault.inject':[['rw_friction','反作用轮摩擦增大'],['rw_jam','反作用轮卡滞'],['sensor_bias','敏感器偏置']],
+    'eps.fault.inject':[['battery_capacity_loss','蓄电池容量衰减'],['solar_array_degradation','太阳电池阵性能衰减']],
+    'comm_data.fault.inject':[['transmitter_loss','发射机链路损失']],
+  };
+  const faultNames=Object.fromEntries(Object.values(faultOptions).flat());
+  const dialog=document.createElement('dialog'),openButton=document.createElement('button'),faultButton=document.createElement('button');
   const strip=document.createElement('section');
   openButton.type='button';openButton.textContent='遥控指令';openButton.className='live-open-command';
+  openButton.dataset.commandMode='normal';
   openButton.setAttribute('aria-haspopup','dialog');
+  faultButton.type='button';faultButton.textContent='故障注入';faultButton.className='live-open-command live-open-fault';
+  faultButton.dataset.commandMode='fault';faultButton.hidden=true;
+  faultButton.setAttribute('aria-haspopup','dialog');
   dialog.className='live-command-dialog';dialog.setAttribute('aria-labelledby','liveCommandTitle');
   dialog.innerHTML='<header><h3 id="liveCommandTitle">遥控指令</h3><button type="button" data-close-command>关闭</button></header>'+
     '<form autocomplete="off"><label>指令<select name="operation" aria-label="指令"></select></label>'+
@@ -788,9 +803,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const fields=dialog.querySelector('.live-command-fields'),hint=form.querySelector('[data-command-hint]');
   const error=form.querySelector('[data-command-error]'),modeLine=strip.querySelector('[data-current-mode]');
   const receipt=strip.querySelector('[data-command-ack]'),effect=strip.querySelector('[data-command-effect]');
-  let snapshot,frame,last,sending=false,readParameters;
+  let snapshot,frame,last,sending=false,readParameters,faultMode=false;
   try{last=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
-  for(const [key,[label]] of Object.entries(targets))picker.add(new Option(label,key));
   const accepting=()=>['READY','RUNNING','PAUSED'].includes(snapshot?.state);
   const write=(node,value)=>{if(node.textContent!==value)node.textContent=value};
   function addField(key,title,input){
@@ -857,12 +871,29 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const bits=number('bits','测试数据量（bit）',1000000,0,1000000000,'1');
       hint.textContent='测试数据在载荷获准生成数据时写入。';
       readParameters=()=>({bits:bits.valueAsNumber});
+    }else if(operation.endsWith('.fault.inject')){
+      const fault=select('fault_id','故障类型',faultOptions[operation]);
+      const severity=number('severity','故障强度（0–1）',0.5,0,1,0.05);
+      const confirmation=addField('confirm','确认在故障试验工况中注入故障',document.createElement('input'));
+      confirmation.type='checkbox';confirmation.required=true;
+      hint.textContent='需要 fault_operator 或 admin 权限；注入会改变当前仿真状态，请仅用于故障试验工况。';
+      readParameters=()=>({fault_id:fault.value,severity:severity.valueAsNumber});
     }else{
       const attitude=operation==='adcs.control.set';
       const action=select('enabled',attitude?'闭环控制':'低荷电任务保护',[['on','启用'],['off','停用']]);
       hint.textContent=attitude?'停用后，星体继续按动力学演化。':'支路的低荷电配电门限继续生效。';
       readParameters=()=>({enabled:action.value==='on'});
     }
+  }
+  function setMode(isFault){
+    faultMode=isFault;
+    dialog.querySelector('#liveCommandTitle').textContent=isFault?'故障注入':'遥控指令';
+    submit.textContent=isFault?'确认注入故障':'发送指令';
+    picker.replaceChildren();
+    for(const [key,[label]] of Object.entries(targets)){
+      if(key.endsWith('.fault.inject')===faultMode)picker.add(new Option(label,key));
+    }
+    render();
   }
   function updateAck(command,ack){
     if(command!==last||ack.command_id!==command.command_id||ack.sequence<(command.sequence??-1))return;
@@ -903,6 +934,28 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       return state+' · 实际 '+(rate/1000).toFixed(1)+' kbit/s'+
         (command.operation==='payload.data_rate.set'?' · 设定 '+(p.rate_bps/1000).toFixed(1)+' kbit/s':'');
     }
+    if(command.operation.endsWith('.fault.inject')){
+      const active=values['label.fault_active'];
+      if(active==null)return '等待故障状态遥测';
+      let detail='';
+      if(command.operation==='adcs.fault.inject'){
+        const speed=values['adcs.rw.speed_rad_s_0'],torque=values['adcs.rw.effective_max_torque_nm_0'];
+        const parts=[];
+        if(Number.isFinite(speed))parts.push('轮速 '+speed.toFixed(2)+' rad/s');
+        if(Number.isFinite(torque))parts.push('有效最大力矩 '+torque.toFixed(3)+' N·m');
+        detail=parts.join(' · ');
+      }else if(command.operation==='eps.fault.inject'){
+        const capacity=values['eps.battery_capacity_ratio'],power=values['eps.solar_power_w'];
+        const parts=[];
+        if(Number.isFinite(capacity))parts.push('剩余容量 '+(capacity*100).toFixed(1)+'%');
+        if(Number.isFinite(power))parts.push('太阳阵功率 '+power.toFixed(1)+' W');
+        detail=parts.join(' · ');
+      }else{
+        const permitted=values['comm.command_permitted'];
+        if(Number.isFinite(permitted))detail=permitted?'数传指令许可仍开启':'数传指令许可已撤销';
+      }
+      return (active?'故障事件已激活':'等待故障事件')+(detail?' · '+detail:'');
+    }
     return '';
   }
   function paint(){
@@ -916,14 +969,20 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     write(receipt,'回执 · '+last.title+' · '+state+time);
     write(effect,actual(last));
   }
-  openButton.onclick=()=>{render();dialog.showModal();picker.focus()};
+  openButton.onclick=()=>{setMode(false);dialog.showModal();picker.focus()};
+  faultButton.onclick=()=>{setMode(true);dialog.showModal();picker.focus()};
   dialog.querySelector('[data-close-command]').onclick=()=>dialog.close();
   picker.onchange=render;
   form.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
     const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
-    const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
+    if(operation.endsWith('.fault.inject')&&!form.querySelector('[name="confirm"]')?.checked){
+      error.textContent='请先确认当前为故障试验工况。';return;
+    }
+    const title=operation.endsWith('.fault.inject')
+      ?label+' · '+(faultNames[parameters.fault_id]??parameters.fault_id)+' · 强度 '+parameters.severity.toFixed(2)
+      :operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):label;
     const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,state:'RECEIVED'};
@@ -937,8 +996,14 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     finally{sending=false;paint()}
   };
   signal.addEventListener('abort',()=>{if(dialog.open)dialog.close()},{once:true});
+  json('/auth/status').then(({auth})=>{
+    const roles=auth?.principal?.roles??[];
+    faultButton.hidden=!(roles.includes('fault_operator')||roles.includes('admin'));
+  }).catch(()=>{faultButton.hidden=true});
+  setMode(false);
   return {
     openButton,
+    faultButton,
     observe(next){
       snapshot=next;
       const option=[...picker.options].find(item=>item.value==='adcs.actuator.set');
@@ -981,7 +1046,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
   async function sendCommand(command_id,operation,target,parameters){
     const s=await json(path());
     return json(path()+'/commands',{command_id,session_id:id,session_revision:s.revision,operation,target,parameters,
-      actor_id:'browser-operator',actor_role:'operator',execute_at_sim_time_s:s.sim_time_s});
+      actor_id:'browser-operator',actor_role:operation.endsWith('.fault.inject')?'fault_operator':'operator',
+      execute_at_sim_time_s:s.sim_time_s});
   }
   function updateStatus(){
     if(!snapshot)return;
@@ -1093,7 +1159,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         if(whole&&['READY','RUNNING','PAUSED'].includes(s.state)){
           if(commands){
             commands.openButton.disabled=false;
-            actions.append(commands.openButton);
+            commands.faultButton.disabled=false;
+            actions.append(commands.openButton,commands.faultButton);
           }
           else modeControls();
         }
