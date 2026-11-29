@@ -36,7 +36,7 @@
       "phase": "accepted_rt8",
       "commands": [
         {"operation":"eps.load.set","required_role":"operator","parameters":{"load_id":{"type":"string","enum":["adcs","payload","downlink","heater"]},"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.pdu.adcs_enabled","eps.loads.adcs_power_w","eps.pdu.payload_enabled","eps.pdu.comm_enabled","eps.pdu.heater_enabled","eps.net_power_w","eps.battery_soc"]},
-        {"operation":"eps.protection.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.safe_mode","eps.battery_soc"]},
+        {"operation":"eps.protection.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.safe_mode","eps.battery_soc"]},{"operation":"eps.branch.limit.set","required_role":"operator","parameters":{"branch":{"type":"string","enum":["bus","adcs","payload","comm","heater"]},"limit_w":{"type":"number","minimum":0,"maximum":500}},"units":{"limit_w":"W"},"effect_fields":["eps.pdu.branch_limited_power_w","eps.pdu.bus_limit_w","eps.pdu.adcs_limit_w","eps.pdu.payload_limit_w","eps.pdu.comm_limit_w","eps.pdu.heater_limit_w"]},
         {"operation":"eps.fault.inject","required_role":"fault_operator","parameters":{"fault_id":{"type":"string","enum":["battery_capacity_loss","solar_array_degradation"]},"severity":{"type":"number","minimum":0,"maximum":1}},"units":{"severity":"1"},"effect_fields":["label.fault_active","eps.battery_soc","eps.solar_power_w"]}
       ],
       "streams": ["eps.fast", "eps.housekeeping"],
