@@ -342,7 +342,8 @@ class MissionTimeline(sysModel.SysModel):
         elif action == "resume":
             if self.status != self.PAUSED:
                 raise ValueError("当前任务时间线未暂停，无法继续")
-            delta = max(0, now_ns - int(self.paused_at_ns or now_ns))
+            pause_ns = now_ns if self.paused_at_ns is None else int(self.paused_at_ns)
+            delta = max(0, now_ns - pause_ns)
             shift_s = delta / 1.0e9
             self.rows = tuple(
                 (time_s + shift_s, mode) if index >= self.index else (time_s, mode)
