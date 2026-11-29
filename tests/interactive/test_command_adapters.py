@@ -35,7 +35,7 @@ def _fault(operation: str, target: str, fault_id: str, severity: float = 1.0) ->
 
 
 def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_inputs() -> None:
-    runtime = UnifiedPersistentRuntime(_config())
+    runtime = UnifiedPersistentRuntime(_config(2.5))
     runtime.prepare()
     baseline = runtime.advance_to(0.5)[-1]
     runtime.apply_command(_command("adcs.target.set", "subsystem.adcs", {"sigma_rn": [0.2, 0.0, 0.0]}, "adcs"))
@@ -51,6 +51,13 @@ def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_input
     comm = runtime.advance_to(2.0)[-1]
     assert comm["eps.pdu.comm_enabled"] == 0
     assert comm["comm.command_permitted"] == 0
+
+    runtime.apply_command(_command(
+        "eps.load.set", "subsystem.eps", {"load_id": "adcs", "enabled": False}, "eps-adcs",
+    ))
+    adcs_power = runtime.advance_to(2.5)[-1]
+    assert adcs_power["eps.pdu.adcs_enabled"] == 0
+    assert adcs_power["eps.loads.adcs_power_w"] == pytest.approx(0.0, abs=1e-9)
     metadata = runtime.finalize()
     assert metadata["summary"]["execution_status"] == "PASS"
 
