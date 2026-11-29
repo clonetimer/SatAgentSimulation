@@ -96,6 +96,51 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         runtime.finalize()
 
 
+def test_adcs_strategy_and_loop_enable_commands_change_native_controller_state() -> None:
+    runtime = UnifiedPersistentRuntime(_config(3.0))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["adcs.control.strategy_code"] == 0
+        assert baseline["adcs.control.loop_enabled"] == 1
+        assert baseline["adcs.control.active"] == 1
+
+        runtime.apply_command(_command(
+            "adcs.strategy.set", "subsystem.adcs", {"strategy": "coast"}, "adcs-coast",
+        ))
+        coast = runtime.advance_to(1.0)[-1]
+        assert coast["adcs.control.strategy_code"] == 1
+        assert coast["adcs.control.loop_enabled"] == 1
+        assert coast["adcs.control.active"] == 0
+
+        runtime.apply_command(_command(
+            "adcs.control.set", "subsystem.adcs", {"enabled": False}, "adcs-loop-off",
+        ))
+        disabled = runtime.advance_to(1.5)[-1]
+        assert disabled["adcs.control.strategy_code"] == 1
+        assert disabled["adcs.control.loop_enabled"] == 0
+        assert disabled["adcs.control.active"] == 0
+
+        runtime.apply_command(_command(
+            "adcs.strategy.set", "subsystem.adcs",
+            {"strategy": "inertial_pointing"}, "adcs-inertial",
+        ))
+        inertial_disabled = runtime.advance_to(2.0)[-1]
+        assert inertial_disabled["adcs.control.strategy_code"] == 0
+        assert inertial_disabled["adcs.control.loop_enabled"] == 0
+        assert inertial_disabled["adcs.control.active"] == 0
+
+        runtime.apply_command(_command(
+            "adcs.control.set", "subsystem.adcs", {"enabled": True}, "adcs-loop-on",
+        ))
+        enabled = runtime.advance_to(2.5)[-1]
+        assert enabled["adcs.control.strategy_code"] == 0
+        assert enabled["adcs.control.loop_enabled"] == 1
+        assert enabled["adcs.control.active"] == 1
+    finally:
+        runtime.finalize()
+
+
 def _propulsion_config(duration_s: float = 4.0, *, mission_mode: str = "standby") -> UnifiedRuntimeConfig:
     from dataclasses import replace
 
