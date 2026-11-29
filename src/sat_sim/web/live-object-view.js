@@ -33,7 +33,7 @@ const liveMissionModes=['待机','观测','数传','安全','观测与数传（�
 const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPoint'];
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
-  'adcs.actuator.primary_code',
+  'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   'thermal.heater.heater_on','thermal.heater.power_w','thermal.heater.delivered_heat_w',
   'thermal.heater.node_temp_k','thermal.heater.setpoint_k','thermal.heater.hysteresis_k','thermal.heater.max_power_w',
@@ -765,6 +765,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const targets={
     'session.mode.set':['切换任务模式','whole_spacecraft'],
     'adcs.target.set':['设置目标姿态','subsystem.adcs'],
+    'adcs.strategy.set':['切换姿控策略','subsystem.adcs'],
     'adcs.actuator.set':['切换主用执行机构','subsystem.adcs'],
     'adcs.control.set':['启停姿态闭环','subsystem.adcs'],
     'eps.load.set':['接通或断开支路','subsystem.eps'],
@@ -823,6 +824,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const mode=select('mode','目标任务模式',liveMissionModeKeys.map((key,i)=>[key,liveMissionModes[i]]));
       mode.value=liveMissionModeKeys[frame?.values?.['mission.mode_code']]??'standby';
       readParameters=()=>({mode:mode.value});
+    }else if(operation==='adcs.strategy.set'){
+      const strategy=select('strategy','姿控策略',[
+        ['inertial_pointing','惯性指向'],['coast','自由漂浮'],
+      ]);
+      strategy.value=frame?.values?.['adcs.control.strategy_code']===1?'coast':'inertial_pointing';
+      hint.textContent='惯性指向使用当前参考姿态与姿控闭环；自由漂浮关闭姿态反馈但保留刚体动力学。';
+      readParameters=()=>({strategy:strategy.value});
     }else if(operation==='adcs.actuator.set'){
       const options=[['wheels',actuatorNames[1]],['cmg_pyramid',actuatorNames[2]]];
       if(snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes(actuatorAutomaticField)))
@@ -962,6 +970,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       return state+' · 实际 '+(rate/1000).toFixed(1)+' kbit/s'+
         (command.operation==='payload.data_rate.set'?' · 设定 '+(p.rate_bps/1000).toFixed(1)+' kbit/s':'');
     }
+    if(['adcs.strategy.set','adcs.control.set'].includes(command.operation)){
+      const strategy=values['adcs.control.strategy_code'],loop=values['adcs.control.loop_enabled'];
+      const active=values['adcs.control.active'];
+      if(![strategy,loop,active].every(Number.isFinite))return '等待姿控状态遥测';
+      return '当前策略 · '+(strategy===1?'自由漂浮':'惯性指向')+
+        ' · 闭环'+(loop?'已启用':'已停用')+(active?'':' · 控制输出关闭');
+    }
     if(command.operation==='propulsion.burn.set'){
       if(values['propulsion.enabled']!==1)return '推进分系统未装载';
       const status=values['propulsion.burn_request_status'];
@@ -1021,7 +1036,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
       operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
-      operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):label;
+      operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
+      operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
     const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,state:'RECEIVED'};
     last=command;sending=true;error.textContent='';paint();
     try{
