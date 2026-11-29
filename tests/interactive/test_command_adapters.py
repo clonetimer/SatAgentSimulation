@@ -242,6 +242,61 @@ def test_safe_mode_consumes_manual_propulsion_request_without_delayed_ignition()
         runtime.finalize()
 
 
+def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode_schedule() -> None:
+    runtime = UnifiedPersistentRuntime(_config(5.0))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["mission.timeline.status"] == 0
+        assert baseline["mission.timeline.total_steps"] == 0
+
+        runtime.apply_command(_command(
+            "mission.timeline.load", "whole_spacecraft",
+            {"schedule": [[1.0, 1], [2.0, 2], [3.0, 3]]}, "timeline-load",
+        ))
+        loaded = runtime.advance_to(1.0)[-1]
+        assert loaded["mission.timeline.status"] == 1
+        assert loaded["mission.timeline.total_steps"] == 3
+        assert loaded["mission.timeline.remaining_steps"] == 3
+        assert loaded["mission.mode_code"] == 4
+
+        runtime.apply_command(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "start"}, "timeline-start",
+        ))
+        first = runtime.advance_to(1.5)[-1]
+        assert first["mission.timeline.status"] == 2
+        assert first["mission.timeline.completed_steps"] == 1
+        assert first["mission.timeline.remaining_steps"] == 2
+        assert first["mission.mode_code"] == 1
+
+        runtime.apply_command(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"}, "timeline-pause",
+        ))
+        paused = runtime.advance_to(2.5)[-1]
+        assert paused["mission.timeline.status"] == 3
+        assert paused["mission.timeline.completed_steps"] == 1
+        assert paused["mission.mode_code"] == 1
+
+        runtime.apply_command(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "resume"}, "timeline-resume",
+        ))
+        second = runtime.advance_to(3.5)[-1]
+        assert second["mission.timeline.status"] == 2
+        assert second["mission.timeline.completed_steps"] == 2
+        assert second["mission.timeline.remaining_steps"] == 1
+        assert second["mission.mode_code"] == 2
+
+        runtime.apply_command(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "cancel"}, "timeline-cancel",
+        ))
+        cancelled = runtime.advance_to(4.5)[-1]
+        assert cancelled["mission.timeline.status"] == 5
+        assert cancelled["mission.timeline.remaining_steps"] == 0
+        assert cancelled["mission.mode_code"] == 2
+    finally:
+        runtime.finalize()
+
+
 def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry() -> None:
     from dataclasses import replace
 
