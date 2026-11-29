@@ -3627,9 +3627,8 @@ class UnifiedNativeRuntime:
             "Ki": float(controller.Ki),
         }
         nominal_min_soc = float(whole_modules["gate"].min_soc) if not cfg.adcs_only else 0.0
-        cfg.values.setdefault("adcs_control_mode", "inertial_pointing")
-        cfg.values.setdefault("adcs_control_loop_enabled", True)
-
+        # Read operational defaults without mutating the caller-owned initial
+        # runtime configuration. Explicit telecommands update the live values.
         def apply_adcs_control_strategy() -> None:
             strategy = str(cfg.values.get("adcs_control_mode", "inertial_pointing"))
             loop_enabled = bool(cfg.values.get("adcs_control_loop_enabled", True))
