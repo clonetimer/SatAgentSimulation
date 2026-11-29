@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -90,6 +91,10 @@ class CommandCatalog:
         if errors:
             detail = "; ".join(error.message for error in errors[:3])
             raise CommandValidationError("PARAMETER_VALIDATION_FAILED", detail)
+        if command.operation == "thermal.heater.configure" and not all(
+            math.isfinite(value) for value in command.parameters.values()
+        ):
+            raise CommandValidationError("PARAMETER_VALIDATION_FAILED", "heater parameters must be finite")
         return contract
 
     def operations(self) -> tuple[str, ...]:

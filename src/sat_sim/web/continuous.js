@@ -1111,6 +1111,8 @@
     'comm_data.generate': '通信数传 · 生成数据',
     'payload.observation.set': '请求或停止载荷观测',
     'payload.data_rate.set': '设置载荷数据生成率',
+    'thermal.heater.configure': '热控 · 设置加热器控温参数',
+    'thermal.heater.control.set': '热控 · 启停加热器控温回路',
     'comm_data.downlink.set': '通信数传 · 下行设置',
     'comm_data.fault.inject': '通信数传 · 注入故障',
   };

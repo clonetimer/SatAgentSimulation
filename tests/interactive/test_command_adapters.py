@@ -257,3 +257,48 @@ def test_eps_protection_command_changes_safe_mode_threshold_not_postprocessed_ou
     changed = runtime.advance_to(1.0)[-1]
     assert changed["label.power_safe_mode_engaged"] is False
     runtime.finalize()
+
+
+def test_installed_heater_telecommands_change_native_power_and_preserve_eps_permission() -> None:
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(3.5), values={
+        "initial_battery_temp_k": 290.0, "battery_heater_setpoint_k": 280.0,
+        "battery_heater_power_w": 12.0, "heater_thermal_efficiency": 0.95,
+        "initial_soc": 0.8,
+    }))
+    runtime.prepare()
+    try:
+        before = runtime.advance_to(0.5)[-1]
+        assert before["thermal.heater.power_w"] == pytest.approx(0)
+        assert before["thermal.heater.setpoint_k"] == pytest.approx(280)
+        runtime.apply_command(_command("thermal.heater.configure", "whole_spacecraft", {
+            "setpoint_k": 305.0, "deadband_k": 2.0, "power_w": 12.0,
+        }, "heat-config"))
+        active = runtime.advance_to(1.5)[-1]
+        assert active["thermal.heater.setpoint_k"] == pytest.approx(305)
+        assert active["thermal.heater.deadband_k"] == pytest.approx(2)
+        assert active["thermal.heater.nominal_power_w"] == pytest.approx(12)
+        assert active["thermal.heater.heater_on"]
+        assert active["thermal.heater.power_w"] == pytest.approx(12)
+        assert active["thermal.heater.delivered_heat_w"] == pytest.approx(11.4)
+        assert active["eps.loads.battery_thermostat_power_w"] == pytest.approx(12)
+        assert active["thermal.battery.heater_heat_w"] == pytest.approx(11.4)
+        runtime.apply_command(_command("thermal.heater.control.set", "whole_spacecraft", {"enabled": False}, "heat-off"))
+        off = runtime.advance_to(2.0)[-1]
+        assert off["thermal.heater.control_enabled"] == 0
+        assert not off["thermal.heater.heater_on"]
+        assert off["thermal.heater.power_w"] == pytest.approx(0)
+        assert off["thermal.heater.delivered_heat_w"] == pytest.approx(0)
+        runtime.apply_command(_command("thermal.heater.control.set", "whole_spacecraft", {"enabled": True}, "heat-on"))
+        restarted = runtime.advance_to(2.5)[-1]
+        assert restarted["thermal.heater.control_enabled"] == 1
+        assert restarted["thermal.heater.power_w"] == pytest.approx(12)
+        runtime.apply_command(_command("eps.load.set", "subsystem.eps", {"load_id": "heater", "enabled": False}, "heater-pdu-off"))
+        blocked = runtime.advance_to(3.5)[-1]
+        assert blocked["thermal.heater.control_enabled"] == 1
+        assert blocked["eps.pdu.heater_enabled"] == 0
+        assert blocked["thermal.heater.power_w"] == pytest.approx(0)
+        assert blocked["thermal.heater.delivered_heat_w"] == pytest.approx(0)
+    finally:
+        runtime.finalize()

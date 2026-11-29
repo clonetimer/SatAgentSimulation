@@ -262,8 +262,8 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：13 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 13
+            page.get_by_text("已连接服务器遥控目录：15 类指令", exact=False).wait_for(timeout=15000)
+            assert page.locator("#continuousOperation option").count() == 15
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.
@@ -824,7 +824,36 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             assert dialog.locator('option[value="payload.observation.set"]').is_disabled()
             page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[], payload_telecommands_supported:true})")
             assert dialog.locator('option[value="payload.observation.set"]').is_enabled()
-            dialog.locator('[data-close-command]').click()
+            assert dialog.locator('option[value="thermal.heater.configure"]').is_disabled()
+            page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[], payload_telecommands_supported:true, thermal_telecommands_supported:true})")
+            operation.select_option("thermal.heater.configure")
+            dialog.locator('[name="setpoint_k"]').fill("305")
+            dialog.locator('[name="deadband_k"]').fill("2")
+            dialog.locator('[name="power_w"]').fill("12")
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 4", timeout=10000)
+            assert page.evaluate("window.__r1FaultCommands[3].parameters") == {
+                "setpoint_k": 305, "deadband_k": 2, "power_w": 12,
+            }
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'thermal.heater.control_enabled': 1, 'thermal.heater.heater_on': true,
+                    'thermal.heater.setpoint_k': 305, 'thermal.heater.deadband_k': 2,
+                    'thermal.heater.nominal_power_w': 12, 'thermal.heater.power_w': 12,
+                    'thermal.heater.delivered_heat_w': 11.4, 'thermal.heater.node_temp_k': 290,
+                },
+            })""")
+            assert "实耗 12.0 W" in effect.inner_text()
+            assert "实际热功率 11.4 W" in effect.inner_text()
+            page.locator('button[data-command-mode="normal"]').click()
+            operation.select_option("thermal.heater.control.set")
+            dialog.locator('[name="enabled"]').select_option("off")
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 5", timeout=10000)
+            assert page.evaluate("window.__r1FaultCommands[4].parameters") == {"enabled": False}
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
 
             # The simplified monitor must not advertise fault injection to an operator-only principal.
             page.evaluate("""() => {

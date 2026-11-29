@@ -14,7 +14,7 @@ from utils.runtime_diagnostics import DiagnosticCategory, record_runtime_diagnos
 import csv
 import json
 import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 
 from Basilisk.architecture import messaging, sysModel
@@ -200,6 +200,8 @@ class ThermalHeater(sysModel.SysModel):
         self.params = params
         self._heater_on = False
         self._node = None
+        # Normal operator control is separate from fault injection and EPS permission.
+        self.control_enabled = True
         # Runtime fault hooks.  These are intentionally simple direct mutation
         # targets exposed for whole-spacecraft fault injection.
         self.forced_state: bool | None = None
@@ -220,6 +222,38 @@ class ThermalHeater(sysModel.SysModel):
         self.cumulative_heater_heat_energy_j = 0.0
         self.input_error_count = 0
         self.input_errors: list[str] = []
+
+    @property
+    def control_enabled_code(self) -> int:
+        return int(self.control_enabled)
+
+    @property
+    def configured_setpoint_k(self) -> float:
+        return float(self.params.setpoint_k)
+
+    @property
+    def configured_deadband_k(self) -> float:
+        return float(self.params.hysteresis_k) / 2.0
+
+    @property
+    def configured_power_w(self) -> float:
+        return float(self.params.power_w)
+
+    def configure_thermostat(self, *, setpoint_k: float, deadband_k: float, power_w: float) -> None:
+        """Atomically change the installed heater's normal control parameters."""
+        for name, value, lower, upper in (
+            ("setpoint_k", setpoint_k, 240.0, 310.0),
+            ("deadband_k", deadband_k, 0.0, 20.0),
+            ("power_w", power_w, 0.0, 100.0),
+        ):
+            if not math.isfinite(value) or not lower <= value <= upper:
+                raise ValueError(f"THERMAL_HEATER_PARAMETER_OUT_OF_RANGE:{name}")
+        self.params = replace(self.params, setpoint_k=setpoint_k,
+                              hysteresis_k=2.0 * deadband_k, power_w=power_w)
+
+    def control_recorder(self, period):
+        return self.logger(("control_enabled_code", "configured_setpoint_k",
+                            "configured_deadband_k", "configured_power_w"), period)
 
     def set_node(self, node: ThermalNode) -> None:
         """Set the temperature measurement node."""
@@ -259,6 +293,10 @@ class ThermalHeater(sysModel.SysModel):
             self._heater_on = True
         elif node_temp_k > self.params.off_above_k:
             self._heater_on = False
+        if not self.control_enabled:
+            self._heater_on = False
+        # Physical stuck-on/off faults retain authority; PDU permission still
+        # overrides both normal control and a fault-imposed heater demand.
         if self.forced_state is not None:
             self._heater_on = bool(self.forced_state)
         self.enable_read_status = "VALID"

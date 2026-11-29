@@ -1426,6 +1426,12 @@ def _build_unified_rows(
                 row["thermal.heater.heater_on"] = bool(recorder_map["thermal_installed_heater_on"].deviceStatus[index])
                 row["thermal.heater.power_w"] = max(0., -float(recorder_map["thermal_heater_electrical_battery"].netPower[index]))
                 row["thermal.heater.delivered_heat_w"] = max(0., -float(recorder_map["thermal_installed_heater_heat"].netPower[index]))
+                controls = recorder_map.get("thermal_installed_heater_control")
+                if controls is not None:
+                    row["thermal.heater.control_enabled"] = int(controls.control_enabled_code[index])
+                    row["thermal.heater.setpoint_k"] = float(controls.configured_setpoint_k[index])
+                    row["thermal.heater.deadband_k"] = float(controls.configured_deadband_k[index])
+                    row["thermal.heater.nominal_power_w"] = float(controls.configured_power_w[index])
             battery_flow = recorder_map["thermal_flow_battery"]
             battery_heat_bridge = recorder_map.get("thermal_flow_battery_bridge")
             heater_heat = float(battery_heat_bridge.last_heater_heat_w[index]) if battery_heat_bridge is not None else 0.0
@@ -3510,6 +3516,13 @@ class UnifiedNativeRuntime:
             sim.AddModelToTask(task_name, recorder, None, power_recorder_priorities.get(name, 1))
             recorder_map[name] = recorder
             record_sources.append(name)
+        if not cfg.adcs_only:
+            heater_control = whole_modules["thermal_graph"].heaters["battery"].control_recorder(
+                macros.sec2nano(cfg.sample_s)
+            )
+            sim.AddModelToTask(task_name, heater_control, None, 1)
+            recorder_map["thermal_installed_heater_control"] = heater_control
+            record_sources.append("thermal_installed_heater_control")
         if drag_effector is not None:
             # Dynamics runs at priority 100; MSIS publishes the next density
             # at 97. Record the published input before either executes.
@@ -3653,6 +3666,18 @@ class UnifiedNativeRuntime:
                     raise ValueError("载荷数据率指令需要整星实时会话")
                 nominal_instrument_rate = float(parameters["rate_bps"])
                 setattr(instrument_rate_source, instrument_rate_attribute, nominal_instrument_rate)
+            elif operation in {"thermal.heater.configure", "thermal.heater.control.set"}:
+                if cfg.adcs_only:
+                    raise ValueError("热控遥控需要整星实时会话")
+                heater = whole_modules["thermal_graph"].heaters["battery"]
+                if operation == "thermal.heater.configure":
+                    heater.configure_thermostat(
+                        setpoint_k=float(parameters["setpoint_k"]),
+                        deadband_k=float(parameters["deadband_k"]),
+                        power_w=float(parameters["power_w"]),
+                    )
+                else:
+                    heater.control_enabled = bool(parameters["enabled"])
             elif operation == "eps.load.set":
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
