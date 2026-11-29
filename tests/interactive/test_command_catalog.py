@@ -45,12 +45,13 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 16
+    assert len(catalog.operations()) == 17
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
+        "adcs.strategy.set",
     } <= set(catalog.operations())
 
 
@@ -76,6 +77,22 @@ def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None
         with pytest.raises(CommandValidationError) as captured:
             catalog.validate(command)
         assert captured.value.reason_code == reason
+
+
+def test_adcs_strategy_command_exposes_supported_runtime_modes() -> None:
+    catalog = CommandCatalog.default()
+    contract = catalog.validate(_command(
+        "adcs.strategy.set", "subsystem.adcs", {"strategy": "coast"},
+    ))
+    assert contract.effect_fields == (
+        "adcs.control.strategy_code", "adcs.control.loop_enabled",
+        "adcs.control.active", "adcs.rw.command_torque_nm_0",
+    )
+    with pytest.raises(CommandValidationError) as captured:
+        catalog.validate(_command(
+            "adcs.strategy.set", "subsystem.adcs", {"strategy": "sun_pointing"},
+        ))
+    assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
 
 
 def test_propulsion_burn_command_is_operator_scoped_and_bounded() -> None:
