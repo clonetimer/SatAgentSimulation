@@ -36,6 +36,10 @@ const commandMonitorFields=['mission.mode_code','mission.downlink_requested','co
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
   'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
+  ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
+    'eps.pdu.'+branch+'_limit_w','eps.pdu.'+branch+'_requested_power_w',
+    'eps.pdu.'+branch+'_delivered_power_w','eps.pdu.'+branch+'_limited_power_w',
+  ]),
   'thermal.heater.heater_on','thermal.heater.power_w','thermal.heater.delivered_heat_w',
   'thermal.heater.node_temp_k','thermal.heater.setpoint_k','thermal.heater.hysteresis_k','thermal.heater.max_power_w',
   'propulsion.enabled','propulsion.burn_active','propulsion.burn_permitted','propulsion.burn_request_status',
@@ -771,6 +775,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'adcs.control.set':['启停姿态闭环','subsystem.adcs'],
     'eps.load.set':['接通或断开支路','subsystem.eps'],
     'eps.protection.set':['启停低荷电任务保护','subsystem.eps'],
+    'eps.branch.limit.set':['调整配电支路功率上限','whole_spacecraft'],
     'comm_data.generate':['生成测试数据','subsystem.comm_data'],
     'comm_data.downlink.set':['开始或停止下传','subsystem.comm_data'],
     'payload.observation.set':['请求或停止载荷观测','whole_spacecraft'],
@@ -854,6 +859,21 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const action=select('enabled','供电请求',[['on','接通'],['off','断开']]);
       hint.textContent='实际供电和功耗由配电许可及设备状态决定。';
       readParameters=()=>({load_id:load.value,enabled:action.value==='on'});
+    }else if(operation==='eps.branch.limit.set'){
+      const labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+      const available=Object.keys(labels).filter(branch=>
+        Number.isFinite(frame?.values?.['eps.pdu.'+branch+'_limit_w']));
+      const branch=select('branch','可调功率限制器',available.map(key=>[key,labels[key]]));
+      const current=frame?.values?.['eps.pdu.'+branch.value+'_limit_w']??0;
+      const initial=last?.operation===operation&&available.includes(last.parameters.branch)
+        ?last.parameters.limit_w:current;
+      const limit=number('limit_w','支路功率上限（W）',initial,0,500,0.1);
+      branch.onchange=()=>{
+        const value=frame?.values?.['eps.pdu.'+branch.value+'_limit_w'];
+        if(Number.isFinite(value))limit.value=String(value);
+      };
+      hint.textContent='只调整当前会话已装载的动态支路限制器；不改变设备额定功率。调低后实际供电按比例受限，调高后仍受设备本身和电池能力约束。';
+      readParameters=()=>({branch:branch.value,limit_w:limit.valueAsNumber});
     }else if(operation==='comm_data.downlink.set'){
       const action=select('enabled','下传操作',[['on','开始下传'],['off','停止下传']]);
       const rate=number('rate_bps','请求速率（bit/s）',1500000,1,1000000000);
@@ -932,6 +952,14 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     const available=frame?.values?.['propulsion.enabled']===1;
     option.disabled=option.hidden=!available;
   }
+  function updatePduLimitAvailability(){
+    const option=[...picker.options].find(item=>item.value==='eps.branch.limit.set');
+    if(!option)return;
+    const branches=['bus','adcs','payload','comm','heater'];
+    const available=branches.some(branch=>
+      Number.isFinite(frame?.values?.['eps.pdu.'+branch+'_limit_w']));
+    option.disabled=option.hidden=!available;
+  }
   function updateAck(command,ack){
     if(command!==last||ack.command_id!==command.command_id||ack.sequence<(command.sequence??-1))return;
     Object.assign(command,ack);
@@ -953,6 +981,15 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const dot=Math.abs(q.reduce((sum,value,i)=>sum+value*command.q[i],0)/norm);
       const errorDeg=Math.acos(Math.min(1,dot))*360/Math.PI;
       return (errorDeg<=1?'姿态已到位':'姿态调整中')+' · 误差 '+errorDeg.toFixed(2)+'° / 门限 1°';
+    }
+    if(command.operation==='eps.branch.limit.set'){
+      const labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+      const prefix='eps.pdu.'+p.branch+'_';
+      const limit=values[prefix+'limit_w'],requested=values[prefix+'requested_power_w'];
+      const delivered=values[prefix+'delivered_power_w'],limited=values[prefix+'limited_power_w'];
+      if(![limit,requested,delivered,limited].every(Number.isFinite))return '等待支路功率遥测';
+      return labels[p.branch]+'支路 · 上限 '+limit.toFixed(1)+' W · 请求 '+requested.toFixed(1)+
+        ' W · 实际供电 '+delivered.toFixed(1)+' W · 限制 '+limited.toFixed(1)+' W';
     }
     if(command.operation==='eps.load.set'){
       const branch=p.load_id==='downlink'?'comm':p.load_id;
@@ -1035,6 +1072,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
     const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
+      operation==='eps.branch.limit.set'?({bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'}[parameters.branch]+'支路功率上限 '+parameters.limit_w.toFixed(1)+' W'):
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
       operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
@@ -1062,9 +1100,10 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
         candidate.disabled=candidate.hidden=!snapshot?.payload_telecommands_supported;
       }
       updatePropulsionAvailability();
+      updatePduLimitAvailability();
       paint();
     },
-    publishFrame(next){frame=next;updatePropulsionAvailability();paint()},
+    publishFrame(next){frame=next;updatePropulsionAvailability();updatePduLimitAvailability();paint()},
     async poll(){
       if(sending||!last||(!pendingStates.includes(last.state)&&last.state!=='UNKNOWN'))return;
       const command=last;
