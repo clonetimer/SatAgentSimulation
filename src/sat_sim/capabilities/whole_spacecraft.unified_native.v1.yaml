@@ -1936,6 +1936,10 @@ outputs:
   - eps.pdu_charge_recovery_required
   - eps.loads.comm_power_w
   - mission.mode_code
+  - mission.timeline.status
+  - mission.timeline.completed_steps
+  - mission.timeline.remaining_steps
+  - mission.timeline.total_steps
   - mission.payload_requested
   - mission.downlink_requested
   - payload.active
