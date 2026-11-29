@@ -1917,6 +1917,8 @@ outputs:
   - eps.pdu.adcs_requested_power_w
   - eps.pdu.adcs_delivered_power_w
   - eps.pdu.adcs_limited_power_w
+  - eps.pdu.adcs_enabled
+  - eps.loads.adcs_power_w
   - eps.pdu.payload_requested_power_w
   - eps.pdu.payload_delivered_power_w
   - eps.pdu.payload_limited_power_w
