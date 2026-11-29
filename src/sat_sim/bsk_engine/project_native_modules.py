@@ -1586,6 +1586,28 @@ class PropulsionBurnController(sysModel.SysModel):
         _write_status(self.burnStatusOutMsg, 0, current_sim_nanos, self.moduleID)
         _write_status(self.permissionStatusOutMsg, 0, current_sim_nanos, self.moduleID)
 
+    def request_burn(self, current_time_s: float, on_time_s: float) -> None:
+        """Arm one bounded manual pulse; native EPS/safe-mode permission remains authoritative."""
+        if self.schedule:
+            raise ValueError("PROPULSION_PREPLANNED_SCHEDULE_ACTIVE")
+        if self.mission_inhibit:
+            raise ValueError("PROPULSION_MISSION_INHIBIT")
+        duration = float(on_time_s)
+        if not 0.0 < duration <= 10.0:
+            raise ValueError("PROPULSION_BURN_DURATION_OUT_OF_RANGE")
+        if not self.on_time_s:
+            raise ValueError("PROPULSION_THRUSTERS_NOT_INSTALLED")
+        if self._issued_at_s is not None and float(current_time_s) < (
+            self._issued_at_s + self._issued_duration_s - 1.0e-12
+        ):
+            raise ValueError("PROPULSION_BURN_ALREADY_ACTIVE")
+        self.burn_start_s = max(float(current_time_s), 0.0)
+        self.on_time_s = tuple(duration for _ in self.on_time_s)
+        self.ends = [0.0] * len(self.on_time_s)
+        self._issued = False
+        self._issued_at_s = None
+        self._issued_duration_s = 0.0
+
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         now_s = _seconds(current_sim_nanos)
         battery = self.batteryInMsg()
