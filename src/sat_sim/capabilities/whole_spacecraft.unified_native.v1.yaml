@@ -2225,6 +2225,9 @@ outputs:
   - thermal.heater.delivered_heat_w
   - thermal.heater.heater_on
   - thermal.heater.node_temp_k
+  - thermal.heater.setpoint_k
+  - thermal.heater.hysteresis_k
+  - thermal.heater.max_power_w
   - thermal.*_safe
   - thermal.*_heat_input_w
   - thermal.*_direct_solar_heat_w
