@@ -55,6 +55,32 @@ def test_catalog_loads_all_registered_operations() -> None:
     } <= set(catalog.operations())
 
 
+def test_mission_timeline_commands_are_operator_scoped_and_validate_schedule_shape() -> None:
+    catalog = CommandCatalog.default()
+    load = catalog.validate(_command(
+        "mission.timeline.load", "whole_spacecraft",
+        {"schedule": [[1.0, 1], [5.0, 2], [9.0, 3]]},
+    ))
+    assert load.required_role.value == "operator"
+    assert load.units == {"schedule": "s,mode_code"}
+    assert {"mission.timeline.status", "mission.timeline.total_steps"} <= set(load.effect_fields)
+    control = catalog.validate(_command(
+        "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"},
+    ))
+    assert control.effect_fields == (
+        "mission.timeline.status", "mission.timeline.completed_steps", "mission.timeline.remaining_steps",
+    )
+    for parameters in ({"schedule": [[1.0]]}, {"schedule": []}):
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(_command("mission.timeline.load", "whole_spacecraft", parameters))
+        assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
+    with pytest.raises(CommandValidationError) as captured:
+        catalog.validate(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "hold"},
+        ))
+    assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
+
+
 def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
     contract = CommandCatalog.default().validate(_command(
         "eps.load.set", "subsystem.eps", {"load_id": "adcs", "enabled": False},
