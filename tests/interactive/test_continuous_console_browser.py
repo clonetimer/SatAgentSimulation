@@ -652,3 +652,209 @@ def test_fourth_wheel_catalog_does_not_enable_unobserved_channel(tmp_path, monke
             page.wait_for_function("() => document.querySelector('#continuousState').dataset.state === 'COMPLETED'")
         finally:
             browser.close()
+
+
+def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path, monkeypatch):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        auth_status = client.get("/auth/status").json()
+        assert "fault_operator" in auth_status["auth"]["principal"]["roles"]
+        catalog = client.get("/interactive/commands/catalog").json()
+        contracts = {item["operation"]: item for item in catalog["commands"]}
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 900}, locale="zh-CN")
+            page_errors = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            def route_request(route):
+                request = route.request
+                parsed = urlsplit(request.url)
+                assert parsed.netloc == "workbench.test"
+                path = parsed.path + (("?" + parsed.query) if parsed.query else "")
+                response = client.request(
+                    request.method,
+                    path,
+                    content=request.post_data.encode("utf-8") if request.post_data else None,
+                    headers={
+                        key: value for key, value in request.headers.items()
+                        if key.lower() in ("authorization", "content-type", "accept")
+                    },
+                )
+                route.fulfill(
+                    status=response.status_code,
+                    body=response.content,
+                    headers={
+                        key: value for key, value in response.headers.items()
+                        if key.lower() in ("content-type", "cache-control")
+                    },
+                )
+
+            page.route("https://workbench.test/**", route_request)
+            page.goto("https://workbench.test/assets/workbench-v2.html", wait_until="domcontentloaded")
+            page.wait_for_function("typeof mountLiveCommands === 'function'", timeout=15000)
+            page.evaluate("""() => {
+                const scene = document.createElement('section');
+                document.body.append(scene);
+                const controller = new AbortController();
+                window.__r1FaultController = controller;
+                window.__r1FaultCommands = [];
+                const ui = mountLiveCommands(
+                    scene,
+                    controller.signal,
+                    async (commandId, operation, target, parameters) => {
+                        window.__r1FaultCommands.push({commandId, operation, target, parameters});
+                        return {command_id: commandId, sequence: 1, state: 'ACKED', status: 'ACKED', sim_time_s: 0};
+                    },
+                    async () => ({acks: []}),
+                    'r1-fault-ui-test',
+                );
+                window.__r1FaultUI = ui;
+                ui.observe({state: 'RUNNING', telemetry_catalog: []});
+                document.body.append(ui.openButton, ui.faultButton);
+            }""")
+
+            fault_button = page.locator('button[data-command-mode="fault"]')
+            fault_button.wait_for(state="visible", timeout=10000)
+            fault_button.click()
+            # In production the live monitor refreshes the snapshot even while the fault dialog is open.
+            page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[]})")
+            dialog = page.locator("dialog.live-command-dialog")
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === true")
+            operation = dialog.locator('select[name="operation"]')
+            fault_operations = operation.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)")
+            assert set(fault_operations) == {
+                "adcs.fault.inject",
+                "eps.fault.inject",
+                "comm_data.fault.inject",
+            }
+            for fault_operation in fault_operations:
+                operation.select_option(fault_operation)
+                fault_id_options = dialog.locator('[name="fault_id"] option').evaluate_all(
+                    "(nodes) => nodes.map(node => node.value)"
+                )
+                expected_fault_ids = contracts[fault_operation]["parameter_schema"]["properties"]["fault_id"]["enum"]
+                assert set(fault_id_options) == set(expected_fault_ids)
+
+            operation.select_option("adcs.fault.inject")
+            fault_id = dialog.locator('[name="fault_id"]')
+            severity = dialog.locator('[name="severity"]')
+            confirmation = dialog.locator('[name="confirm"]')
+            assert confirmation.get_attribute("required") is not None
+            assert severity.get_attribute("min") == "0"
+            assert severity.get_attribute("max") == "1"
+            fault_id.select_option("rw_jam")
+            severity.fill("0.7")
+            submit = dialog.locator('button[type="submit"]')
+            submit.click()
+            assert page.evaluate("window.__r1FaultCommands.length") == 0
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 1", timeout=10000)
+            sent = page.evaluate("window.__r1FaultCommands[0]")
+            assert sent["operation"] == "adcs.fault.inject"
+            assert sent["target"] == "subsystem.adcs"
+            assert sent["parameters"] == {"fault_id": "rw_jam", "severity": 0.7}
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'adcs.rw.effective_max_torque_nm_0': 0,
+                    'adcs.rw.speed_rad_s_0': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]")
+            assert "故障事件已激活" in effect.inner_text()
+            assert "有效最大力矩 0.0000 N·m" in effect.inner_text()
+
+            # EPS telemetry must report the capacity and solar-array quantities declared by the native model.
+            fault_button.click()
+            operation.select_option("eps.fault.inject")
+            fault_id.select_option("battery_capacity_loss")
+            severity.fill("0.5")
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 2", timeout=10000)
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'eps.battery_capacity_ratio': 0.5,
+                    'eps.battery_soc': 0.7,
+                    'eps.solar_array_efficiency_ratio': 1,
+                    'eps.solar_array_power_w': 25,
+                },
+            })""")
+            assert "电池可用容量 50.0%" in effect.inner_text()
+            assert "太阳阵效率 100.0%" in effect.inner_text()
+
+            # Comm/Data loss is confirmed against native downlink-rate and storage telemetry.
+            fault_button.click()
+            operation.select_option("comm_data.fault.inject")
+            fault_id.select_option("transmitter_loss")
+            severity.fill("1")
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 3", timeout=10000)
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'comm.downlink_rate_bps': 0,
+                    'data.storage_bits': 123,
+                },
+            })""")
+            assert "实际下传 0.0 bit/s" in effect.inner_text()
+            assert "星上存储 123 bit" in effect.inner_text()
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            page.locator('button[data-command-mode="normal"]').click()
+            assert dialog.locator('option[value="adcs.actuator.set"]').is_disabled()
+            assert dialog.locator('option[value="payload.observation.set"]').is_disabled()
+            page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[], payload_telecommands_supported:true})")
+            assert dialog.locator('option[value="payload.observation.set"]').is_enabled()
+            dialog.locator('[data-close-command]').click()
+
+            # The simplified monitor must not advertise fault injection to an operator-only principal.
+            page.evaluate("""() => {
+                window.__r1FaultController.abort();
+                window.__r1FaultUI.openButton.remove();
+                window.__r1FaultUI.faultButton.remove();
+            }""")
+            page.route(
+                "https://workbench.test/auth/status",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"ok": True, "auth": {"principal": {"roles": ["operator"]}}}),
+                ),
+            )
+            with page.expect_response("https://workbench.test/auth/status", timeout=10000):
+                page.evaluate("""() => {
+                    const scene = document.createElement('section');
+                    document.body.append(scene);
+                    const controller = new AbortController();
+                    const ui = mountLiveCommands(scene, controller.signal,
+                        async () => ({command_id: 'operator-only', sequence: 1, state: 'ACKED', sim_time_s: 0}),
+                        async () => ({acks: []}), 'r1-operator-only');
+                    document.body.append(ui.openButton, ui.faultButton);
+                }""")
+            page.wait_for_function(
+                "document.querySelectorAll('button[data-command-mode=fault]').length === 1 && document.querySelector('button[data-command-mode=fault]').hidden === true",
+                timeout=10000,
+            )
+            assert page.locator('button[data-command-mode="fault"]').is_hidden()
+            assert page_errors == []
+        finally:
+            browser.close()

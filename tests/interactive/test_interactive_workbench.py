@@ -48,6 +48,7 @@ def test_simplified_workbench_v2_entry_exposes_payload_remote_controls(monkeypat
         artifacts_root=tmp_path / "artifacts",
         runs_root=tmp_path / "runs",
         embedded_worker=False,
+        auth_mode="disabled",
     )
     with TestClient(app) as client:
         alias = client.get("/assets/workbench-v2.htm", follow_redirects=False)
@@ -55,6 +56,7 @@ def test_simplified_workbench_v2_entry_exposes_payload_remote_controls(monkeypat
         command_ui = client.get("/assets/live-object-view.js")
         scene_ui = client.get("/assets/live-scenes.js")
         catalog = client.get("/interactive/commands/catalog").json()
+        auth_status = client.get("/auth/status").json()
 
     assert alias.status_code == 307
     assert alias.headers["location"] == "/assets/workbench-v2.html"
@@ -74,6 +76,15 @@ def test_simplified_workbench_v2_entry_exposes_payload_remote_controls(monkeypat
     rate = commands["payload.data_rate.set"]["parameter_schema"]["properties"]["rate_bps"]
     assert rate["minimum"] == 0
     assert rate["maximum"] == 1_000_000_000
+
+    fault_operations = {"adcs.fault.inject", "eps.fault.inject", "comm_data.fault.inject"}
+    assert fault_operations <= set(commands)
+    assert all(commands[operation]["required_role"] == "fault_operator" for operation in fault_operations)
+    assert "fault_operator" in auth_status["auth"]["principal"]["roles"]
+    assert "json('/auth/status')" in command_ui.text
+    assert "roles.includes('fault_operator')" in command_ui.text
+    assert "确认在故障试验工况中注入故障" in command_ui.text
+    assert "actor_role:operation.endsWith('.fault.inject')?'fault_operator':'operator'" in command_ui.text
 
 
 def test_disabled_feature_keeps_realtime_navigation_hidden(monkeypatch, tmp_path) -> None:
