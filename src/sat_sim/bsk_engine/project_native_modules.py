@@ -319,7 +319,8 @@ class MissionTimeline(sysModel.SysModel):
             if self.status == self.LOADED:
                 self.status = self.RUNNING
             elif self.status == self.PAUSED:
-                delta = max(0, now_ns - int(self.paused_at_ns or now_ns))
+                pause_ns = now_ns if self.paused_at_ns is None else int(self.paused_at_ns)
+                delta = max(0, now_ns - pause_ns)
                 shift_s = delta / 1.0e9
                 self.rows = tuple(
                     (time_s + shift_s, mode) if index >= self.index else (time_s, mode)
