@@ -249,6 +249,11 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["mission.timeline.status"] == 0
         assert baseline["mission.timeline.total_steps"] == 0
+        with pytest.raises(ValueError, match="积分步"):
+            runtime.apply_command(_command(
+                "mission.timeline.load", "whole_spacecraft",
+                {"schedule": [[1.05, 1]]}, "timeline-invalid-grid",
+            ))
 
         runtime.apply_command(_command(
             "mission.timeline.load", "whole_spacecraft",
