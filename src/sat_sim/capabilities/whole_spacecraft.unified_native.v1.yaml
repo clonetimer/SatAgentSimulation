@@ -1899,6 +1899,9 @@ outputs:
   - adcs.fusion.css_sun_direction_b_y
   - adcs.fusion.css_sun_direction_b_z
   - adcs.pointing_error_deg
+  - adcs.control.strategy_code
+  - adcs.control.loop_enabled
+  - adcs.control.active
   - attitude.truth.pointing_error_deg
   - adcs.body_rate_rad_s_*
   - adcs.rw.speed_rad_s_*
