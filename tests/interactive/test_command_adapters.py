@@ -62,6 +62,51 @@ def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_input
     assert metadata["summary"]["execution_status"] == "PASS"
 
 
+def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_it() -> None:
+    from dataclasses import replace
+
+    config = replace(_config(2.5), values={
+        "mission_mode": "observation",
+        "initial_soc": 0.9,
+        "pdu_branch_power_limits_w": {"adcs": 50.0},
+    })
+    runtime = UnifiedPersistentRuntime(config)
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["eps.pdu.adcs_enabled"] == 1
+        assert baseline["eps.pdu.adcs_limit_w"] == pytest.approx(50.0)
+        requested = baseline["eps.pdu.adcs_requested_power_w"]
+        assert requested > 0.0
+        assert baseline["eps.pdu.adcs_delivered_power_w"] == pytest.approx(requested)
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": "adcs", "limit_w": 0.0}, "adcs-limit-zero",
+        ))
+        limited = runtime.advance_to(1.0)[-1]
+        assert limited["eps.pdu.adcs_enabled"] == 1
+        assert limited["eps.pdu.adcs_limit_w"] == pytest.approx(0.0)
+        assert limited["eps.pdu.adcs_requested_power_w"] > 0.0
+        assert limited["eps.pdu.adcs_delivered_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert limited["eps.pdu.adcs_limited_power_w"] == pytest.approx(
+            limited["eps.pdu.adcs_requested_power_w"]
+        )
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": "adcs", "limit_w": 50.0}, "adcs-limit-restore",
+        ))
+        restored = runtime.advance_to(1.5)[-1]
+        assert restored["eps.pdu.adcs_limit_w"] == pytest.approx(50.0)
+        assert restored["eps.pdu.adcs_delivered_power_w"] == pytest.approx(
+            restored["eps.pdu.adcs_requested_power_w"]
+        )
+        assert restored["eps.pdu.adcs_limited_power_w"] == pytest.approx(0.0, abs=1e-9)
+    finally:
+        runtime.finalize()
+
+
 def test_data_generation_command_is_a_single_segment_request() -> None:
     runtime = UnifiedPersistentRuntime(_config(1.5))
     runtime.prepare()

@@ -45,13 +45,13 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 19
+    assert len(catalog.operations()) == 20
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
-        "adcs.strategy.set", "mission.timeline.load", "mission.timeline.control.set",
+        "adcs.strategy.set", "eps.branch.limit.set", "mission.timeline.load", "mission.timeline.control.set",
     } <= set(catalog.operations())
 
 
@@ -88,6 +88,30 @@ def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
     assert contract.required_role.value == "operator"
     assert contract.target == "subsystem.eps"
     assert {"eps.pdu.adcs_enabled", "eps.loads.adcs_power_w"} <= set(contract.effect_fields)
+
+
+def test_eps_branch_limit_command_is_operator_scoped_and_range_checked() -> None:
+    catalog = CommandCatalog.default()
+    contract = catalog.validate(_command(
+        "eps.branch.limit.set", "whole_spacecraft",
+        {"branch": "adcs", "limit_w": 25.0},
+    ))
+    assert contract.required_role.value == "operator"
+    assert contract.units == {"limit_w": "W"}
+    assert {"eps.pdu.adcs_limit_w", "eps.pdu.adcs_requested_power_w",
+            "eps.pdu.adcs_delivered_power_w", "eps.pdu.adcs_limited_power_w"} <= set(contract.effect_fields)
+    cases = [
+        (_command("eps.branch.limit.set", "whole_spacecraft",
+                  {"branch": "unknown", "limit_w": 25.0}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("eps.branch.limit.set", "whole_spacecraft",
+                  {"branch": "adcs", "limit_w": 501.0}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("eps.branch.limit.set", "subsystem.eps",
+                  {"branch": "adcs", "limit_w": 25.0}), "TARGET_MISMATCH"),
+    ]
+    for command, reason in cases:
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(command)
+        assert captured.value.reason_code == reason
 
 
 def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None:
