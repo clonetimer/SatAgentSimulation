@@ -34,8 +34,8 @@ const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPo
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'label.fault_active','adcs.rw.effective_max_torque_nm_0','adcs.rw.speed_rad_s_0',
-  'eps.battery_capacity_ratio','eps.battery_soc','eps.solar_power_w',
-  'comm.command_permitted','data.storage_bits',
+  'adcs.sensor.gyro_bias_norm_rad_s','eps.battery_capacity_ratio','eps.battery_soc',
+  'eps.solar_array_efficiency_ratio','eps.solar_array_power_w','data.storage_bits',
   'adcs.actuator.primary_code',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
   ...wholePowerBranches.map(([key])=>key)];
@@ -942,20 +942,23 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       if(command.operation==='adcs.fault.inject'){
         const torque=values['adcs.rw.effective_max_torque_nm_0'],speed=values['adcs.rw.speed_rad_s_0'];
         const parts=[];
+        const bias=values['adcs.sensor.gyro_bias_norm_rad_s'];
         if(Number.isFinite(torque))parts.push('有效最大力矩 '+torque.toFixed(4)+' N·m');
         if(Number.isFinite(speed))parts.push('轮速 '+speed.toFixed(2)+' rad/s');
+        if(Number.isFinite(bias))parts.push('陀螺零偏 '+bias.toFixed(6)+' rad/s');
         detail=parts.join(' · ');
       }else if(command.operation==='eps.fault.inject'){
-        const capacity=values['eps.battery_capacity_ratio'],soc=values['eps.battery_soc'],power=values['eps.solar_power_w'];
+        const capacity=values['eps.battery_capacity_ratio'],soc=values['eps.battery_soc'];
+        const efficiency=values['eps.solar_array_efficiency_ratio'],power=values['eps.solar_array_power_w'];
         const parts=[];
         if(Number.isFinite(capacity))parts.push('电池可用容量 '+(capacity*100).toFixed(1)+'%');
         if(Number.isFinite(soc))parts.push('电池荷电状态 '+(soc*100).toFixed(1)+'%');
+        if(Number.isFinite(efficiency))parts.push('太阳阵效率 '+(efficiency*100).toFixed(1)+'%');
         if(Number.isFinite(power))parts.push('太阳阵功率 '+power.toFixed(1)+' W');
         detail=parts.join(' · ');
       }else{
-        const permitted=values['comm.command_permitted'],rate=values['comm.downlink_rate_bps'],storage=values['data.storage_bits'];
+        const rate=values['comm.downlink_rate_bps'],storage=values['data.storage_bits'];
         const parts=[];
-        if(permitted!=null)parts.push('数传许可 '+(permitted?'开放':'已阻断'));
         if(Number.isFinite(rate))parts.push('实际下传 '+rate.toFixed(1)+' bit/s');
         if(Number.isFinite(storage))parts.push('星上存储 '+storage.toFixed(0)+' bit');
         detail=parts.join(' · ');
@@ -1091,7 +1094,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const spatialFields=whole?[...wholeSolarFields,...wholeGroundLinkFields,orbitHeightField,
       wholeBranchTotal,...commandMonitorFields,
       ...batteryHeatTerms.map(([key])=>key),
-      'eps.pdu.comm_enabled','comm.command_permitted','comm.geometric_access','comm.link_budget.margin_ok',
+      'eps.pdu.comm_enabled','comm.geometric_access','comm.link_budget.margin_ok',
       'comm.link_budget.margin_db','comm.link_budget.predicted_ebn0_db']:[];
     if(review)spatialFields.push('adcs.rw.actual_friction_torque_nm_0');
     if(whole&&form.parameters.values.rf_transmitter_startup_delay_s!=null){
