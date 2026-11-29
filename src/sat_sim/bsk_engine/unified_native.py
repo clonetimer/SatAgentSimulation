@@ -1660,6 +1660,7 @@ class UnifiedNativeRuntime:
             StorageBalanceObserver,
             PowerDataModeGate,
             PropulsionBurnController,
+            ReactionWheelOperationalGate,
             ReactionWheelCommandFaultManager,
             ReactionWheelSpeedFaultInjector,
             StarTrackerFaultInjector,
@@ -2556,6 +2557,11 @@ class UnifiedNativeRuntime:
         motor.rwParamsInMsg.subscribeTo(rw_config)
         add(motor, "rw_motor_torque", "basilisk_official_native", 60)
 
+        rw_operational_gate = ReactionWheelOperationalGate(wheel_count=len(rw_axes))
+        rw_operational_gate.commandInMsg.subscribeTo(motor.rwMotorTorqueOutMsg)
+        add(rw_operational_gate, "project_rw_operational_gate", "basilisk_project_native", 59)
+        connected("rw_motor_torque.rwMotorTorqueOutMsg", "project_rw_operational_gate")
+
         rw_fault = ReactionWheelCommandFaultManager(
             cfg.events, wheel_count=len(rw_axes), max_torque_nm=rw_hardware_u_max,
             wheel_max_torques_nm=rw_hardware_u_max_by_wheel,
@@ -2566,16 +2572,16 @@ class UnifiedNativeRuntime:
             command_deadband_nm=values.get("rw_command_deadband_nm", 0.0),
             motor_response_time_constant_s=values.get("rw_motor_response_time_constant_s", 0.0),
         )
-        rw_fault.commandInMsg.subscribeTo(motor.rwMotorTorqueOutMsg)
+        rw_fault.commandInMsg.subscribeTo(rw_operational_gate.commandOutMsg)
         rw_fault.speedInMsg.subscribeTo(rw.rwSpeedOutMsg)
         rw.rwMotorCmdInMsg.subscribeTo(rw_fault.commandOutMsg)
-        add(rw_fault, "project_rw_command_fault_manager", "basilisk_project_native", 59)
-        connected("rw_motor_torque.rwMotorTorqueOutMsg", "project_rw_command_fault_manager")
+        add(rw_fault, "project_rw_command_fault_manager", "basilisk_project_native", 58)
+        connected("project_rw_operational_gate.commandOutMsg", "project_rw_command_fault_manager")
         connected("reaction_wheels.rwSpeedOutMsg", "project_rw_command_fault_manager")
         connected("project_rw_command_fault_manager.commandOutMsg", "reaction_wheels")
 
         recorder_map: dict[str, Any] = {}
-        whole_modules: dict[str, Any] = {}
+        whole_modules: dict[str, Any] = {"rw_operational_gate": rw_operational_gate}
         if not cfg.adcs_only:
             from components.pdu.branch_limits import branch_limits
             from components.pdu.native_branch_limits import BranchPowerLimiter
