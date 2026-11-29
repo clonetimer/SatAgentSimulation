@@ -776,6 +776,46 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             assert "故障事件已激活" in effect.inner_text()
             assert "有效最大力矩 0.0000 N·m" in effect.inner_text()
 
+            # EPS telemetry must report the capacity and solar-array quantities declared by the native model.
+            fault_button.click()
+            operation.select_option("eps.fault.inject")
+            fault_id.select_option("battery_capacity_loss")
+            severity.fill("0.5")
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 2", timeout=10000)
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'eps.battery_capacity_ratio': 0.5,
+                    'eps.battery_soc': 0.7,
+                    'eps.solar_array_efficiency_ratio': 1,
+                    'eps.solar_array_power_w': 25,
+                },
+            })""")
+            assert "电池可用容量 50.0%" in effect.inner_text()
+            assert "太阳阵效率 100.0%" in effect.inner_text()
+
+            # Comm/Data loss is confirmed against native downlink-rate and storage telemetry.
+            fault_button.click()
+            operation.select_option("comm_data.fault.inject")
+            fault_id.select_option("transmitter_loss")
+            severity.fill("1")
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 3", timeout=10000)
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'comm.downlink_rate_bps': 0,
+                    'data.storage_bits': 123,
+                },
+            })""")
+            assert "实际下传 0.0 bit/s" in effect.inner_text()
+            assert "星上存储 123 bit" in effect.inner_text()
+
             # The simplified monitor must not advertise fault injection to an operator-only principal.
             page.evaluate("""() => {
                 window.__r1FaultController.abort();
@@ -790,17 +830,18 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                     body=json.dumps({"ok": True, "auth": {"principal": {"roles": ["operator"]}}}),
                 ),
             )
-            page.evaluate("""() => {
-                const scene = document.createElement('section');
-                document.body.append(scene);
-                const controller = new AbortController();
-                const ui = mountLiveCommands(scene, controller.signal,
-                    async () => ({command_id: 'operator-only', sequence: 1, state: 'ACKED', sim_time_s: 0}),
-                    async () => ({acks: []}), 'r1-operator-only');
-                document.body.append(ui.openButton, ui.faultButton);
-            }""")
+            with page.expect_response("https://workbench.test/auth/status", timeout=10000):
+                page.evaluate("""() => {
+                    const scene = document.createElement('section');
+                    document.body.append(scene);
+                    const controller = new AbortController();
+                    const ui = mountLiveCommands(scene, controller.signal,
+                        async () => ({command_id: 'operator-only', sequence: 1, state: 'ACKED', sim_time_s: 0}),
+                        async () => ({acks: []}), 'r1-operator-only');
+                    document.body.append(ui.openButton, ui.faultButton);
+                }""")
             page.wait_for_function(
-                "document.querySelector('button[data-command-mode=\"fault\"]')?.hidden === true",
+                "document.querySelectorAll('button[data-command-mode="fault"]').length === 1 && document.querySelector('button[data-command-mode="fault"]').hidden === true",
                 timeout=10000,
             )
             assert page.locator('button[data-command-mode="fault"]').is_hidden()
