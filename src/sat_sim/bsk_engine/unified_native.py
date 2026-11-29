@@ -1460,6 +1460,9 @@ def _build_unified_rows(
                     "propulsion.enabled": 1,
                     "propulsion.burn_active": int(recorder_map["propulsion_burn_status"].deviceStatus[index]),
                     "propulsion.burn_permitted": int(recorder_map["propulsion_permission"].deviceStatus[index]),
+                    "propulsion.burn_request_status": int(recorder_map["propulsion_manual_request_status"].deviceStatus[index]),
+                    "propulsion.thruster_count": int(cfg.values.get("propulsion_thruster_count", 2)),
+                    "propulsion.min_pulse_s": float(cfg.values.get("propulsion_min_pulse_s", 0.05)),
                     "propulsion.burn_command_on_time_s": max(
                         (float(value) for value in list(recorder_map["propulsion_burn_command"].OnTimeRequest[index])),
                         default=0.0,
@@ -1490,6 +1493,9 @@ def _build_unified_rows(
                     )
             else:
                 row["propulsion.enabled"] = 0
+                row["propulsion.burn_request_status"] = 0
+                row["propulsion.thruster_count"] = 0
+                row["propulsion.min_pulse_s"] = float(cfg.values.get("propulsion_min_pulse_s", 0.05))
         for unit in (1, 2):
             timing_key = f"imu_timing_{unit}"
             if timing_key in recorder_map:
@@ -3114,6 +3120,7 @@ class UnifiedNativeRuntime:
                     burn_start_s=burn_start_s,
                     on_time_s=tuple(burn_on_time_s for _ in range(thruster_count)),
                     min_soc=min_burn_soc,
+                    min_pulse_s=min_pulse_s,
                     events=cfg.events,
                 )
                 from sat_sim.nominal_schedule import schedule_rows
@@ -3472,6 +3479,7 @@ class UnifiedNativeRuntime:
                     "propulsion_burn_status": whole_modules["propulsion_controller"].burnStatusOutMsg,
                     "propulsion_permission": whole_modules["propulsion_controller"].permissionStatusOutMsg,
                     "propulsion_burn_command": whole_modules["propulsion_controller"].commandOutMsg,
+                    "propulsion_manual_request_status": whole_modules["propulsion_controller"].manualRequestStatusOutMsg,
                 })
                 for thruster_index, power_node in enumerate(whole_modules["propulsion_power_nodes"]):
                     messages[f"propulsion_power_{thruster_index}"] = power_node.nodePowerOutMsg
@@ -3707,6 +3715,24 @@ class UnifiedNativeRuntime:
                 cfg.values["battery_heater_hysteresis_k"] = hysteresis_k
                 cfg.values["heater_deadband_k"] = hysteresis_k / 2.0
                 cfg.values["battery_heater_power_w"] = power_w
+            elif operation == "propulsion.burn.set":
+                if cfg.adcs_only:
+                    raise ValueError("推进点火遥控需要整星实时会话")
+                propulsion_controller = whole_modules.get("propulsion_controller")
+                if propulsion_controller is None:
+                    raise ValueError("当前整星模型未装载推进分系统")
+                action = str(parameters["action"])
+                if action == "stop":
+                    propulsion_controller.cancel_burn()
+                elif action == "start":
+                    propulsion_controller.request_manual_burn(
+                        thruster_index=parameters["thruster_index"],
+                        duration_s=parameters["duration_s"],
+                        execute_at_s=current_time_s + cfg.step_s,
+                        current_time_s=current_time_s,
+                    )
+                else:
+                    raise ValueError("推进点火操作仅支持 start 或 stop")
             elif operation == "comm_data.generate":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
