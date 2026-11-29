@@ -864,7 +864,7 @@ def create_app(
 ):
     try:
         from fastapi import FastAPI, HTTPException, Query, Request
-        from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+        from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
         from starlette.background import BackgroundTask
         from starlette.middleware.trustedhost import TrustedHostMiddleware
         from fastapi.staticfiles import StaticFiles
@@ -972,6 +972,11 @@ def create_app(
         resolved_trusted_hosts = [item.strip() for item in raw_hosts.split(",") if item.strip()]
     if resolved_trusted_hosts and resolved_trusted_hosts != ["*"]:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=resolved_trusted_hosts)
+    # Keep the short-lived .htm URL compatible while the packaged workbench uses .html.
+    @app.get("/assets/workbench-v2.htm", include_in_schema=False)
+    def workbench_v2_legacy_entry():
+        return RedirectResponse(url="/assets/workbench-v2.html", status_code=307)
+
     if web_root.is_dir():
         app.mount("/assets", StaticFiles(directory=web_root), name="workbench-assets")
 
