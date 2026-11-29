@@ -826,7 +826,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       readParameters=()=>({mode:mode.value});
     }else if(operation==='adcs.strategy.set'){
       const strategy=select('strategy','姿控策略',[
-        ['inertial_pointing','惯性指向'],['coast','自由漂浮'],
+        ['inertial_pointing','惯性指向'],['coast','关闭姿态反馈'],
       ]);
       strategy.value=frame?.values?.['adcs.control.strategy_code']===1?'coast':'inertial_pointing';
       hint.textContent='惯性指向使用当前参考姿态与姿控闭环；自由漂浮关闭姿态反馈但保留刚体动力学。';
@@ -974,7 +974,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const strategy=values['adcs.control.strategy_code'],loop=values['adcs.control.loop_enabled'];
       const active=values['adcs.control.active'];
       if(![strategy,loop,active].every(Number.isFinite))return '等待姿控状态遥测';
-      return '当前策略 · '+(strategy===1?'自由漂浮':'惯性指向')+
+      return '当前策略 · '+(strategy===1?'关闭姿态反馈':'惯性指向')+
         ' · 闭环'+(loop?'已启用':'已停用')+(active?'':' · 控制输出关闭');
     }
     if(command.operation==='propulsion.burn.set'){
