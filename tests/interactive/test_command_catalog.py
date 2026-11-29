@@ -76,3 +76,38 @@ def test_fault_operator_and_admin_can_use_registered_fault_contract() -> None:
             {"fault_id": "rw_jam", "severity": 0.5}, role,
         )
         assert catalog.validate(command).required_role.value == "fault_operator"
+
+
+def test_fault_command_effect_fields_match_native_telemetry_contracts() -> None:
+    catalog = CommandCatalog.default()
+    cases = (
+        (
+            "adcs.fault.inject", "subsystem.adcs",
+            {"fault_id": "sensor_bias", "severity": 0.5},
+            (
+                "label.fault_active",
+                "adcs.rw.effective_max_torque_nm_0",
+                "adcs.rw.speed_rad_s_0",
+                "adcs.sensor.gyro_bias_norm_rad_s",
+            ),
+        ),
+        (
+            "eps.fault.inject", "subsystem.eps",
+            {"fault_id": "battery_capacity_loss", "severity": 0.5},
+            (
+                "label.fault_active",
+                "eps.battery_capacity_ratio",
+                "eps.solar_array_efficiency_ratio",
+                "eps.solar_array_power_w",
+                "eps.battery_soc",
+            ),
+        ),
+        (
+            "comm_data.fault.inject", "subsystem.comm_data",
+            {"fault_id": "transmitter_loss", "severity": 1.0},
+            ("label.fault_active", "comm.downlink_rate_bps", "data.storage_bits"),
+        ),
+    )
+    for operation, target, parameters, expected_fields in cases:
+        contract = catalog.validate(_command(operation, target, parameters, "fault_operator"))
+        assert contract.effect_fields == expected_fields
