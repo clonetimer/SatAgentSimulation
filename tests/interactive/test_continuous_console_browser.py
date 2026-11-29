@@ -812,7 +812,7 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
                 },
             })""")
             effect = page.locator("[data-command-effect]").inner_text()
-            assert "自由漂浮" in effect
+            assert "关闭姿态反馈" in effect
             assert "闭环已启用" in effect
             assert "控制输出关闭" in effect
 
