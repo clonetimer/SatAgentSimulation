@@ -11,7 +11,9 @@
       "phase": "accepted_rt8",
       "commands": [{"operation":"session.mode.set","required_role":"operator","parameters":{"mode":{"type":"string","enum":["standby","observation","downlink","safe","inertialPoint"]}},"units":{},"effect_fields":["mission.mode_code"]},
         {"operation":"payload.observation.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["mission.payload_requested","payload.active"]},
-        {"operation":"payload.data_rate.set","required_role":"operator","parameters":{"rate_bps":{"type":"number","minimum":0,"maximum":1000000000}},"units":{"rate_bps":"bit/s"},"effect_fields":["payload.generated_bps","payload.active"]}],
+        {"operation":"payload.data_rate.set","required_role":"operator","parameters":{"rate_bps":{"type":"number","minimum":0,"maximum":1000000000}},"units":{"rate_bps":"bit/s"},"effect_fields":["payload.generated_bps","payload.active"]},
+        {"operation":"thermal.heater.configure","required_role":"operator","parameters":{"setpoint_k":{"type":"number","minimum":240,"maximum":310},"deadband_k":{"type":"number","minimum":0,"maximum":20},"power_w":{"type":"number","minimum":0,"maximum":100}},"units":{"setpoint_k":"K","deadband_k":"K","power_w":"W"},"effect_fields":["thermal.heater.setpoint_k","thermal.heater.deadband_k","thermal.heater.nominal_power_w","thermal.heater.power_w","thermal.heater.delivered_heat_w","thermal.heater.node_temp_k"]},
+        {"operation":"thermal.heater.control.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["thermal.heater.control_enabled","thermal.heater.heater_on","thermal.heater.power_w","thermal.heater.delivered_heat_w"]}],
       "streams": ["whole.fast", "whole.housekeeping"],
       "blocker": null
     },

@@ -1655,6 +1655,10 @@ parameters:
     min: 0
 outputs:
   trace_metadata:
+    thermal.heater.control_enabled: {label: 温控回路使能, unit: '1', dtype: number}
+    thermal.heater.setpoint_k: {label: 控温设定温度, unit: K, dtype: number}
+    thermal.heater.deadband_k: {label: 控温回差半宽, unit: K, dtype: number}
+    thermal.heater.nominal_power_w: {label: 设定额定加热功率, unit: W, dtype: number}
     comm.radio.selected_station_position_m_x: {unit: m, dtype: number}
     comm.radio.selected_station_position_m_y: {unit: m, dtype: number}
     comm.radio.selected_station_position_m_z: {unit: m, dtype: number}
@@ -2225,6 +2229,10 @@ outputs:
   - thermal.heater.delivered_heat_w
   - thermal.heater.heater_on
   - thermal.heater.node_temp_k
+  - thermal.heater.control_enabled
+  - thermal.heater.setpoint_k
+  - thermal.heater.deadband_k
+  - thermal.heater.nominal_power_w
   - thermal.*_safe
   - thermal.*_heat_input_w
   - thermal.*_direct_solar_heat_w

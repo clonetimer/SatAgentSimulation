@@ -292,6 +292,11 @@ class InteractiveSession:
             self._command_catalog.validate(command)
         except CommandValidationError as exc:
             return self._emit_ack(command, CommandState.REJECTED, exc.reason_code, str(exc))
+        if command.operation in {"thermal.heater.configure", "thermal.heater.control.set"} and (
+            self.spec.capability_id != "whole_spacecraft.unified_native.v1"
+        ):
+            return self._emit_ack(command, CommandState.REJECTED, "COMMAND_NOT_SUPPORTED_BY_SESSION",
+                                  "installed heater control requires the whole-spacecraft runtime")
         self._emit_ack(command, CommandState.VALIDATED)
         receipt = self._command_mailbox.submit(command, session_revision=self.revision)
         if receipt.duplicate:

@@ -37,7 +37,7 @@ def test_interactive_workbench_assets_are_feature_complete(monkeypatch, tmp_path
     assert "telemetryGroups" in javascript
     assert "renderInteractiveCommandTargets" in javascript
     assert "confirm('确认停止当前实时会话并归档？')" in javascript
-    assert len(catalog["commands"]) == 13
+    assert len(catalog["commands"]) == 15
     assert all(command["parameter_schema"]["additionalProperties"] is False for command in catalog["commands"])
 
 
@@ -77,6 +77,10 @@ def test_simplified_workbench_v2_entry_exposes_payload_remote_controls(monkeypat
     assert rate["minimum"] == 0
     assert rate["maximum"] == 1_000_000_000
 
+    for operation in ("thermal.heater.configure", "thermal.heater.control.set"):
+        assert commands[operation]["target"] == "whole_spacecraft"
+        assert commands[operation]["required_role"] == "operator"
+        assert operation in command_ui.text
     fault_operations = {"adcs.fault.inject", "eps.fault.inject", "comm_data.fault.inject"}
     assert fault_operations <= set(commands)
     assert all(commands[operation]["required_role"] == "fault_operator" for operation in fault_operations)

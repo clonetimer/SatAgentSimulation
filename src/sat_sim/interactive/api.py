@@ -142,6 +142,7 @@ def create_interactive_router(
             "telemetry_streams": session.allowed_telemetry_streams,
             "telemetry_catalog": session.telemetry_catalog,
             "payload_telecommands_supported": session.spec.capability_id == "whole_spacecraft.unified_native.v1",
+            "thermal_telecommands_supported": session.spec.capability_id == "whole_spacecraft.unified_native.v1",
             "runtime_mode": ("SUPERVISED_NATIVE_CHILD" if
                              session.runtime.__class__.__name__ == "SupervisedContinuousNativeRuntime"
                              else "IN_PROCESS_NATIVE"),

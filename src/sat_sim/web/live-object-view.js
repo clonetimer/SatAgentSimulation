@@ -38,6 +38,8 @@ const commandMonitorFields=['mission.mode_code','mission.downlink_requested','co
   'eps.solar_array_efficiency_ratio','eps.solar_array_power_w','data.storage_bits',
   'adcs.actuator.primary_code',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
+  'thermal.heater.control_enabled','thermal.heater.setpoint_k','thermal.heater.deadband_k',
+  'thermal.heater.nominal_power_w','thermal.heater.power_w','thermal.heater.delivered_heat_w','thermal.heater.node_temp_k',
   ...wholePowerBranches.map(([key])=>key)];
 
 function liveBatteryState(energy,capacity,previousEnergy,previousCapacity){
@@ -771,6 +773,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'comm_data.downlink.set':['开始或停止下传','subsystem.comm_data'],
     'payload.observation.set':['请求或停止载荷观测','whole_spacecraft'],
     'payload.data_rate.set':['设置载荷数据生成率','whole_spacecraft'],
+    'thermal.heater.configure':['设置加热器控温参数','whole_spacecraft'],
+    'thermal.heater.control.set':['启停加热器控温回路','whole_spacecraft'],
     'adcs.fault.inject':['姿控故障注入','subsystem.adcs'],
     'eps.fault.inject':['电源故障注入','subsystem.eps'],
     'comm_data.fault.inject':['通信数管故障注入','subsystem.comm_data'],
@@ -868,6 +872,18 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const rate=number('rate_bps','数据生成率（bit/s）',last?.operation===operation?last.parameters.rate_bps:current>0?current:2500000,0,1000000000);
       hint.textContent='载荷获准观测后，按设定值生成数据。';
       readParameters=()=>({rate_bps:rate.valueAsNumber});
+    }else if(operation==='thermal.heater.configure'){
+      const values=frame?.values??{};
+      const setpoint=number('setpoint_k','设定温度（K）',values['thermal.heater.setpoint_k']??286,240,310);
+      const deadband=number('deadband_k','回差半宽（K）',values['thermal.heater.deadband_k']??2.5,0,20);
+      const power=number('power_w','额定加热功率（W）',values['thermal.heater.nominal_power_w']??12,0,100);
+      hint.textContent='调整已装机的蓄电池加热器回路；实际加热仍受测温、回差、故障与配电许可约束。';
+      readParameters=()=>({setpoint_k:setpoint.valueAsNumber,deadband_k:deadband.valueAsNumber,power_w:power.valueAsNumber});
+    }else if(operation==='thermal.heater.control.set'){
+      const action=select('enabled','控温回路',[['on','启用'],['off','停用']]);
+      action.value=frame?.values?.['thermal.heater.control_enabled']===0?'off':'on';
+      hint.textContent='只启停正常控温逻辑，不清除物理故障，也不绕过配电保护。';
+      readParameters=()=>({enabled:action.value==='on'});
     }else if(operation==='comm_data.generate'){
       const bits=number('bits','测试数据量（bit）',1000000,0,1000000000,'1');
       hint.textContent='测试数据在载荷获准生成数据时写入。';
@@ -891,7 +907,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const key=candidate.value;
       const unsupported=key==='adcs.actuator.set'?!snapshot?.telemetry_catalog?.some(stream=>
         [...actuatorFields,cmgInstallField].every(field=>stream.fields.includes(field))):
-        key.startsWith('payload.')?!snapshot?.payload_telecommands_supported:false;
+        key.startsWith('payload.')?!snapshot?.payload_telecommands_supported:
+        key.startsWith('thermal.heater.')?!snapshot?.thermal_telecommands_supported:false;
       candidate.disabled=candidate.hidden=unsupported;
     }
     if(picker.selectedOptions[0]?.disabled){
@@ -947,6 +964,16 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const state=active?'正在观测':requested?'等待观测许可':'未请求观测';
       return state+' · 实际 '+(rate/1000).toFixed(1)+' kbit/s'+
         (command.operation==='payload.data_rate.set'?' · 设定 '+(p.rate_bps/1000).toFixed(1)+' kbit/s':'');
+    }
+    if(command.operation.startsWith('thermal.heater.')){
+      const enabled=values['thermal.heater.control_enabled'],on=values['thermal.heater.heater_on'];
+      const setpoint=values['thermal.heater.setpoint_k'],deadband=values['thermal.heater.deadband_k'];
+      const nominal=values['thermal.heater.nominal_power_w'],power=values['thermal.heater.power_w'];
+      const heat=values['thermal.heater.delivered_heat_w'],temp=values['thermal.heater.node_temp_k'];
+      if(enabled==null||on==null||![setpoint,deadband,nominal,power,heat,temp].every(Number.isFinite))return '等待控温回路原始遥测';
+      return '控温'+(enabled?'已启用':'已停用')+' · '+(on?'加热器开启':'加热器关闭')+
+        ' · 测温 '+temp.toFixed(2)+' K / 设定 '+setpoint.toFixed(1)+' K · 回差 ±'+deadband.toFixed(1)+' K'+
+        ' · 额定 '+nominal.toFixed(1)+' W · 实耗 '+power.toFixed(1)+' W · 实际热功率 '+heat.toFixed(1)+' W';
     }
     if(command.operation.endsWith('.fault.inject')){
       const active=values['label.fault_active'];

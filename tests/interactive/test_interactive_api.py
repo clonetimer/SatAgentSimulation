@@ -72,6 +72,13 @@ def test_rest_command_telemetry_and_websocket_use_real_session(monkeypatch, tmp_
             "actor_role": "operator",
             "execute_at_sim_time_s": 0.5,
         }
+        unsupported = client.post("/interactive/sessions/eps-api-session/commands", json={
+            **command, "command_id": "wrong-session-heater", "operation": "thermal.heater.control.set",
+            "target": "whole_spacecraft", "parameters": {"enabled": False},
+        })
+        assert unsupported.status_code == 202
+        assert unsupported.json()["state"] == "REJECTED"
+        assert unsupported.json()["reason_code"] == "COMMAND_NOT_SUPPORTED_BY_SESSION"
         queued = client.post("/interactive/sessions/eps-api-session/commands", json=command)
         assert queued.status_code == 202
         assert queued.json()["state"] == "QUEUED"

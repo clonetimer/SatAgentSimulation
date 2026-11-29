@@ -45,7 +45,7 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 13
+    assert len(catalog.operations()) == 15
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {"session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set"} <= set(catalog.operations())
@@ -111,3 +111,19 @@ def test_fault_command_effect_fields_match_native_telemetry_contracts() -> None:
     for operation, target, parameters, expected_fields in cases:
         contract = catalog.validate(_command(operation, target, parameters, "fault_operator"))
         assert contract.effect_fields == expected_fields
+
+
+def test_installed_heater_catalog_bounds_and_role() -> None:
+    catalog = CommandCatalog.default()
+    operation = "thermal.heater.configure"
+    parameters = {"setpoint_k": 300.0, "deadband_k": 2.0, "power_w": 12.0}
+    contract = catalog.validate(_command(operation, "whole_spacecraft", parameters))
+    assert contract.required_role.value == "operator"
+    for field, value in (("setpoint_k", 311), ("deadband_k", -1), ("power_w", 101), ("power_w", float("nan"))):
+        with pytest.raises(CommandValidationError):
+            catalog.validate(_command(operation, "whole_spacecraft", {**parameters, field: value}))
+    with pytest.raises(CommandValidationError, match="cannot execute"):
+        catalog.validate(_command(operation, "whole_spacecraft", parameters, "viewer"))
+    with pytest.raises(CommandValidationError):
+        catalog.validate(_command(operation, "subsystem.thermal", parameters))
+    assert catalog.validate(_command("thermal.heater.control.set", "whole_spacecraft", {"enabled": False}))
