@@ -61,6 +61,7 @@ def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
     ))
     assert contract.required_role.value == "operator"
     assert contract.target == "subsystem.eps"
+    assert {"eps.pdu.adcs_enabled", "eps.loads.adcs_power_w"} <= set(contract.effect_fields)
 
 
 def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None:
