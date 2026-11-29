@@ -664,6 +664,96 @@ def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedba
             browser.close()
 
 
+
+def test_simplified_monitor_sends_individual_reaction_wheel_zero_torque_command(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='rw-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'rw-operational-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__rwCommands = [];
+                window.__rwUi = mountLiveCommands(
+                    document.querySelector('#rw-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__rwCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: 1, state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-rw-operational'
+                );
+                window.__rwUi.observe({state: 'RUNNING'});
+                document.body.append(window.__rwUi.openButton);
+                window.__rwUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'adcs.rw.enabled_0': 1,
+                        'adcs.rw.enabled_1': 1,
+                        'adcs.rw.enabled_2': 1,
+                        'adcs.rw.speed_rad_s_0': 120,
+                        'adcs.control.applied_torque_nm_0': 0.04,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            assert not operation.locator('option[value="adcs.rw.enable.set"]').evaluate("(node) => node.hidden")
+            operation.select_option("adcs.rw.enable.set")
+            dialog.locator('[name="wheel_index"]').select_option("0")
+            dialog.locator('[name="enabled"]').select_option("off")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__rwCommands.length === 1")
+            sent = page.evaluate("window.__rwCommands[0]")
+            assert sent["operation"] == "adcs.rw.enable.set"
+            assert sent["target"] == "subsystem.adcs"
+            assert sent["parameters"] == {"wheel_index": 0, "enabled": False}
+            page.evaluate("""() => window.__rwUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'adcs.rw.enabled_0': 0,
+                    'adcs.rw.enabled_1': 1,
+                    'adcs.rw.enabled_2': 1,
+                    'adcs.rw.speed_rad_s_0': 120,
+                    'adcs.control.applied_torque_nm_0': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "反作用轮 1" in effect
+            assert "零力矩待机" in effect
+            assert "实际驱动扭矩 0.00000 N·m" in effect
+            assert "轮速 120.00 rad/s" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
+
 def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effect_fields(tmp_path):
     playwright_module = pytest.importorskip("playwright.sync_api")
     app = create_app(
