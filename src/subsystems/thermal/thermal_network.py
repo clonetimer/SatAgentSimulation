@@ -191,7 +191,7 @@ class ThermalNode(sysModel.SysModel):
 
 
 class ThermalHeater(sysModel.SysModel):
-    """Active heater with hysteresis control."""
+    """Active heater with operator modes, thermostat hysteresis and EPS interlock."""
 
     def __init__(self, name: str, params: HeaterParams):
         super().__init__()
