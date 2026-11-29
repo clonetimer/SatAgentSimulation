@@ -1624,6 +1624,10 @@ class PropulsionBurnController(sysModel.SysModel):
         values[index] = duration
         self._manual_override = True
         self._manual_request = (tuple(values), execute_at)
+        self.burn_start_s = math.inf
+        self._issued = True
+        self._issued_at_s = None
+        self._issued_duration_s = 0.0
         self.manual_request_status = self.REQUEST_PENDING
         return True
 
@@ -1675,23 +1679,24 @@ class PropulsionBurnController(sysModel.SysModel):
             self.manual_request_status = self.REQUEST_CANCELLED
         elif self._manual_request is not None:
             request, execute_at_s = self._manual_request
-            self._manual_request = None
-            if not permitted:
-                # A denied telecommand is consumed at this tick; it must never
-                # become an unintended delayed burn after safe mode is cleared.
-                self._write_zero_command(current_sim_nanos)
-                self.on_time_s = tuple(0.0 for _ in self.on_time_s)
-                self.burn_start_s = math.inf
-                self._issued = True
-                self._issued_at_s = None
-                self._issued_duration_s = 0.0
-                self.manual_request_status = self.REQUEST_REJECTED
-            else:
-                self.on_time_s = request
-                self.burn_start_s = execute_at_s
-                self._issued = False
-                self._issued_at_s = None
-                self._issued_duration_s = 0.0
+            if now_s + 1.0e-12 >= execute_at_s:
+                self._manual_request = None
+                if not permitted:
+                    # A denied telecommand is consumed at its execution tick; it
+                    # must never become a delayed burn after an interlock clears.
+                    self._write_zero_command(current_sim_nanos)
+                    self.on_time_s = tuple(0.0 for _ in self.on_time_s)
+                    self.burn_start_s = math.inf
+                    self._issued = True
+                    self._issued_at_s = None
+                    self._issued_duration_s = 0.0
+                    self.manual_request_status = self.REQUEST_REJECTED
+                else:
+                    self.on_time_s = request
+                    self.burn_start_s = execute_at_s
+                    self._issued = False
+                    self._issued_at_s = None
+                    self._issued_duration_s = 0.0
 
         if self.schedule and not self._manual_override:
             self._issued = True
