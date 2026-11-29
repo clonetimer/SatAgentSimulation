@@ -106,12 +106,16 @@ def test_adcs_strategy_and_loop_enable_commands_change_native_controller_state()
         assert baseline["adcs.control.active"] == 1
 
         runtime.apply_command(_command(
+            "adcs.target.set", "subsystem.adcs", {"sigma_rn": [0.1, 0.0, 0.0]}, "adcs-target",
+        ))
+        runtime.apply_command(_command(
             "adcs.strategy.set", "subsystem.adcs", {"strategy": "coast"}, "adcs-coast",
         ))
         coast = runtime.advance_to(1.0)[-1]
         assert coast["adcs.control.strategy_code"] == 1
         assert coast["adcs.control.loop_enabled"] == 1
         assert coast["adcs.control.active"] == 0
+        assert coast["adcs.rw.command_torque_nm_0"] == pytest.approx(0.0, abs=1e-12)
 
         runtime.apply_command(_command(
             "adcs.control.set", "subsystem.adcs", {"enabled": False}, "adcs-loop-off",
@@ -137,6 +141,7 @@ def test_adcs_strategy_and_loop_enable_commands_change_native_controller_state()
         assert enabled["adcs.control.strategy_code"] == 0
         assert enabled["adcs.control.loop_enabled"] == 1
         assert enabled["adcs.control.active"] == 1
+        assert abs(enabled["adcs.rw.command_torque_nm_0"]) > 1e-9
     finally:
         runtime.finalize()
 
