@@ -509,6 +509,94 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
     assert [submitted[key] for key in body_rate_keys] == expected_body_rate
 
 
+
+def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedback(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='eps-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'eps-limit-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__epsCommands = [];
+                window.__epsUi = mountLiveCommands(
+                    document.querySelector('#eps-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__epsCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: 1, state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-eps-branch-limit'
+                );
+                window.__epsUi.observe({state: 'RUNNING'});
+                document.body.append(window.__epsUi.openButton);
+                window.__epsUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'eps.pdu.adcs_limit_w': 50,
+                        'eps.pdu.adcs_requested_power_w': 12,
+                        'eps.pdu.adcs_delivered_power_w': 12,
+                        'eps.pdu.adcs_limited_power_w': 0,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            assert not operation.locator('option[value="eps.branch.limit.set"]').evaluate("(node) => node.hidden")
+            operation.select_option("eps.branch.limit.set")
+            dialog.locator('[name="branch"]').select_option("adcs")
+            dialog.locator('[name="limit_w"]').fill("0")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__epsCommands.length === 1")
+            sent = page.evaluate("window.__epsCommands[0]")
+            assert sent["operation"] == "eps.branch.limit.set"
+            assert sent["target"] == "whole_spacecraft"
+            assert sent["parameters"] == {"branch": "adcs", "limit_w": 0}
+            page.evaluate("""() => window.__epsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'eps.pdu.adcs_limit_w': 0,
+                    'eps.pdu.adcs_requested_power_w': 12,
+                    'eps.pdu.adcs_delivered_power_w': 0,
+                    'eps.pdu.adcs_limited_power_w': 12,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "姿控支路" in effect
+            assert "上限 0.0 W" in effect
+            assert "实际供电 0.0 W" in effect
+            assert "限制 12.0 W" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
+
 def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effect_fields(tmp_path):
     playwright_module = pytest.importorskip("playwright.sync_api")
     app = create_app(
