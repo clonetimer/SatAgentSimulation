@@ -3,7 +3,7 @@ from Basilisk.architecture import messaging, sysModel
 
 from .branch_limits import admitted_power
 
-TRACE_FIELDS = ("requested_power_w", "delivered_power_w", "limited_power_w")
+TRACE_FIELDS = ("limit_w", "requested_power_w", "delivered_power_w", "limited_power_w")
 
 
 def branch_power_trace(recorders, index):
@@ -25,7 +25,8 @@ class BranchPowerLimiter(sysModel.SysModel):
     def __init__(self, branch, limit):
         super().__init__()
         self.ModelTag = f"pdu_{branch}_power_limiter"
-        self.limit = limit
+        self.limit = float(limit) if limit is not None else None
+        self.limit_w = float(self.limit) if self.limit is not None else float("inf")
         self.nodes = []
         self.requested_power_w = self.delivered_power_w = self.limited_power_w = 0.
 
@@ -35,6 +36,7 @@ class BranchPowerLimiter(sysModel.SysModel):
         return out
 
     def UpdateState(self, now):
+        self.limit_w = float(self.limit) if self.limit is not None else float("inf")
         powers = [float(source.read().netPower) for source, _, _ in self.nodes]
         self.requested_power_w = sum(max(0., -power) for power in powers)
         self.delivered_power_w = admitted_power(self.requested_power_w, self.limit)
