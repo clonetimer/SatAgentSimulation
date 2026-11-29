@@ -841,7 +841,7 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                     document.body.append(ui.openButton, ui.faultButton);
                 }""")
             page.wait_for_function(
-                "document.querySelectorAll('button[data-command-mode="fault"]').length === 1 && document.querySelector('button[data-command-mode="fault"]').hidden === true",
+                "document.querySelectorAll('button[data-command-mode=fault]').length === 1 && document.querySelector('button[data-command-mode=fault]').hidden === true",
                 timeout=10000,
             )
             assert page.locator('button[data-command-mode="fault"]').is_hidden()
