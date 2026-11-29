@@ -708,6 +708,7 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                 const scene = document.createElement('section');
                 document.body.append(scene);
                 const controller = new AbortController();
+                window.__r1FaultController = controller;
                 window.__r1FaultCommands = [];
                 const ui = mountLiveCommands(
                     scene,
@@ -719,6 +720,7 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                     async () => ({acks: []}),
                     'r1-fault-ui-test',
                 );
+                window.__r1FaultUI = ui;
                 document.body.append(ui.openButton, ui.faultButton);
             }""")
 
@@ -762,6 +764,46 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             assert sent["target"] == "subsystem.adcs"
             assert sent["parameters"] == {"fault_id": "rw_jam", "severity": 0.7}
             page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            page.evaluate("""() => window.__r1FaultUI.publishFrame({
+                t: 0,
+                values: {
+                    'label.fault_active': true,
+                    'adcs.rw.effective_max_torque_nm_0': 0,
+                    'adcs.rw.speed_rad_s_0': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]")
+            assert "故障事件已激活" in effect.inner_text()
+            assert "有效最大力矩 0.0000 N·m" in effect.inner_text()
+
+            # The simplified monitor must not advertise fault injection to an operator-only principal.
+            page.evaluate("""() => {
+                window.__r1FaultController.abort();
+                window.__r1FaultUI.openButton.remove();
+                window.__r1FaultUI.faultButton.remove();
+            }""")
+            page.route(
+                "https://workbench.test/auth/status",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"ok": True, "auth": {"principal": {"roles": ["operator"]}}}),
+                ),
+            )
+            page.evaluate("""() => {
+                const scene = document.createElement('section');
+                document.body.append(scene);
+                const controller = new AbortController();
+                const ui = mountLiveCommands(scene, controller.signal,
+                    async () => ({command_id: 'operator-only', sequence: 1, state: 'ACKED', sim_time_s: 0}),
+                    async () => ({acks: []}), 'r1-operator-only');
+                document.body.append(ui.openButton, ui.faultButton);
+            }""")
+            page.wait_for_function(
+                "document.querySelector('button[data-command-mode=\"fault\"]')?.hidden === true",
+                timeout=10000,
+            )
+            assert page.locator('button[data-command-mode="fault"]').is_hidden()
             assert page_errors == []
         finally:
             browser.close()
