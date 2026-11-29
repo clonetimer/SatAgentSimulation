@@ -81,6 +81,12 @@ def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None
 
 def test_adcs_strategy_command_exposes_supported_runtime_modes() -> None:
     catalog = CommandCatalog.default()
+    control = catalog.validate(_command(
+        "adcs.control.set", "subsystem.adcs", {"enabled": False},
+    ))
+    assert control.effect_fields == (
+        "adcs.control.loop_enabled", "adcs.control.active", "adcs.rw.command_torque_nm_0",
+    )
     contract = catalog.validate(_command(
         "adcs.strategy.set", "subsystem.adcs", {"strategy": "coast"},
     ))
