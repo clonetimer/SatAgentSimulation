@@ -96,6 +96,95 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         runtime.finalize()
 
 
+def _propulsion_config(duration_s: float = 4.0, *, mission_mode: str = "standby") -> UnifiedRuntimeConfig:
+    from dataclasses import replace
+
+    return replace(_config(duration_s), values={
+        "mission_mode": mission_mode,
+        "propulsion_enabled": True,
+        "propulsion_thruster_count": 2,
+        "propulsion_burn_start_s": duration_s - 0.1,
+        "propulsion_burn_on_time_s": 0.5,
+        "propulsion_min_pulse_s": 0.05,
+        "propulsion_initial_propellant_kg": 1.0,
+        "propulsion_tank_capacity_kg": 2.0,
+        "initial_soc": 0.9,
+    })
+
+
+def test_normal_propulsion_burn_command_drives_native_thruster_and_stop_cancels_it() -> None:
+    runtime = UnifiedPersistentRuntime(_propulsion_config())
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["propulsion.enabled"] == 1
+        assert baseline["propulsion.thruster_count"] == 2
+        assert baseline["propulsion.burn_permitted"] == 1
+        assert baseline["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 0, "duration_s": 0.5}, "propulsion-start",
+        ))
+        firing = runtime.advance_to(1.0)[-1]
+        assert firing["propulsion.burn_request_status"] == 2
+        assert firing["propulsion.burn_command_on_time_s"] == pytest.approx(0.5)
+        assert firing["propulsion.burn_active"] == 1
+        assert firing["propulsion.total_thrust_n"] > 0.0
+        assert firing["propulsion.fuel_mass_kg"] < baseline["propulsion.fuel_mass_kg"]
+
+        completed = runtime.advance_to(1.5)[-1]
+        assert completed["propulsion.burn_active"] == 0
+        assert completed["propulsion.burn_request_status"] == 5
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 1, "duration_s": 2.0}, "propulsion-second-start",
+        ))
+        second_firing = runtime.advance_to(2.0)[-1]
+        assert second_firing["propulsion.burn_active"] == 1
+        assert second_firing["propulsion.total_thrust_n"] > 0.0
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "stop", "thruster_index": 1, "duration_s": 0.0}, "propulsion-stop",
+        ))
+        stopped = runtime.advance_to(2.5)[-1]
+        assert stopped["propulsion.burn_request_status"] == 4
+        assert stopped["propulsion.burn_active"] == 0
+        assert stopped["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert stopped["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+    finally:
+        runtime.finalize()
+
+
+def test_safe_mode_consumes_manual_propulsion_request_without_delayed_ignition() -> None:
+    runtime = UnifiedPersistentRuntime(_propulsion_config(3.0, mission_mode="safe"))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["propulsion.burn_permitted"] == 0
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 0, "duration_s": 0.5}, "propulsion-safe-mode",
+        ))
+        denied = runtime.advance_to(1.0)[-1]
+        assert denied["propulsion.burn_request_status"] == 3
+        assert denied["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert denied["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "session.mode.set", "whole_spacecraft", {"mode": "observation"}, "propulsion-safe-exit",
+        ))
+        after_safe_mode = runtime.advance_to(1.5)[-1]
+        assert after_safe_mode["propulsion.burn_permitted"] == 1
+        assert after_safe_mode["propulsion.burn_request_status"] == 3
+        assert after_safe_mode["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert after_safe_mode["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+    finally:
+        runtime.finalize()
+
+
 def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry() -> None:
     from dataclasses import replace
 
