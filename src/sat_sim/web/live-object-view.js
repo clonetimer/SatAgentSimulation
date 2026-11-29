@@ -1145,10 +1145,10 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     commandId=>json(path()+'/commands?command_id='+encodeURIComponent(commandId)),storageKey+'.command.'+id):null;
   const noSession=()=>{status.textContent='当前浏览器未找到此模式的整星实时会话。';actions.replaceChildren()};
   const path=()=>'/interactive/sessions/'+encodeURIComponent(id);
-  async function sendCommand(command_id,operation,target,parameters){
+  async function sendCommand(command_id,operation,target,parameters,execute_at_sim_time_s){
     const s=await json(path());
     return json(path()+'/commands',{command_id,session_id:id,session_revision:s.revision,operation,target,parameters,
-      actor_id:'browser-operator',actor_role:'operator',execute_at_sim_time_s:s.sim_time_s});
+      actor_id:'browser-operator',actor_role:'operator',execute_at_sim_time_s});
   }
   function updateStatus(){
     if(!snapshot)return;
