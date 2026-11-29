@@ -3524,6 +3524,14 @@ class UnifiedNativeRuntime:
         if actuator == "magnetic_bars":
             messages["bar_torque"] = bars.effector.mtbOutMsg
             messages["bar_command"] = bar_drive.command
+        if "mission_timeline" in whole_modules:
+            timeline_controller = whole_modules["mission_timeline"]
+            messages.update({
+                "mission_timeline_status": timeline_controller.statusOutMsg,
+                "mission_timeline_completed": timeline_controller.completedOutMsg,
+                "mission_timeline_remaining": timeline_controller.remainingOutMsg,
+                "mission_timeline_total": timeline_controller.totalOutMsg,
+            })
         for name, message in messages.items():
             recorder = message.recorder(macros.sec2nano(cfg.sample_s))
             sim.AddModelToTask(task_name, recorder, None, power_recorder_priorities.get(name, 1))
