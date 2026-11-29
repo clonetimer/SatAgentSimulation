@@ -510,6 +510,73 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
 
 
 
+
+def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='timed-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'timed-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__timedCommands = [];
+                window.__timedUi = mountLiveCommands(
+                    document.querySelector('#timed-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters, execute_at_sim_time_s) => {
+                        window.__timedCommands.push({
+                            command_id, operation, target, parameters, execute_at_sim_time_s,
+                        });
+                        return {command_id, sequence: 1, state: 'QUEUED', sim_time_s: 1.25};
+                    },
+                    async () => ({acks: []}),
+                    'r1-timed-command'
+                );
+                window.__timedUi.observe({state: 'RUNNING'});
+                document.body.append(window.__timedUi.openButton);
+                window.__timedUi.publishFrame({t: 1.25, values: {'mission.mode_code': 0}});
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            dialog.locator('select[name="operation"]').select_option("session.mode.set")
+            dialog.locator('[name="mode"]').select_option("downlink")
+            dialog.locator('[name="execute_at_sim_time_s"]').fill("5.5")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__timedCommands.length === 1")
+            sent = page.evaluate("window.__timedCommands[0]")
+            assert sent["operation"] == "session.mode.set"
+            assert sent["parameters"] == {"mode": "downlink"}
+            assert sent["execute_at_sim_time_s"] == 5.5
+            assert "预定 5.50 s" in page.locator("[data-command-ack]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
 def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedback(tmp_path):
     playwright_module = pytest.importorskip("playwright.sync_api")
     app = create_app(
