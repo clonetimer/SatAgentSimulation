@@ -803,7 +803,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const fields=dialog.querySelector('.live-command-fields'),hint=form.querySelector('[data-command-hint]');
   const error=form.querySelector('[data-command-error]'),modeLine=strip.querySelector('[data-current-mode]');
   const receipt=strip.querySelector('[data-command-ack]'),effect=strip.querySelector('[data-command-effect]');
-  let snapshot,frame,last,sending=false,readParameters;
+  let snapshot,frame,last,sending=false,readParameters,readExecuteAt;
   try{last=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
   for(const [key,[label]] of Object.entries(targets))picker.add(new Option(label,key));
   const accepting=()=>['READY','RUNNING','PAUSED'].includes(snapshot?.state);
@@ -945,6 +945,12 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       hint.textContent=attitude?'停用后，星体继续按动力学演化。':'支路的低荷电配电门限继续生效。';
       readParameters=()=>({enabled:action.value==='on'});
     }
+    const now=Number.isFinite(frame?.t)?frame.t:Number(snapshot?.sim_time_s??0);
+    const lastTime=last?.operation===operation?last.execute_at_sim_time_s:undefined;
+    const executeAt=number('execute_at_sim_time_s','执行时刻（仿真秒）',
+      Number.isFinite(lastTime)?Math.max(now,lastTime):now,now,86400,0.01);
+    readExecuteAt=()=>executeAt.valueAsNumber;
+    hint.textContent+=(hint.textContent?' ':'')+'可设为当前时刻立即执行，也可填写未来仿真时刻定时执行；定时指令进入会话队列后按仿真时钟触发。';
   }
   function updatePropulsionAvailability(){
     const option=[...picker.options].find(item=>item.value==='propulsion.burn.set');
@@ -1059,8 +1065,10 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     if(!last)return;
     const labels={ACKED:'已执行',FAILED:'执行失败',REJECTED:'未受理',EXPIRED:'已过期',UNKNOWN:'待确认'};
     const state=labels[last.state]??(!accepting()?'会话已结束':snapshot.state==='PAUSED'?'已排队，单步或继续后执行':'等待执行');
-    const time=last.state==='ACKED'&&Number.isFinite(last.sim_time_s)?' · '+last.sim_time_s.toFixed(2)+' s':'';
-    write(receipt,'回执 · '+last.title+' · '+state+time);
+    const scheduled=Number.isFinite(last.execute_at_sim_time_s)
+      ?' · 预定 '+last.execute_at_sim_time_s.toFixed(2)+' s':'';
+    const time=last.state==='ACKED'&&Number.isFinite(last.sim_time_s)?' · 实际 '+last.sim_time_s.toFixed(2)+' s':'';
+    write(receipt,'回执 · '+last.title+' · '+state+scheduled+time);
     write(effect,actual(last));
   }
   openButton.onclick=()=>{render();dialog.showModal();picker.focus()};
@@ -1070,6 +1078,10 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     event.preventDefault();
     if(submit.disabled)return;
     const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
+    const executeAt=readExecuteAt(),now=Number.isFinite(frame?.t)?frame.t:Number(snapshot?.sim_time_s??0);
+    if(!Number.isFinite(executeAt)||executeAt<now-1e-8||executeAt>86400){
+      error.textContent='执行时刻必须是当前仿真时刻或未来的 0～86400 秒范围内数值。';return;
+    }
     const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
       operation==='eps.branch.limit.set'?({bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'}[parameters.branch]+'支路功率上限 '+parameters.limit_w.toFixed(1)+' W'):
@@ -1078,10 +1090,11 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
       operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
       operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
-    const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,state:'RECEIVED'};
+    const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,
+      execute_at_sim_time_s:executeAt,state:'RECEIVED'};
     last=command;sending=true;error.textContent='';paint();
     try{
-      const ack=await send(command.command_id,operation,target,parameters);
+      const ack=await send(command.command_id,operation,target,parameters,executeAt);
       updateAck(command,ack);
       if(pendingStates.includes(ack.state)||ack.state==='ACKED'){if(dialog.open)dialog.close()}
       else error.textContent='指令提交未成功，'+(ack.reason_code||'请检查会话状态后重试。');
