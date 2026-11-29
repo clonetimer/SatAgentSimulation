@@ -728,6 +728,8 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             fault_button = page.locator('button[data-command-mode="fault"]')
             fault_button.wait_for(state="visible", timeout=10000)
             fault_button.click()
+            # In production the live monitor refreshes the snapshot even while the fault dialog is open.
+            page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[]})")
             dialog = page.locator("dialog.live-command-dialog")
             page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === true")
             operation = dialog.locator('select[name="operation"]')
@@ -816,6 +818,13 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             })""")
             assert "实际下传 0.0 bit/s" in effect.inner_text()
             assert "星上存储 123 bit" in effect.inner_text()
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            page.locator('button[data-command-mode="normal"]').click()
+            assert dialog.locator('option[value="adcs.actuator.set"]').is_disabled()
+            assert dialog.locator('option[value="payload.observation.set"]').is_disabled()
+            page.evaluate("window.__r1FaultUI.observe({state:'RUNNING', telemetry_catalog:[], payload_telecommands_supported:true})")
+            assert dialog.locator('option[value="payload.observation.set"]').is_enabled()
+            dialog.locator('[data-close-command]').click()
 
             # The simplified monitor must not advertise fault injection to an operator-only principal.
             page.evaluate("""() => {

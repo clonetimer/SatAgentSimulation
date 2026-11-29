@@ -886,6 +886,19 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       readParameters=()=>({enabled:action.value==='on'});
     }
   }
+  function refreshCommandOptions(){
+    for(const candidate of picker.options){
+      const key=candidate.value;
+      const unsupported=key==='adcs.actuator.set'?!snapshot?.telemetry_catalog?.some(stream=>
+        [...actuatorFields,cmgInstallField].every(field=>stream.fields.includes(field))):
+        key.startsWith('payload.')?!snapshot?.payload_telecommands_supported:false;
+      candidate.disabled=candidate.hidden=unsupported;
+    }
+    if(picker.selectedOptions[0]?.disabled){
+      const available=[...picker.options].find(item=>!item.disabled);
+      if(available){picker.value=available.value;render()}
+    }
+  }
   function setMode(isFault){
     faultMode=isFault;
     dialog.querySelector('#liveCommandTitle').textContent=isFault?'故障注入':'遥控指令';
@@ -894,7 +907,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     for(const [key,[label]] of Object.entries(targets)){
       if(key.endsWith('.fault.inject')===faultMode)picker.add(new Option(label,key));
     }
-    render();
+    refreshCommandOptions();render();paint();
   }
   function updateAck(command,ack){
     if(command!==last||ack.command_id!==command.command_id||ack.sequence<(command.sequence??-1))return;
@@ -1015,13 +1028,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     faultButton,
     observe(next){
       snapshot=next;
-      const option=[...picker.options].find(item=>item.value==='adcs.actuator.set');
-      option.disabled=option.hidden=!snapshot?.telemetry_catalog?.some(stream=>
-        [...actuatorFields,cmgInstallField].every(field=>stream.fields.includes(field)));
-      for(const candidate of picker.options)if(candidate.value.startsWith('payload.')){
-        candidate.disabled=candidate.hidden=!snapshot?.payload_telecommands_supported;
-      }
-      paint();
+      refreshCommandOptions();paint();
     },
     publishFrame(next){frame=next;paint()},
     async poll(){
@@ -1094,7 +1101,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const spatialFields=whole?[...wholeSolarFields,...wholeGroundLinkFields,orbitHeightField,
       wholeBranchTotal,...commandMonitorFields,
       ...batteryHeatTerms.map(([key])=>key),
-      'eps.pdu.comm_enabled','comm.geometric_access','comm.link_budget.margin_ok',
+      'eps.pdu.comm_enabled','comm.command_permitted','comm.geometric_access','comm.link_budget.margin_ok',
       'comm.link_budget.margin_db','comm.link_budget.predicted_ebn0_db']:[];
     if(review)spatialFields.push('adcs.rw.actual_friction_torque_nm_0');
     if(whole&&form.parameters.values.rf_transmitter_startup_delay_s!=null){
