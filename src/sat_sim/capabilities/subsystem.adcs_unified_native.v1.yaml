@@ -1028,4 +1028,5 @@ integration_contract:
     - '*'
   limitations: []
 telemetry:
+- adcs.rw.enabled_*
 - adcs.rw.motor_current_a_*
