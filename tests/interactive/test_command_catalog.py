@@ -55,6 +55,14 @@ def test_catalog_loads_all_registered_operations() -> None:
     } <= set(catalog.operations())
 
 
+def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
+    contract = CommandCatalog.default().validate(_command(
+        "eps.load.set", "subsystem.eps", {"load_id": "adcs", "enabled": False},
+    ))
+    assert contract.required_role.value == "operator"
+    assert contract.target == "subsystem.eps"
+
+
 def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None:
     catalog = CommandCatalog.default()
     control = catalog.validate(_command(
