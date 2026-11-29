@@ -1534,11 +1534,18 @@ class NativeRfDownlinkGate(sysModel.SysModel):
 
 
 class PropulsionBurnController(sysModel.SysModel):
-    """Issue one in-task burn command subject to battery/safe-mode permission.
+    """Issue scheduled or operator-requested burns through official Basilisk TC.
 
-    The module owns only mission burn scheduling and permission logic. Thrust,
+    This project-owned controller owns permission and pulse timing only. Thrust,
     mass flow and spacecraft response remain in official Basilisk modules.
     """
+
+    REQUEST_IDLE = 0
+    REQUEST_PENDING = 1
+    REQUEST_ACTIVE = 2
+    REQUEST_REJECTED = 3
+    REQUEST_CANCELLED = 4
+    REQUEST_COMPLETED = 5
 
     def __init__(
         self,
@@ -1546,6 +1553,7 @@ class PropulsionBurnController(sysModel.SysModel):
         burn_start_s: float,
         on_time_s: Sequence[float],
         min_soc: float = 0.30,
+        min_pulse_s: float = 0.05,
         events: Sequence[BSKEventSpec] = (),
     ) -> None:
         super().__init__()
@@ -1556,6 +1564,7 @@ class PropulsionBurnController(sysModel.SysModel):
         self.burn_start_s = max(float(burn_start_s), 0.0)
         self.on_time_s = tuple(max(float(value), 0.0) for value in on_time_s)
         self.min_soc = max(0.0, min(float(min_soc), 1.0))
+        self.min_pulse_s = float(min_pulse_s)
         self.events = tuple(
             event
             for event in events
@@ -1570,9 +1579,68 @@ class PropulsionBurnController(sysModel.SysModel):
         self.commandOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.burnStatusOutMsg = messaging.DeviceStatusMsg()
         self.permissionStatusOutMsg = messaging.DeviceStatusMsg()
+        self.manualRequestStatusOutMsg = messaging.DeviceStatusMsg()
         self._issued = False
         self._issued_at_s: float | None = None
         self._issued_duration_s = 0.0
+        self._manual_override = False
+        self._manual_request: tuple[tuple[float, ...], float] | None = None
+        self._manual_cancel_requested = False
+        self.manual_request_status = self.REQUEST_IDLE
+
+    def request_manual_burn(
+        self, *, thruster_index: int, duration_s: float, execute_at_s: float, current_time_s: float,
+    ) -> bool:
+        """Queue one operator pulse; the next native tick rechecks all burn interlocks."""
+        try:
+            index = int(thruster_index)
+            duration = float(duration_s)
+            execute_at = float(execute_at_s)
+            now = float(current_time_s)
+        except (TypeError, ValueError, OverflowError):
+            self.manual_request_status = self.REQUEST_REJECTED
+            return False
+        if (
+            isinstance(thruster_index, bool)
+            or index != thruster_index
+            or index < 0
+            or index >= len(self.on_time_s)
+            or not all(math.isfinite(value) for value in (duration, execute_at, now))
+            or duration < self.min_pulse_s
+            or duration > 10.0
+            or execute_at <= now
+            or self.schedule
+            or self._manual_request is not None
+            or self._manual_cancel_requested
+            or (
+                self._issued_at_s is not None
+                and self._issued_duration_s > 0.0
+                and now < self._issued_at_s + self._issued_duration_s
+            )
+        ):
+            self.manual_request_status = self.REQUEST_REJECTED
+            return False
+        values = [0.0] * len(self.on_time_s)
+        values[index] = duration
+        self._manual_override = True
+        self._manual_request = (tuple(values), execute_at)
+        self.manual_request_status = self.REQUEST_PENDING
+        return True
+
+    def cancel_burn(self) -> None:
+        """Cancel the active pulse and discard remaining scheduled pulses."""
+        self._manual_override = True
+        self._manual_request = None
+        self._manual_cancel_requested = True
+        self.schedule = ()
+        self.next_pulse = 0
+        self.burn_start_s = math.inf
+        self.on_time_s = tuple(0.0 for _ in self.on_time_s)
+
+    def _write_zero_command(self, current_sim_nanos: int) -> None:
+        payload = messaging.THRArrayOnTimeCmdMsgPayload()
+        payload.OnTimeRequest = [0.0] * len(payload.OnTimeRequest)
+        self.commandOutMsg.write(payload, current_sim_nanos, self.moduleID)
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._issued = False
@@ -1580,11 +1648,14 @@ class PropulsionBurnController(sysModel.SysModel):
         self.next_pulse = 0
         self.ends = [0.] * len(self.on_time_s)
         self._issued_duration_s = 0.0
-        payload = messaging.THRArrayOnTimeCmdMsgPayload()
-        payload.OnTimeRequest = [0.0] * len(payload.OnTimeRequest)
-        self.commandOutMsg.write(payload, current_sim_nanos, self.moduleID)
+        self._manual_override = False
+        self._manual_request = None
+        self._manual_cancel_requested = False
+        self.manual_request_status = self.REQUEST_IDLE
+        self._write_zero_command(current_sim_nanos)
         _write_status(self.burnStatusOutMsg, 0, current_sim_nanos, self.moduleID)
         _write_status(self.permissionStatusOutMsg, 0, current_sim_nanos, self.moduleID)
+        _write_status(self.manualRequestStatusOutMsg, self.manual_request_status, current_sim_nanos, self.moduleID)
 
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         now_s = _seconds(current_sim_nanos)
@@ -1593,13 +1664,42 @@ class PropulsionBurnController(sysModel.SysModel):
         capacity = max(float(battery.storageCapacity), 1.0e-12)
         soc = float(battery.storageLevel) / capacity
         permitted = int(not self.mission_inhibit and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
-        if self.schedule:
+
+        if self._manual_cancel_requested:
+            self._write_zero_command(current_sim_nanos)
+            self._manual_cancel_requested = False
+            self._manual_request = None
+            self._issued = True
+            self._issued_at_s = None
+            self._issued_duration_s = 0.0
+            self.manual_request_status = self.REQUEST_CANCELLED
+        elif self._manual_request is not None:
+            request, execute_at_s = self._manual_request
+            self._manual_request = None
+            if not permitted:
+                # A denied telecommand is consumed at this tick; it must never
+                # become an unintended delayed burn after safe mode is cleared.
+                self._write_zero_command(current_sim_nanos)
+                self.on_time_s = tuple(0.0 for _ in self.on_time_s)
+                self.burn_start_s = math.inf
+                self._issued = True
+                self._issued_at_s = None
+                self._issued_duration_s = 0.0
+                self.manual_request_status = self.REQUEST_REJECTED
+            else:
+                self.on_time_s = request
+                self.burn_start_s = execute_at_s
+                self._issued = False
+                self._issued_at_s = None
+                self._issued_duration_s = 0.0
+
+        if self.schedule and not self._manual_override:
             self._issued = True
             if self.next_pulse < len(self.schedule) and now_s + 1e-10 >= self.schedule[self.next_pulse][0]:
                 self.burn_start_s, *self.on_time_s = self.schedule[self.next_pulse]
                 self.next_pulse += 1
                 self._issued = not permitted
-        if self.mission_inhibit and now_s >= self.burn_start_s:
+        if self.mission_inhibit and not self._manual_override and now_s >= self.burn_start_s:
             # Consume an inhibited scheduled request rather than firing it on exit from safe mode.
             self._issued = True
         _write_status(self.permissionStatusOutMsg, permitted, current_sim_nanos, self.moduleID)
@@ -1626,7 +1726,7 @@ class PropulsionBurnController(sysModel.SysModel):
             payload = messaging.THRArrayOnTimeCmdMsgPayload()
             values = list(payload.OnTimeRequest)
             for index, value in enumerate(self.on_time_s[: len(values)]):
-                if self.schedule:
+                if self.schedule and not self._manual_override:
                     if value:
                         self.ends[index] = now_s + value * impulse_ratio
                     values[index] = max(0., self.ends[index] - now_s)
@@ -1640,14 +1740,19 @@ class PropulsionBurnController(sysModel.SysModel):
                 (float(value) for value in values[: len(self.on_time_s)]),
                 default=0.0,
             )
+            if self._manual_override:
+                self.manual_request_status = self.REQUEST_ACTIVE
+
         active = 0
         if self._issued_at_s is not None:
             active = int(
                 self._issued_duration_s > 0.0
                 and now_s <= self._issued_at_s + self._issued_duration_s + 1.0e-12
             )
+        if self._manual_override and self.manual_request_status == self.REQUEST_ACTIVE and not active:
+            self.manual_request_status = self.REQUEST_COMPLETED
         _write_status(self.burnStatusOutMsg, active, current_sim_nanos, self.moduleID)
-
+        _write_status(self.manualRequestStatusOutMsg, self.manual_request_status, current_sim_nanos, self.moduleID)
 
 class WholeSpacecraftParameterEventController(sysModel.SysModel):
     """Apply parameter faults/degradations before official module updates."""
