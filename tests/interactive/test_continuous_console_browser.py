@@ -921,7 +921,7 @@ def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path)
             operation = dialog.locator('select[name="operation"]')
             operation.select_option("mission.timeline.load")
             dialog.locator('[name="schedule"]').fill(
-                "5,observation\\n30,downlink\\n45,safe"
+                "5,observation\n30,downlink\n45,safe"
             )
             dialog.locator('button[type="submit"]').click()
             page.wait_for_function("window.__timelineCommands.length === 1")
