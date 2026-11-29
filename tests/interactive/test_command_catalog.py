@@ -45,12 +45,12 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 15
+    assert len(catalog.operations()) == 16
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
-        "thermal.heater.control.set", "thermal.heater.parameters.set",
+        "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
     } <= set(catalog.operations())
 
 
@@ -71,6 +71,34 @@ def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None
                   {"setpoint_k": 311.0, "hysteresis_k": 4.0, "power_w": 20.0}), "PARAMETER_VALIDATION_FAILED"),
         (_command("thermal.heater.parameters.set", "subsystem.thermal",
                   {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 20.0}), "TARGET_MISMATCH"),
+    ]
+    for command, reason in cases:
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(command)
+        assert captured.value.reason_code == reason
+
+
+def test_propulsion_burn_command_is_operator_scoped_and_bounded() -> None:
+    catalog = CommandCatalog.default()
+    contract = catalog.validate(_command(
+        "propulsion.burn.set", "whole_spacecraft",
+        {"action": "start", "thruster_index": 1, "duration_s": 0.5},
+    ))
+    assert contract.units == {"thruster_index": "index", "duration_s": "s"}
+    assert {
+        "propulsion.burn_request_status", "propulsion.burn_permitted",
+        "propulsion.burn_active", "propulsion.burn_command_on_time_s",
+        "propulsion.total_thrust_n", "propulsion.fuel_mass_kg",
+    } <= set(contract.effect_fields)
+    cases = [
+        (_command("propulsion.burn.set", "whole_spacecraft",
+                  {"action": "ignite", "thruster_index": 1, "duration_s": 0.5}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("propulsion.burn.set", "whole_spacecraft",
+                  {"action": "start", "thruster_index": 4, "duration_s": 0.5}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("propulsion.burn.set", "whole_spacecraft",
+                  {"action": "start", "thruster_index": 0, "duration_s": 11.0}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("propulsion.burn.set", "subsystem.propulsion",
+                  {"action": "stop", "thruster_index": 0, "duration_s": 0.0}), "TARGET_MISMATCH"),
     ]
     for command, reason in cases:
         with pytest.raises(CommandValidationError) as captured:
