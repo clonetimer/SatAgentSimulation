@@ -1799,18 +1799,23 @@ outputs:
     comm.storage.partition_4.initial_remaining_bits: {unit: bit, dtype: number}
     comm.storage.partition_4.initial_downlinked_bits: {unit: bit, dtype: number}
     eps.pdu.branch_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_limit_w: {unit: W, dtype: number}
     eps.pdu.bus_requested_power_w: {unit: W, dtype: number}
     eps.pdu.bus_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.bus_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_limit_w: {unit: W, dtype: number}
     eps.pdu.adcs_requested_power_w: {unit: W, dtype: number}
     eps.pdu.adcs_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.adcs_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_limit_w: {unit: W, dtype: number}
     eps.pdu.payload_requested_power_w: {unit: W, dtype: number}
     eps.pdu.payload_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.payload_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_limit_w: {unit: W, dtype: number}
     eps.pdu.comm_requested_power_w: {unit: W, dtype: number}
     eps.pdu.comm_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.comm_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_limit_w: {unit: W, dtype: number}
     eps.pdu.heater_requested_power_w: {unit: W, dtype: number}
     eps.pdu.heater_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.heater_limited_power_w: {unit: W, dtype: number}
@@ -1911,20 +1916,25 @@ outputs:
   - eps.battery_soc
   - eps.net_power_w
   - eps.pdu.branch_limited_power_w
+  - eps.pdu.bus_limit_w
   - eps.pdu.bus_requested_power_w
   - eps.pdu.bus_delivered_power_w
   - eps.pdu.bus_limited_power_w
+  - eps.pdu.adcs_limit_w
   - eps.pdu.adcs_requested_power_w
   - eps.pdu.adcs_delivered_power_w
   - eps.pdu.adcs_limited_power_w
   - eps.pdu.adcs_enabled
   - eps.loads.adcs_power_w
+  - eps.pdu.payload_limit_w
   - eps.pdu.payload_requested_power_w
   - eps.pdu.payload_delivered_power_w
   - eps.pdu.payload_limited_power_w
+  - eps.pdu.comm_limit_w
   - eps.pdu.comm_requested_power_w
   - eps.pdu.comm_delivered_power_w
   - eps.pdu.comm_limited_power_w
+  - eps.pdu.heater_limit_w
   - eps.pdu.heater_requested_power_w
   - eps.pdu.heater_delivered_power_w
   - eps.pdu.heater_limited_power_w
