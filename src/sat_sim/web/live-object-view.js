@@ -34,6 +34,9 @@ const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPo
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
+  ...Array.from({length:4},(_,i)=>[
+    'adcs.rw.enabled_'+i,'adcs.rw.speed_rad_s_'+i,'adcs.control.applied_torque_nm_'+i,
+  ]).flat(),
   'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
@@ -773,6 +776,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'adcs.strategy.set':['切换姿控策略','subsystem.adcs'],
     'adcs.actuator.set':['切换主用执行机构','subsystem.adcs'],
     'adcs.control.set':['启停姿态闭环','subsystem.adcs'],
+    'adcs.rw.enable.set':['逐台启用或零力矩待机','subsystem.adcs'],
     'eps.load.set':['接通或断开支路','subsystem.eps'],
     'eps.protection.set':['启停低荷电任务保护','subsystem.eps'],
     'eps.branch.limit.set':['调整配电支路功率上限','whole_spacecraft'],
@@ -837,6 +841,17 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       strategy.value=frame?.values?.['adcs.control.strategy_code']===1?'coast':'inertial_pointing';
       hint.textContent='惯性指向使用当前参考姿态与姿控闭环；自由漂浮关闭姿态反馈但保留刚体动力学。';
       readParameters=()=>({strategy:strategy.value});
+    }else if(operation==='adcs.rw.enable.set'){
+      const values=frame?.values??{};
+      const available=[0,1,2,3].filter(i=>Number.isFinite(values['adcs.rw.enabled_'+i]));
+      const wheel=select('wheel_index','反作用轮',available.map(i=>[String(i),'反作用轮 '+(i+1)]));
+      if(last?.operation===operation&&available.includes(last.parameters.wheel_index))
+        wheel.value=String(last.parameters.wheel_index);
+      const current=values['adcs.rw.enabled_'+wheel.value]??1;
+      const action=select('enabled','运行状态',[['on','启用'],['off','零力矩待机']]);
+      action.value=last?.operation===operation?(last.parameters.enabled?'on':'off'):(current?'on':'off');
+      hint.textContent='零力矩待机只将该轮驱动扭矩置零，不主动制动飞轮；轮速与角动量继续由实际动力学模型演化。';
+      readParameters=()=>({wheel_index:Number(wheel.value),enabled:action.value==='on'});
     }else if(operation==='adcs.actuator.set'){
       const options=[['wheels',actuatorNames[1]],['cmg_pyramid',actuatorNames[2]]];
       if(snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes(actuatorAutomaticField)))
@@ -952,6 +967,12 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     readExecuteAt=()=>executeAt.valueAsNumber;
     hint.textContent+=(hint.textContent?' ':'')+'可设为当前时刻立即执行，也可填写未来仿真时刻定时执行；定时指令进入会话队列后按仿真时钟触发。';
   }
+  function updateRwAvailability(){
+    const option=[...picker.options].find(item=>item.value==='adcs.rw.enable.set');
+    if(!option)return;
+    const available=[0,1,2,3].some(i=>Number.isFinite(frame?.values?.['adcs.rw.enabled_'+i]));
+    option.disabled=option.hidden=!available;
+  }
   function updatePropulsionAvailability(){
     const option=[...picker.options].find(item=>item.value==='propulsion.burn.set');
     if(!option)return;
@@ -980,6 +1001,15 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const primary=actuatorNames[values['adcs.actuator.primary_code']];
       if(p.actuator==='auto'&&values[actuatorAutomaticField])return '已恢复自动切换 · 当前主用 '+(primary??'—');
       return primary?'当前主用 · '+primary:'等待主用状态遥测';
+    }
+    if(command.operation==='adcs.rw.enable.set'){
+      const index=p.wheel_index;
+      const enabled=values['adcs.rw.enabled_'+index];
+      const speed=values['adcs.rw.speed_rad_s_'+index];
+      const torque=values['adcs.control.applied_torque_nm_'+index];
+      if(enabled==null||!Number.isFinite(speed)||!Number.isFinite(torque))return '等待反作用轮状态遥测';
+      return '反作用轮 '+(index+1)+' · '+(enabled?'已启用':'零力矩待机')+
+        ' · 实际驱动扭矩 '+torque.toFixed(5)+' N·m · 轮速 '+speed.toFixed(2)+' rad/s';
     }
     if(command.operation==='adcs.target.set'){
       const q=attitudeQuaternion.map(field=>values[field]),norm=Math.hypot(...q);
@@ -1089,6 +1119,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
       operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
+      operation==='adcs.rw.enable.set'?'反作用轮 '+(parameters.wheel_index+1)+' · '+(parameters.enabled?'启用':'零力矩待机'):
       operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
     const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,
       execute_at_sim_time_s:executeAt,state:'RECEIVED'};
@@ -1112,11 +1143,12 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       for(const candidate of picker.options)if(candidate.value.startsWith('payload.')){
         candidate.disabled=candidate.hidden=!snapshot?.payload_telecommands_supported;
       }
+      updateRwAvailability();
       updatePropulsionAvailability();
       updatePduLimitAvailability();
       paint();
     },
-    publishFrame(next){frame=next;updatePropulsionAvailability();updatePduLimitAvailability();paint()},
+    publishFrame(next){frame=next;updateRwAvailability();updatePropulsionAvailability();updatePduLimitAvailability();paint()},
     async poll(){
       if(sending||!last||(!pendingStates.includes(last.state)&&last.state!=='UNKNOWN'))return;
       const command=last;
