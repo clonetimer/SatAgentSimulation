@@ -841,6 +841,17 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       strategy.value=frame?.values?.['adcs.control.strategy_code']===1?'coast':'inertial_pointing';
       hint.textContent='惯性指向使用当前参考姿态与姿控闭环；自由漂浮关闭姿态反馈但保留刚体动力学。';
       readParameters=()=>({strategy:strategy.value});
+    }else if(operation==='adcs.rw.enable.set'){
+      const values=frame?.values??{};
+      const available=[0,1,2,3].filter(i=>Number.isFinite(values['adcs.rw.enabled_'+i]));
+      const wheel=select('wheel_index','反作用轮',available.map(i=>[String(i),'反作用轮 '+(i+1)]));
+      if(last?.operation===operation&&available.includes(last.parameters.wheel_index))
+        wheel.value=String(last.parameters.wheel_index);
+      const current=values['adcs.rw.enabled_'+wheel.value]??1;
+      const action=select('enabled','运行状态',[['on','启用'],['off','零力矩待机']]);
+      action.value=last?.operation===operation?(last.parameters.enabled?'on':'off'):(current?'on':'off');
+      hint.textContent='零力矩待机只将该轮驱动扭矩置零，不主动制动飞轮；轮速与角动量继续由实际动力学模型演化。';
+      readParameters=()=>({wheel_index:Number(wheel.value),enabled:action.value==='on'});
     }else if(operation==='adcs.actuator.set'){
       const options=[['wheels',actuatorNames[1]],['cmg_pyramid',actuatorNames[2]]];
       if(snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes(actuatorAutomaticField)))
