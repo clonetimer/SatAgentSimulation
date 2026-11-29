@@ -22,7 +22,7 @@
       "phase": "accepted_rt8",
       "commands": [
         {"operation":"adcs.target.set","required_role":"operator","parameters":{"sigma_rn":{"type":"array","items":{"type":"number","minimum":-1,"maximum":1},"minItems":3,"maxItems":3}},"units":{"sigma_rn":"MRP"},"effect_fields":["adcs.pointing_error_deg","adcs.sigma_br_norm"]},
-        {"operation":"adcs.control.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["adcs.control_enabled","adcs.command_torque_norm_nm"]},
+        {"operation":"adcs.control.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["adcs.control.loop_enabled","adcs.control.active","adcs.rw.command_torque_nm_0"]},{"operation":"adcs.strategy.set","required_role":"operator","parameters":{"strategy":{"type":"string","enum":["inertial_pointing","coast"]}},"units":{},"effect_fields":["adcs.control.strategy_code","adcs.control.loop_enabled","adcs.control.active","adcs.rw.command_torque_nm_0"]},
         {"operation":"adcs.actuator.set","required_role":"operator","parameters":{"actuator":{"type":"string","enum":["wheels","cmg_pyramid","auto"]}},"units":{},"effect_fields":["adcs.actuator.primary_code","adcs.rw.body_motor_torque_norm_nm","adcs.cmg.body_torque_norm_nm","adcs.pointing_error_deg"]},
         {"operation":"adcs.fault.inject","required_role":"fault_operator","parameters":{"fault_id":{"type":"string","enum":["rw_friction","rw_jam","sensor_bias"]},"severity":{"type":"number","minimum":0,"maximum":1}},"units":{"severity":"1"},"effect_fields":["label.fault_active","adcs.rw.speed_rad_s_0"]}
       ],
