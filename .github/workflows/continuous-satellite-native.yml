@@ -623,3 +623,19 @@ jobs:
         env:
           PYTHONPATH: "src;."
         run: python -m pytest -q tests/interactive/test_windows_native_job.py
+
+      - name: Parse the Windows local workbench launcher
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/start_local_windows.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          Write-Host "WINDOWS_LOCAL_WORKBENCH_LAUNCHER_PARSE_PASS"
