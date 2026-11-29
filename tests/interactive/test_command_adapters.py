@@ -96,6 +96,56 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         runtime.finalize()
 
 
+def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry() -> None:
+    from dataclasses import replace
+
+    config = replace(_config(3.0), values={
+        "mission_mode": "standby",
+        "battery_heater_setpoint_k": 286.0,
+        "battery_heater_power_w": 12.0,
+    })
+    runtime = UnifiedPersistentRuntime(config)
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["thermal.heater.max_power_w"] == pytest.approx(12.0)
+        assert baseline["thermal.heater.setpoint_k"] == pytest.approx(286.0)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "on"}, "heater-on",
+        ))
+        enabled = runtime.advance_to(1.0)[-1]
+        assert enabled["thermal.heater.heater_on"] is True
+        assert enabled["thermal.heater.power_w"] > 0.0
+        assert enabled["thermal.heater.delivered_heat_w"] > 0.0
+
+        runtime.apply_command(_command(
+            "thermal.heater.parameters.set", "whole_spacecraft",
+            {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 6.0}, "heater-config",
+        ))
+        configured = runtime.advance_to(1.5)[-1]
+        assert configured["thermal.heater.setpoint_k"] == pytest.approx(300.0)
+        assert configured["thermal.heater.hysteresis_k"] == pytest.approx(4.0)
+        assert configured["thermal.heater.max_power_w"] == pytest.approx(6.0)
+        assert configured["thermal.heater.power_w"] == pytest.approx(6.0)
+        assert configured["thermal.heater.delivered_heat_w"] == pytest.approx(5.7)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "off"}, "heater-off",
+        ))
+        disabled = runtime.advance_to(2.0)[-1]
+        assert disabled["thermal.heater.heater_on"] is False
+        assert disabled["thermal.heater.power_w"] == pytest.approx(0.0)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"}, "heater-auto",
+        ))
+        runtime.advance_to(2.5)
+        assert runtime.config.values["battery_heater_control_mode"] == "auto"
+    finally:
+        runtime.finalize()
+
+
 @pytest.mark.parametrize("initial,alternate", [("wheels", "cmg_pyramid"), ("cmg_pyramid", "wheels")])
 def test_coinstalled_attitude_actuators_handover_without_reset(initial, alternate) -> None:
     from dataclasses import replace
