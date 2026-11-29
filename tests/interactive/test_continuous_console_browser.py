@@ -510,6 +510,108 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
 
 
 @pytest.mark.parametrize("catalog_available", [True, False])
+
+def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effect_fields(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='thermal-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__thermalCommands = [];
+                window.__thermalUi = mountLiveCommands(
+                    document.querySelector('#thermal-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__thermalCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: 1, state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-thermal'
+                );
+                window.__thermalUi.observe({state: 'RUNNING'});
+                window.__thermalUi.publishFrame({
+                    t: 0.5,
+                    values: {'mission.mode_code': 0},
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("thermal.heater.control.set")
+            dialog.locator('[name="mode"]').select_option("on")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 1")
+            sent = page.evaluate("window.__thermalCommands[0]")
+            assert sent["operation"] == "thermal.heater.control.set"
+            assert sent["target"] == "whole_spacecraft"
+            assert sent["parameters"] == {"mode": "on"}
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'thermal.heater.heater_on': true,
+                    'thermal.heater.power_w': 12,
+                },
+            })""")
+            assert "加热器实际开启" in page.locator("[data-command-effect]").inner_text()
+            assert "12.0 W" in page.locator("[data-command-effect]").inner_text()
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("thermal.heater.parameters.set")
+            dialog.locator('[name="setpoint_k"]').fill("300")
+            dialog.locator('[name="hysteresis_k"]').fill("4")
+            dialog.locator('[name="power_w"]').fill("6")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 2")
+            configured = page.evaluate("window.__thermalCommands[1]")
+            assert configured["operation"] == "thermal.heater.parameters.set"
+            assert configured["target"] == "whole_spacecraft"
+            assert configured["parameters"] == {
+                "setpoint_k": 300, "hysteresis_k": 4, "power_w": 6,
+            }
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'thermal.heater.heater_on': true,
+                    'thermal.heater.node_temp_k': 289,
+                    'thermal.heater.power_w': 6,
+                    'thermal.heater.delivered_heat_w': 5.7,
+                    'thermal.heater.setpoint_k': 300,
+                    'thermal.heater.hysteresis_k': 4,
+                    'thermal.heater.max_power_w': 6,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "设定 300.0 K" in effect
+            assert "回差 4.0 K" in effect
+            assert "功率上限 6.0 W" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
 def test_command_availability_when_catalog_arrives_after_session(
     tmp_path, monkeypatch, catalog_available,
 ):
