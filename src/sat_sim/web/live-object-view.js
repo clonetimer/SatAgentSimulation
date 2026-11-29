@@ -1081,7 +1081,14 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   form.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
-    const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
+    const operation=picker.value, [label,target]=targets[operation];
+    let angles,q,parameters;
+    try{
+      const parsed=readParameters();
+      ({angles,q}=parsed);
+      parameters={...parsed};
+      delete parameters.angles;delete parameters.q;
+    }catch(e){error.textContent=e.message;return}
     const title=operation==='mission.timeline.load'?'装载任务时间线 · '+parameters.schedule.length+' 项':
       operation==='mission.timeline.control.set'?'任务时间线 · '+({start:'启动',pause:'暂停',resume:'继续',cancel:'取消'}[parameters.action]):
       operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
