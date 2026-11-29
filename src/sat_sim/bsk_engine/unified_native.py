@@ -3618,8 +3618,10 @@ class UnifiedNativeRuntime:
             from sat_sim.nominal_schedule import schedule_rows
             from .project_native_modules import MissionTimeline
             timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
-            if timeline:
-                add(MissionTimeline(timeline, apply_mission_mode), "mission_timeline", "basilisk_project_native", 130)
+            if timeline or cfg.execution_controller is not None:
+                timeline_controller = MissionTimeline(timeline, apply_mission_mode)
+                add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
+                whole_modules["mission_timeline"] = timeline_controller
 
         nominal_control = {
             "K": float(controller.K),
@@ -3671,6 +3673,29 @@ class UnifiedNativeRuntime:
                     raise ValueError("姿控策略仅支持 inertial_pointing 或 coast")
                 cfg.values["adcs_control_mode"] = strategy
                 apply_adcs_control_strategy()
+            elif operation == "mission.timeline.load":
+                if cfg.adcs_only:
+                    raise ValueError("任务时间线指令需要整星实时会话")
+                timeline_controller = whole_modules.get("mission_timeline")
+                if timeline_controller is None:
+                    raise ValueError("当前会话未装载任务时间线控制器")
+                horizon_s = (
+                    math.inf if cfg.interactive_unbounded
+                    else max(cfg.duration_s - current_time_s, cfg.step_s)
+                )
+                from sat_sim.nominal_schedule import schedule_rows
+                rows = schedule_rows(
+                    {"mission_schedule": parameters["schedule"]},
+                    "mission_schedule", horizon_s, cfg.step_s,
+                )
+                timeline_controller.load(rows, current_time_s)
+            elif operation == "mission.timeline.control.set":
+                if cfg.adcs_only:
+                    raise ValueError("任务时间线指令需要整星实时会话")
+                timeline_controller = whole_modules.get("mission_timeline")
+                if timeline_controller is None:
+                    raise ValueError("当前会话未装载任务时间线控制器")
+                timeline_controller.control(str(parameters["action"]), current_time_s)
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
