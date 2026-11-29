@@ -725,7 +725,7 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
             fault_button.click()
             dialog = page.locator("dialog.live-command-dialog")
             page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === true")
-            operation = dialog.locator("[data-command-operation]")
+            operation = dialog.locator('select[name="operation"]')
             fault_operations = operation.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)")
             assert set(fault_operations) == {
                 "adcs.fault.inject",
