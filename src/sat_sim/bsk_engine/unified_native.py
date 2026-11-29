@@ -3667,6 +3667,11 @@ class UnifiedNativeRuntime:
             parameters = dict(command.parameters)
             if operation == "adcs.target.set":
                 reference.sigma_R0N = [float(value) for value in parameters["sigma_rn"]]
+            elif operation == "adcs.rw.enable.set":
+                gate = whole_modules.get("rw_operational_gate")
+                if gate is None:
+                    raise ValueError("当前会话未装载可遥控反作用轮")
+                gate.set_enabled(int(parameters["wheel_index"]), bool(parameters["enabled"]))
             elif operation == "adcs.actuator.set":
                 if actuator_router is None:
                     raise ValueError("需同时装机反作用轮和 CMG，才能切换主用执行机构")
