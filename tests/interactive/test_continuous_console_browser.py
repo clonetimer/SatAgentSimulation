@@ -652,3 +652,104 @@ def test_fourth_wheel_catalog_does_not_enable_unobserved_channel(tmp_path, monke
             page.wait_for_function("() => document.querySelector('#continuousState').dataset.state === 'COMPLETED'")
         finally:
             browser.close()
+
+
+def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path, monkeypatch):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        auth_status = client.get("/auth/status").json()
+        assert "fault_operator" in auth_status["auth"]["principal"]["roles"]
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 900}, locale="zh-CN")
+            page_errors = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            def route_request(route):
+                request = route.request
+                parsed = urlsplit(request.url)
+                assert parsed.netloc == "workbench.test"
+                path = parsed.path + (("?" + parsed.query) if parsed.query else "")
+                response = client.request(
+                    request.method,
+                    path,
+                    content=request.post_data.encode("utf-8") if request.post_data else None,
+                    headers={
+                        key: value for key, value in request.headers.items()
+                        if key.lower() in ("authorization", "content-type", "accept")
+                    },
+                )
+                route.fulfill(
+                    status=response.status_code,
+                    body=response.content,
+                    headers={
+                        key: value for key, value in response.headers.items()
+                        if key.lower() in ("content-type", "cache-control")
+                    },
+                )
+
+            page.route("https://workbench.test/**", route_request)
+            page.goto("https://workbench.test/assets/workbench-v2.html", wait_until="domcontentloaded")
+            page.wait_for_function("typeof mountLiveCommands === 'function'", timeout=15000)
+            page.evaluate("""() => {
+                const scene = document.createElement('section');
+                document.body.append(scene);
+                const controller = new AbortController();
+                window.__r1FaultCommands = [];
+                const ui = mountLiveCommands(
+                    scene,
+                    controller.signal,
+                    async (commandId, operation, target, parameters) => {
+                        window.__r1FaultCommands.push({commandId, operation, target, parameters});
+                        return {command_id: commandId, sequence: 1, state: 'ACKED', status: 'ACKED', sim_time_s: 0};
+                    },
+                    async () => ({acks: []}),
+                    'r1-fault-ui-test',
+                );
+                document.body.append(ui.openButton, ui.faultButton);
+            }""")
+
+            fault_button = page.locator('button[data-command-mode="fault"]')
+            fault_button.wait_for(state="visible", timeout=10000)
+            fault_button.click()
+            dialog = page.locator("dialog.live-command-dialog")
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === true")
+            operation = dialog.locator("[data-command-operation]")
+            fault_operations = operation.locator("option").evaluate_all("(nodes) => nodes.map(node => node.value)")
+            assert set(fault_operations) == {
+                "adcs.fault.inject",
+                "eps.fault.inject",
+                "comm_data.fault.inject",
+            }
+            operation.select_option("adcs.fault.inject")
+            fault_id = dialog.locator('[name="fault_id"]')
+            severity = dialog.locator('[name="severity"]')
+            confirmation = dialog.locator('[name="confirm"]')
+            assert confirmation.get_attribute("required") is not None
+            fault_id.select_option("rw_jam")
+            severity.fill("0.7")
+            submit = dialog.locator('button[type="submit"]')
+            submit.click()
+            assert page.evaluate("window.__r1FaultCommands.length") == 0
+            confirmation.check()
+            submit.click()
+            page.wait_for_function("window.__r1FaultCommands.length === 1", timeout=10000)
+            sent = page.evaluate("window.__r1FaultCommands[0]")
+            assert sent["operation"] == "adcs.fault.inject"
+            assert sent["target"] == "subsystem.adcs"
+            assert sent["parameters"] == {"fault_id": "rw_jam", "severity": 0.7}
+            page.wait_for_function("document.querySelector('dialog.live-command-dialog')?.open === false")
+            assert page_errors == []
+        finally:
+            browser.close()
