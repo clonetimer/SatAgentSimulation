@@ -20,7 +20,7 @@ R1 以整星简版工作台的**正常遥控**为唯一扩展主线。故障注�
 
 | 指令 | 目标 | 运行时作用 | 主要遥测证据 |
 |---|---|---|---|
-| `adcs.strategy.set` | `subsystem.adcs` | 在惯性指向与自由漂浮之间切换实际 MRP 反馈增益 | `adcs.control.strategy_code`、`adcs.control.loop_enabled`、`adcs.control.active`、反作用轮命令力矩 |
+| `adcs.strategy.set` | `subsystem.adcs` | 在惯性指向与关闭姿态反馈（coast）之间切换实际 MRP 反馈增益 | `adcs.control.strategy_code`、`adcs.control.loop_enabled`、`adcs.control.active`、反作用轮命令力矩 |
 | `thermal.heater.control.set` | `whole_spacecraft` | 自动温控/强制开启/强制关闭已装载的蓄电池加热器 | 加热器状态、电功率、实际供热 |
 | `thermal.heater.parameters.set` | `whole_spacecraft` | 修改加热器设定温度、回差和请求功率 | 设定温度、回差、功率上限、电功率 |
 | `propulsion.burn.set` | `whole_spacecraft` | 发出单台推力器点火请求，或发送零点火指令停止并取消剩余计划 | 请求状态、点火许可、点火持续时间、实际推力、推进剂质量 |
