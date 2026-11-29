@@ -940,17 +940,17 @@ def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path)
             })""")
             assert "时间线已装载" in page.locator("[data-command-effect]").inner_text()
 
-            for action, status, label in [
+            for expected_count, (action, status, label) in enumerate([
                 ("start", 2, "时间线运行中"),
                 ("pause", 3, "时间线已暂停"),
                 ("resume", 2, "时间线运行中"),
                 ("cancel", 5, "时间线已取消"),
-            ]:
+            ], start=2):
                 page.locator("button.live-open-command").click()
                 operation.select_option("mission.timeline.control.set")
                 dialog.locator('[name="action"]').select_option(action)
                 dialog.locator('button[type="submit"]').click()
-                page.wait_for_function(f"window.__timelineCommands.length === {len(['start','pause','resume','cancel'][:['start','pause','resume','cancel'].index(action)+2])}")
+                page.wait_for_function(f"window.__timelineCommands.length === {expected_count}")
                 sent = page.evaluate("window.__timelineCommands[window.__timelineCommands.length - 1]")
                 assert sent["operation"] == "mission.timeline.control.set"
                 assert sent["parameters"] == {"action": action}
