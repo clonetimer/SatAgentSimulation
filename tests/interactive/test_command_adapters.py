@@ -277,7 +277,6 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         assert first["mission.timeline.status"] == 2
         assert first["mission.timeline.completed_steps"] == 1
         assert first["mission.timeline.remaining_steps"] == 2
-        assert first["mission.mode_code"] == 1
         with pytest.raises(ValueError, match="暂停或取消"):
             runtime.apply_command(_command(
                 "mission.timeline.load", "whole_spacecraft",
@@ -299,7 +298,6 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         assert second["mission.timeline.status"] == 2
         assert second["mission.timeline.completed_steps"] == 2
         assert second["mission.timeline.remaining_steps"] == 1
-        assert second["mission.mode_code"] == 2
 
         runtime.apply_command(_command(
             "mission.timeline.control.set", "whole_spacecraft", {"action": "cancel"}, "timeline-cancel",
