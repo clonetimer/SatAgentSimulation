@@ -531,6 +531,10 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
             page.add_script_tag(content="""
                 window.wholePowerBranches = [];
                 window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'thermal-test-command-id',
+                    configurable: true,
+                });
             """)
             script = client.get("/assets/live-object-view.js")
             assert script.status_code == 200
