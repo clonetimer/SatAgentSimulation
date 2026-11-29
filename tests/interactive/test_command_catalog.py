@@ -45,10 +45,37 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 13
+    assert len(catalog.operations()) == 15
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
-    assert {"session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set"} <= set(catalog.operations())
+    assert {
+        "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
+        "thermal.heater.control.set", "thermal.heater.parameters.set",
+    } <= set(catalog.operations())
+
+
+def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None:
+    catalog = CommandCatalog.default()
+    control = catalog.validate(_command(
+        "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"},
+    ))
+    assert control.effect_fields == ("thermal.heater.heater_on", "thermal.heater.power_w")
+    parameters = catalog.validate(_command(
+        "thermal.heater.parameters.set", "whole_spacecraft",
+        {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 20.0},
+    ))
+    assert parameters.units == {"setpoint_k": "K", "hysteresis_k": "K", "power_w": "W"}
+    cases = [
+        (_command("thermal.heater.control.set", "whole_spacecraft", {"mode": "manual"}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("thermal.heater.parameters.set", "whole_spacecraft",
+                  {"setpoint_k": 311.0, "hysteresis_k": 4.0, "power_w": 20.0}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("thermal.heater.parameters.set", "subsystem.thermal",
+                  {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 20.0}), "TARGET_MISMATCH"),
+    ]
+    for command, reason in cases:
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(command)
+        assert captured.value.reason_code == reason
 
 
 def test_catalog_validates_target_parameters_and_role_fail_closed() -> None:
