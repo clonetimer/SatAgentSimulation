@@ -48,6 +48,7 @@ def test_simplified_workbench_v2_entry_exposes_payload_remote_controls(monkeypat
         artifacts_root=tmp_path / "artifacts",
         runs_root=tmp_path / "runs",
         embedded_worker=False,
+        auth_mode="disabled",
     )
     with TestClient(app) as client:
         alias = client.get("/assets/workbench-v2.htm", follow_redirects=False)
