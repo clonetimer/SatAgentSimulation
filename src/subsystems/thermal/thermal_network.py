@@ -200,8 +200,11 @@ class ThermalHeater(sysModel.SysModel):
         self.params = params
         self._heater_on = False
         self._node = None
-        # Runtime fault hooks.  These are intentionally simple direct mutation
-        # targets exposed for whole-spacecraft fault injection.
+        # Normal operational control is separate from fault-injection overrides.
+        # "auto" preserves the installed thermostat; "on"/"off" are operator
+        # requests that remain subject to the EPS/PDU enable interlock.
+        self.control_mode = "auto"
+        # Runtime fault hooks remain a distinct, higher-priority override.
         self.forced_state: bool | None = None
         self.power_scale: float = 1.0
         self.enableInMsg = messaging.DeviceStatusMsgReader()
@@ -225,6 +228,13 @@ class ThermalHeater(sysModel.SysModel):
         """Set the temperature measurement node."""
         self._node = node
 
+    def set_control_mode(self, mode: str) -> None:
+        """Apply a normal operator control request without using fault hooks."""
+        normalized = str(mode).strip().lower()
+        if normalized not in {"auto", "on", "off"}:
+            raise ValueError("heater control mode must be auto, on, or off")
+        self.control_mode = normalized
+
     def subscribe_enable(self, status_msg) -> None:
         """Subscribe the heater to an EPS/PDU enable status message."""
         self.enableInMsg.subscribeTo(status_msg)
@@ -232,6 +242,7 @@ class ThermalHeater(sysModel.SysModel):
 
     def Reset(self, CurrentSimNanos: int) -> None:
         self._heater_on = False
+        self.control_mode = "auto"
         self._initial_ns = CurrentSimNanos
         self.enable_read_status = "VALID"
         self.enable_read_error = None
@@ -253,12 +264,19 @@ class ThermalHeater(sysModel.SysModel):
         self._power_last_ns = int(CurrentSimNanos)
         node_temp_k = self._node.temp_k if self._node else self.params.setpoint_k
 
-        if self.params.initial_on is not None and CurrentSimNanos == self._initial_ns:
-            self._heater_on = self.params.initial_on
-        elif node_temp_k < self.params.on_below_k:
+        if self.control_mode == "on":
             self._heater_on = True
-        elif node_temp_k > self.params.off_above_k:
+        elif self.control_mode == "off":
             self._heater_on = False
+        else:
+            if self.params.initial_on is not None and CurrentSimNanos == self._initial_ns:
+                self._heater_on = self.params.initial_on
+            elif node_temp_k < self.params.on_below_k:
+                self._heater_on = True
+            elif node_temp_k > self.params.off_above_k:
+                self._heater_on = False
+        # Fault injection has a separate override path and takes precedence over
+        # normal operator control; ordinary commands never mutate forced_state.
         if self.forced_state is not None:
             self._heater_on = bool(self.forced_state)
         self.enable_read_status = "VALID"
