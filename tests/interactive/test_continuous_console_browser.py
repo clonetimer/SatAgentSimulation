@@ -509,8 +509,6 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
     assert [submitted[key] for key in body_rate_keys] == expected_body_rate
 
 
-@pytest.mark.parametrize("catalog_available", [True, False])
-
 def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effect_fields(tmp_path):
     playwright_module = pytest.importorskip("playwright.sync_api")
     app = create_app(
