@@ -194,6 +194,7 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
 #liveMonitor .live-mode-command{display:flex;align-items:center;gap:5px;margin-inline-start:auto;max-width:100%}
 #liveMonitor .live-mode-command select{width:auto;min-width:5em;margin:0}
 #liveMonitor .live-open-command{margin-inline-start:auto}
+#liveMonitor .live-open-fault{margin-inline-start:8px;border-color:#b46b5b;color:#ffd8d0}
 #liveMonitor .live-command-status{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin:0 0 10px;color:#c6dae5;font-size:.84rem}
 #liveMonitor .live-command-status strong{color:#eaf4f7}
 #liveMonitor .live-command-status p{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
