@@ -34,6 +34,7 @@ const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPo
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
+  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   'thermal.heater.heater_on','thermal.heater.power_w','thermal.heater.delivered_heat_w',
   'thermal.heater.node_temp_k','thermal.heater.setpoint_k','thermal.heater.hysteresis_k','thermal.heater.max_power_w',
@@ -778,7 +779,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'thermal.heater.parameters.set':['调整热控加热器参数','whole_spacecraft'],
     'propulsion.burn.set':['推进点火与停止','whole_spacecraft'],
   };
-  const loadOptions=[['payload','载荷'],['downlink','数传'],['heater','加热器']];
+  const loadOptions=[['adcs','姿控'],['payload','载荷'],['downlink','数传'],['heater','加热器']];
   const names=Object.fromEntries(loadOptions);
   const dialog=document.createElement('dialog'),openButton=document.createElement('button');
   const strip=document.createElement('section');
@@ -955,7 +956,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     }
     if(command.operation==='eps.load.set'){
       const branch=p.load_id==='downlink'?'comm':p.load_id;
-      const allowed=values['eps.pdu.'+branch+'_enabled'],watts=values['eps.branch.'+branch+'_power_w'];
+      const allowed=values['eps.pdu.'+branch+'_enabled'];
+      const watts=p.load_id==='adcs'?values['eps.loads.adcs_power_w']:values['eps.branch.'+branch+'_power_w'];
       if(allowed==null)return '';
       const state=allowed?'配电已许可':'支路未获供电';
       return names[p.load_id]+' · '+state+(Number.isFinite(watts)?' · 实耗 '+watts.toFixed(1)+' W':'');
