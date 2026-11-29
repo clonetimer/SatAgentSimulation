@@ -615,6 +615,127 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
         finally:
             browser.close()
 
+
+def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='propulsion-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'propulsion-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__propulsionCommands = [];
+                window.__propulsionUi = mountLiveCommands(
+                    document.querySelector('#propulsion-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__propulsionCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__propulsionCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-propulsion'
+                );
+                window.__propulsionUi.observe({state: 'RUNNING'});
+                document.body.append(window.__propulsionUi.openButton);
+                window.__propulsionUi.publishFrame({t: 0.5, values: {'propulsion.enabled': 0}});
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            assert operation.locator('option[value="propulsion.burn.set"]').evaluate("(node) => node.hidden")
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.thruster_count': 2,
+                    'propulsion.min_pulse_s': 0.05,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 0,
+                    'propulsion.burn_active': 0,
+                    'propulsion.total_thrust_n': 0,
+                    'propulsion.fuel_mass_kg': 1,
+                },
+            })""")
+            assert not operation.locator('option[value="propulsion.burn.set"]').evaluate("(node) => node.hidden")
+            operation.select_option("propulsion.burn.set")
+            dialog.locator('[name="action"]').select_option("start")
+            dialog.locator('[name="thruster_index"]').select_option("1")
+            dialog.locator('[name="duration_s"]').fill("0.5")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__propulsionCommands.length === 1")
+            started = page.evaluate("window.__propulsionCommands[0]")
+            assert started["operation"] == "propulsion.burn.set"
+            assert started["target"] == "whole_spacecraft"
+            assert started["parameters"] == {
+                "action": "start", "thruster_index": 1, "duration_s": 0.5,
+            }
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 2,
+                    'propulsion.burn_active': 1,
+                    'propulsion.total_thrust_n': 0.08,
+                    'propulsion.fuel_mass_kg': 0.999,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "点火执行中" in effect
+            assert "0.0800 N" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("propulsion.burn.set")
+            dialog.locator('[name="action"]').select_option("stop")
+            assert dialog.locator('[name="duration_s"]').is_hidden()
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__propulsionCommands.length === 2")
+            stopped = page.evaluate("window.__propulsionCommands[1]")
+            assert stopped["parameters"] == {
+                "action": "stop", "thruster_index": 1, "duration_s": 0,
+            }
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 4,
+                    'propulsion.burn_active': 0,
+                    'propulsion.total_thrust_n': 0,
+                    'propulsion.fuel_mass_kg': 0.999,
+                },
+            })""")
+            assert "推进点火已停止" in page.locator("[data-command-effect]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize("catalog_available", [True, False])
 def test_command_availability_when_catalog_arrives_after_session(
     tmp_path, monkeypatch, catalog_available,
