@@ -3680,7 +3680,7 @@ class UnifiedNativeRuntime:
                 mode = str(parameters["mode"])
                 if mode not in {"auto", "on", "off"}:
                     raise ValueError("热控加热器模式仅支持 auto、on、off")
-                heater.forced_state = {"auto": None, "on": True, "off": False}[mode]
+                heater.set_control_mode(mode)
                 cfg.values["battery_heater_control_mode"] = mode
             elif operation == "thermal.heater.parameters.set":
                 if cfg.adcs_only:
