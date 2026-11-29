@@ -611,6 +611,26 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
             assert "设定 300.0 K" in effect
             assert "回差 4.0 K" in effect
             assert "功率上限 6.0 W" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("eps.load.set")
+            dialog.locator('[name="load_id"]').select_option("adcs")
+            dialog.locator('[name="enabled"]').select_option("off")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 3")
+            adcs_load = page.evaluate("window.__thermalCommands[2]")
+            assert adcs_load["operation"] == "eps.load.set"
+            assert adcs_load["target"] == "subsystem.eps"
+            assert adcs_load["parameters"] == {"load_id": "adcs", "enabled": False}
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'eps.pdu.adcs_enabled': 0,
+                    'eps.loads.adcs_power_w': 0,
+                },
+            })""")
+            assert "姿控 · 支路未获供电 · 实耗 0.0 W" in page.locator("[data-command-effect]").inner_text()
             assert failures == []
         finally:
             browser.close()
