@@ -3402,10 +3402,12 @@ class UnifiedNativeRuntime:
             from sat_sim.nominal_schedule import schedule_rows
             from .project_native_modules import MissionTimeline
             timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
-            if timeline or cfg.execution_controller is not None:
-                timeline_controller = MissionTimeline(timeline, apply_mission_mode)
-                add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
-                whole_modules["mission_timeline"] = timeline_controller
+            # An empty timeline is a real native state, not missing telemetry.
+            # Keep whole-spacecraft trace schemas identical for single, segmented
+            # and persistent execution, even when no mission rows are configured.
+            timeline_controller = MissionTimeline(timeline, apply_mission_mode)
+            add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
+            whole_modules["mission_timeline"] = timeline_controller
 
         messages = {
             "state": sc.scStateOutMsg,
