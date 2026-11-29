@@ -993,6 +993,9 @@ def _build_unified_rows(
             "adcs.rw.speed_rad_s_0": float(rw_rec.wheelSpeeds[index][0]),
             "adcs.rw.speed_rad_s_1": float(rw_rec.wheelSpeeds[index][1]),
             "adcs.rw.speed_rad_s_2": float(rw_rec.wheelSpeeds[index][2]),
+            "adcs.rw.enabled_0": int(recorder_map["rw_operational_status_0"].deviceStatus[index]),
+            "adcs.rw.enabled_1": int(recorder_map["rw_operational_status_1"].deviceStatus[index]),
+            "adcs.rw.enabled_2": int(recorder_map["rw_operational_status_2"].deviceStatus[index]),
             "adcs.rw.measured_speed_rad_s_0": float(recorder_map["rw_measured"].wheelSpeeds[index][0]),
             "adcs.rw.measured_speed_rad_s_1": float(recorder_map["rw_measured"].wheelSpeeds[index][1]),
             "adcs.rw.measured_speed_rad_s_2": float(recorder_map["rw_measured"].wheelSpeeds[index][2]),
@@ -1201,6 +1204,7 @@ def _build_unified_rows(
             applied_torque = float(recorder_map["rw_command_applied"].motorTorque[index][wheel_index])
             row.update({
                 f"adcs.rw.speed_rad_s_{wheel_index}": float(rw_rec.wheelSpeeds[index][wheel_index]),
+                f"adcs.rw.enabled_{wheel_index}": int(recorder_map[f"rw_operational_status_{wheel_index}"].deviceStatus[index]),
                 f"adcs.rw.measured_speed_rad_s_{wheel_index}": float(recorder_map["rw_measured"].wheelSpeeds[index][wheel_index]),
                 f"adcs.rw.command_torque_nm_{wheel_index}": raw_torque,
                 f"adcs.rw.motor_current_a_{wheel_index}": applied_torque / torque_constant,
@@ -3377,6 +3381,10 @@ class UnifiedNativeRuntime:
 
 
         messages = {
+            **{
+                f"rw_operational_status_{wheel_index}": status
+                for wheel_index, status in enumerate(rw_operational_gate.statusOutMsgs)
+            },
             "state": sc.scStateOutMsg,
             "guid": tracking.attGuidOutMsg,
             "reference": reference.attRefOutMsg,
