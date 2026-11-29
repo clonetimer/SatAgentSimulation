@@ -2013,6 +2013,9 @@ outputs:
   - propulsion.enabled
   - propulsion.burn_active
   - propulsion.burn_permitted
+  - propulsion.burn_request_status
+  - propulsion.thruster_count
+  - propulsion.min_pulse_s
   - propulsion.burn_command_on_time_s
   - propulsion.nominal_burn_command_on_time_s
   - propulsion.fuel_mass_kg
