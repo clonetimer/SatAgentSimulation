@@ -262,7 +262,7 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：13 类指令", exact=False).wait_for(timeout=15000)
+            page.get_by_text("已连接服务器遥控目录：15 类指令", exact=False).wait_for(timeout=15000)
             assert page.locator("#continuousOperation option").count() == 13
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
@@ -549,6 +549,7 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
                     'r1-normal-thermal'
                 );
                 window.__thermalUi.observe({state: 'RUNNING'});
+                document.body.append(window.__thermalUi.openButton);
                 window.__thermalUi.publishFrame({
                     t: 0.5,
                     values: {'mission.mode_code': 0},
@@ -610,6 +611,7 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
         finally:
             browser.close()
 
+@pytest.mark.parametrize("catalog_available", [True, False])
 def test_command_availability_when_catalog_arrives_after_session(
     tmp_path, monkeypatch, catalog_available,
 ):
