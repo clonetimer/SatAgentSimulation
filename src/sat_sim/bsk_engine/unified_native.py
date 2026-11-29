@@ -1517,6 +1517,13 @@ def _build_unified_rows(
                     row[f"adcs.star_tracker_{unit}.{metric}"] = value if value >= 0 else None
                 for metric in ("valid", "sun_excluded"):
                     row[f"adcs.star_tracker_{unit}.{metric}"] = bool(getattr(exposure, metric)[index])
+        if "mission_timeline_status" in recorder_map:
+            row.update({
+                "mission.timeline.status": int(recorder_map["mission_timeline_status"].deviceStatus[index]),
+                "mission.timeline.completed_steps": int(recorder_map["mission_timeline_completed"].deviceStatus[index]),
+                "mission.timeline.remaining_steps": int(recorder_map["mission_timeline_remaining"].deviceStatus[index]),
+                "mission.timeline.total_steps": int(recorder_map["mission_timeline_total"].deviceStatus[index]),
+            })
         rows.append(row)
 
     return rows
