@@ -3697,6 +3697,20 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
                 whole_modules["gate"].min_soc = nominal_min_soc if bool(parameters["enabled"]) else 0.0
+            elif operation == "eps.branch.limit.set":
+                if cfg.adcs_only:
+                    raise ValueError("支路功率限值指令需要整星实时会话")
+                branch = str(parameters["branch"])
+                limit_w = float(parameters["limit_w"])
+                if branch not in {"bus", "adcs", "payload", "comm", "heater"}:
+                    raise ValueError("未知的配电支路")
+                if not math.isfinite(limit_w) or not 0.0 <= limit_w <= 500.0:
+                    raise ValueError("支路功率限值须在 0～500 W 范围内")
+                limiter = whole_modules.get("branch_limiters", {}).get(branch)
+                if limiter is None:
+                    raise ValueError(f"{branch} 支路未配置可遥控的功率限制器")
+                limiter.limit = limit_w
+                cfg.values.setdefault("pdu_branch_power_limits_w", {})[branch] = limit_w
             elif operation == "thermal.heater.control.set":
                 if cfg.adcs_only:
                     raise ValueError("热控加热器指令需要整星实时会话")
