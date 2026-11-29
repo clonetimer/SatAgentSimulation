@@ -666,6 +666,8 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
     with TestClient(app) as client, playwright_module.sync_playwright() as p:
         auth_status = client.get("/auth/status").json()
         assert "fault_operator" in auth_status["auth"]["principal"]["roles"]
+        catalog = client.get("/interactive/commands/catalog").json()
+        contracts = {item["operation"]: item for item in catalog["commands"]}
         browser = p.chromium.launch(
             headless=True,
             executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
@@ -732,11 +734,21 @@ def test_simplified_live_monitor_separates_and_confirms_fault_injection(tmp_path
                 "eps.fault.inject",
                 "comm_data.fault.inject",
             }
+            for fault_operation in fault_operations:
+                operation.select_option(fault_operation)
+                fault_id_options = dialog.locator('[name="fault_id"] option').evaluate_all(
+                    "(nodes) => nodes.map(node => node.value)"
+                )
+                expected_fault_ids = contracts[fault_operation]["parameter_schema"]["properties"]["fault_id"]["enum"]
+                assert set(fault_id_options) == set(expected_fault_ids)
+
             operation.select_option("adcs.fault.inject")
             fault_id = dialog.locator('[name="fault_id"]')
             severity = dialog.locator('[name="severity"]')
             confirmation = dialog.locator('[name="confirm"]')
             assert confirmation.get_attribute("required") is not None
+            assert severity.get_attribute("min") == "0"
+            assert severity.get_attribute("max") == "1"
             fault_id.select_option("rw_jam")
             severity.fill("0.7")
             submit = dialog.locator('button[type="submit"]')
