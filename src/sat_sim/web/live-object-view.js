@@ -34,6 +34,9 @@ const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPo
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
+  ...Array.from({length:4},(_,i)=>[
+    'adcs.rw.enabled_'+i,'adcs.rw.speed_rad_s_'+i,'adcs.control.applied_torque_nm_'+i,
+  ]).flat(),
   'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
@@ -773,6 +776,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     'adcs.strategy.set':['切换姿控策略','subsystem.adcs'],
     'adcs.actuator.set':['切换主用执行机构','subsystem.adcs'],
     'adcs.control.set':['启停姿态闭环','subsystem.adcs'],
+    'adcs.rw.enable.set':['逐台启用或零力矩待机','subsystem.adcs'],
     'eps.load.set':['接通或断开支路','subsystem.eps'],
     'eps.protection.set':['启停低荷电任务保护','subsystem.eps'],
     'eps.branch.limit.set':['调整配电支路功率上限','whole_spacecraft'],
