@@ -941,6 +941,12 @@ def _build_unified_rows(
             "orbit.phase_rad": math.atan2(float(position[1]), float(position[0])),
             "orbit.eclipse_factor": float(recorder_map["eclipse"].shadowFactor[index]),
             "adcs.pointing_error_deg": _pointing_error_deg(guide.sigma_BR[index]),
+            "adcs.control.strategy_code": int(str(cfg.values.get("adcs_control_mode", "inertial_pointing")) == "coast"),
+            "adcs.control.loop_enabled": int(bool(cfg.values.get("adcs_control_loop_enabled", True))),
+            "adcs.control.active": int(
+                bool(cfg.values.get("adcs_control_loop_enabled", True))
+                and str(cfg.values.get("adcs_control_mode", "inertial_pointing")) == "inertial_pointing"
+            ),
             # This is the actual Basilisk spacecraft attitude relative to the
             # inertial reference, independent of the sensor-fused estimate.
             "attitude.truth.pointing_error_deg": _pointing_error_deg(RigidBodyKinematics.subMRP(
@@ -3621,8 +3627,18 @@ class UnifiedNativeRuntime:
             "Ki": float(controller.Ki),
         }
         nominal_min_soc = float(whole_modules["gate"].min_soc) if not cfg.adcs_only else 0.0
-        if values.get("adcs_control_mode") == "coast":
-            controller.K = controller.P = 0.0
+        cfg.values.setdefault("adcs_control_mode", "inertial_pointing")
+        cfg.values.setdefault("adcs_control_loop_enabled", True)
+
+        def apply_adcs_control_strategy() -> None:
+            strategy = str(cfg.values.get("adcs_control_mode", "inertial_pointing"))
+            loop_enabled = bool(cfg.values.get("adcs_control_loop_enabled", True))
+            active = loop_enabled and strategy == "inertial_pointing"
+            controller.K = nominal_control["K"] if active else 0.0
+            controller.P = nominal_control["P"] if active else 0.0
+            controller.Ki = nominal_control["Ki"] if active else -1.0
+
+        apply_adcs_control_strategy()
         instrument_rate_source = whole_modules.get("payload_observation_timing")
         instrument_rate_attribute = "rate_bps"
         if instrument_rate_source is None:
@@ -3648,10 +3664,14 @@ class UnifiedNativeRuntime:
                     raise ValueError("主用执行机构仅可切换至装机的反作用轮或 CMG")
                 actuator_router.pending_selection = primary
             elif operation == "adcs.control.set":
-                enabled = bool(parameters["enabled"])
-                controller.K = nominal_control["K"] if enabled else 0.0
-                controller.P = nominal_control["P"] if enabled else 0.0
-                controller.Ki = nominal_control["Ki"] if enabled else -1.0
+                cfg.values["adcs_control_loop_enabled"] = bool(parameters["enabled"])
+                apply_adcs_control_strategy()
+            elif operation == "adcs.strategy.set":
+                strategy = str(parameters["strategy"])
+                if strategy not in {"inertial_pointing", "coast"}:
+                    raise ValueError("姿控策略仅支持 inertial_pointing 或 coast")
+                cfg.values["adcs_control_mode"] = strategy
+                apply_adcs_control_strategy()
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
