@@ -2005,6 +2005,7 @@ outputs:
   - adcs.sensor.gyro_bias_rad_s_*
   - adcs.sensor.gyro_noise_norm_rad_s
   - adcs.sensor.gyro_noise_rad_s_*
+  - adcs.rw.enabled_*
   - adcs.rw.command_torque_nm_*
   - adcs.control.applied_torque_nm_*
   - adcs.rw.effective_torque_ratio_0
