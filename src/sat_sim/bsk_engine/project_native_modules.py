@@ -280,6 +280,7 @@ class MissionTimeline(sysModel.SysModel):
         self.rows = tuple((float(row[0]), int(row[1])) for row in rows)
         self.switch = switch
         self.index = 0
+        self.total_steps = len(self.rows)
         self.status = self.RUNNING if self.rows else self.EMPTY
         self.paused_at_ns = None
         self.statusOutMsg = messaging.DeviceStatusMsg()
@@ -290,11 +291,13 @@ class MissionTimeline(sysModel.SysModel):
     def _publish(self, nanos):
         _write_status(self.statusOutMsg, self.status, nanos, self.moduleID)
         _write_status(self.completedOutMsg, self.index, nanos, self.moduleID)
-        _write_status(self.remainingOutMsg, max(0, len(self.rows) - self.index), nanos, self.moduleID)
-        _write_status(self.totalOutMsg, len(self.rows), nanos, self.moduleID)
+        remaining = 0 if self.status in {self.COMPLETED, self.CANCELLED} else max(0, self.total_steps - self.index)
+        _write_status(self.remainingOutMsg, remaining, nanos, self.moduleID)
+        _write_status(self.totalOutMsg, self.total_steps, nanos, self.moduleID)
 
     def Reset(self, nanos):
         self.index = 0
+        self.total_steps = len(self.rows)
         self.paused_at_ns = None
         self.status = self.RUNNING if self.rows else self.EMPTY
         self._publish(nanos)
@@ -308,6 +311,7 @@ class MissionTimeline(sysModel.SysModel):
         now = float(current_time_s)
         self.rows = tuple((now + float(row[0]), int(row[1])) for row in rows)
         self.index = 0
+        self.total_steps = len(self.rows)
         self.paused_at_ns = None
         self.status = self.LOADED
         self._publish(round(now * 1.0e9))
@@ -349,7 +353,6 @@ class MissionTimeline(sysModel.SysModel):
         elif action == "cancel":
             if self.status in {self.EMPTY, self.COMPLETED, self.CANCELLED}:
                 raise ValueError("当前没有可取消的任务时间线")
-            self.rows = self.rows[: self.index]
             self.paused_at_ns = None
             self.status = self.CANCELLED
         else:
