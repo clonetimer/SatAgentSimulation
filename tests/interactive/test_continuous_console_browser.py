@@ -859,6 +859,116 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
             browser.close()
 
 
+
+def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='timeline-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'mission-timeline-test-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__timelineCommands = [];
+                window.__timelineUi = mountLiveCommands(
+                    document.querySelector('#timeline-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__timelineCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__timelineCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-mission-timeline'
+                );
+                window.__timelineUi.observe({state: 'RUNNING'});
+                document.body.append(window.__timelineUi.openButton);
+                window.__timelineUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'mission.timeline.status': 0,
+                        'mission.timeline.completed_steps': 0,
+                        'mission.timeline.remaining_steps': 0,
+                        'mission.timeline.total_steps': 0,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("mission.timeline.load")
+            dialog.locator('[name="schedule"]').fill(
+                "5,observation\\n30,downlink\\n45,safe"
+            )
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__timelineCommands.length === 1")
+            loaded = page.evaluate("window.__timelineCommands[0]")
+            assert loaded["operation"] == "mission.timeline.load"
+            assert loaded["target"] == "whole_spacecraft"
+            assert loaded["parameters"] == {"schedule": [[5, 1], [30, 2], [45, 3]]}
+            page.evaluate("""() => window.__timelineUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.timeline.status': 1,
+                    'mission.timeline.completed_steps': 0,
+                    'mission.timeline.remaining_steps': 3,
+                    'mission.timeline.total_steps': 3,
+                },
+            })""")
+            assert "时间线已装载" in page.locator("[data-command-effect]").inner_text()
+
+            for action, status, label in [
+                ("start", 2, "时间线运行中"),
+                ("pause", 3, "时间线已暂停"),
+                ("resume", 2, "时间线运行中"),
+                ("cancel", 5, "时间线已取消"),
+            ]:
+                page.locator("button.live-open-command").click()
+                operation.select_option("mission.timeline.control.set")
+                dialog.locator('[name="action"]').select_option(action)
+                dialog.locator('button[type="submit"]').click()
+                page.wait_for_function(f"window.__timelineCommands.length === {len(['start','pause','resume','cancel'][:['start','pause','resume','cancel'].index(action)+2])}")
+                sent = page.evaluate("window.__timelineCommands[window.__timelineCommands.length - 1]")
+                assert sent["operation"] == "mission.timeline.control.set"
+                assert sent["parameters"] == {"action": action}
+                page.evaluate("""(status) => window.__timelineUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'mission.timeline.status': status,
+                        'mission.timeline.completed_steps': 1,
+                        'mission.timeline.remaining_steps': status === 5 ? 0 : 2,
+                        'mission.timeline.total_steps': 3,
+                    },
+                })""", status)
+                assert label in page.locator("[data-command-effect]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize("catalog_available", [True, False])
 def test_command_availability_when_catalog_arrives_after_session(
     tmp_path, monkeypatch, catalog_available,
