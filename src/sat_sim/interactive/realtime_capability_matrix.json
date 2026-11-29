@@ -35,7 +35,7 @@
       "status": "controllable",
       "phase": "accepted_rt8",
       "commands": [
-        {"operation":"eps.load.set","required_role":"operator","parameters":{"load_id":{"type":"string","enum":["adcs","payload","downlink","heater"]},"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.net_power_w","eps.battery_soc"]},
+        {"operation":"eps.load.set","required_role":"operator","parameters":{"load_id":{"type":"string","enum":["adcs","payload","downlink","heater"]},"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.pdu.adcs_enabled","eps.loads.adcs_power_w","eps.pdu.payload_enabled","eps.pdu.comm_enabled","eps.pdu.heater_enabled","eps.net_power_w","eps.battery_soc"]},
         {"operation":"eps.protection.set","required_role":"operator","parameters":{"enabled":{"type":"boolean"}},"units":{},"effect_fields":["eps.safe_mode","eps.battery_soc"]},
         {"operation":"eps.fault.inject","required_role":"fault_operator","parameters":{"fault_id":{"type":"string","enum":["battery_capacity_loss","solar_array_degradation"]},"severity":{"type":"number","minimum":0,"maximum":1}},"units":{"severity":"1"},"effect_fields":["label.fault_active","eps.battery_soc","eps.solar_power_w"]}
       ],
