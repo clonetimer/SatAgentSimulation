@@ -2,7 +2,7 @@
 .SYNOPSIS
 以前台方式启动 Windows 本地工作台服务。
 .DESCRIPTION
-从当前仓库源码启动本地服务；相对 VENV_DIR 按仓库根目录解析。
+用途：从当前仓库源码启动本地服务；相对 VENV_DIR 按仓库根目录解析。
 启动前检查 FastAPI、当前源码导入位置和 13 项已登记遥控指令，
 并强制确认载荷观测与数据生成率指令已加载。
 参数：环境变量 VENV_DIR、SAT_SIM_HOST、SAT_SIM_PORT、SAT_SIM_RUNS_ROOT、SAT_SIM_API_ARTIFACTS_ROOT。
