@@ -45,13 +45,13 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 18
+    assert len(catalog.operations()) == 19
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
-        "adcs.strategy.set", "eps.branch.limit.set",
+        "adcs.strategy.set", "eps.branch.limit.set", "adcs.rw.enable.set",
     } <= set(catalog.operations())
 
 
@@ -62,6 +62,31 @@ def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
     assert contract.required_role.value == "operator"
     assert contract.target == "subsystem.eps"
     assert {"eps.pdu.adcs_enabled", "eps.loads.adcs_power_w"} <= set(contract.effect_fields)
+
+
+def test_reaction_wheel_enable_command_is_operator_scoped_and_bounded() -> None:
+    catalog = CommandCatalog.default()
+    contract = catalog.validate(_command(
+        "adcs.rw.enable.set", "subsystem.adcs",
+        {"wheel_index": 1, "enabled": False},
+    ))
+    assert contract.required_role.value == "operator"
+    assert contract.units == {"wheel_index": "index"}
+    assert {"adcs.rw.enabled_0", "adcs.rw.enabled_1", "adcs.rw.enabled_2",
+            "adcs.rw.enabled_3", "adcs.rw.speed_rad_s_0",
+            "adcs.rw.command_torque_nm_0", "adcs.control.applied_torque_nm_0"} <= set(contract.effect_fields)
+    cases = [
+        (_command("adcs.rw.enable.set", "subsystem.adcs",
+                  {"wheel_index": 4, "enabled": False}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("adcs.rw.enable.set", "subsystem.adcs",
+                  {"wheel_index": 0, "enabled": "off"}), "PARAMETER_VALIDATION_FAILED"),
+        (_command("adcs.rw.enable.set", "whole_spacecraft",
+                  {"wheel_index": 0, "enabled": False}), "TARGET_MISMATCH"),
+    ]
+    for command, reason in cases:
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(command)
+        assert captured.value.reason_code == reason
 
 
 def test_eps_branch_limit_command_is_operator_scoped_and_range_checked() -> None:
