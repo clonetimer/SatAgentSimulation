@@ -1,6 +1,7 @@
 """Persistent wrapper around the default unified Basilisk runtime graph."""
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import replace
 from typing import Any
@@ -189,6 +190,21 @@ class UnifiedPersistentRuntime:
     def apply_command(self, command: Any) -> None:
         if self._thread is None or not self._thread.is_alive():
             raise RuntimeError("runtime is not active")
+        if str(getattr(command, "operation", "")) == "mission.timeline.load":
+            # Validate user-supplied rows on the session thread before they
+            # cross the native worker boundary. Invalid schedule data must
+            # produce a FAILED telecommand receipt, not abort the Basilisk loop.
+            from sat_sim.nominal_schedule import schedule_rows
+            horizon_s = (
+                math.inf if self.config.interactive_unbounded
+                else max(self.config.duration_s - self._current_time_s, self.config.step_s)
+            )
+            schedule_rows(
+                {"mission_schedule": dict(command.parameters)["schedule"]},
+                "mission_schedule",
+                horizon_s,
+                self.config.step_s,
+            )
         self._controller.queue_command(command)
 
     def finalize(self) -> dict[str, Any]:
