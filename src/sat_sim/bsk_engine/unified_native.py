@@ -1426,6 +1426,11 @@ def _build_unified_rows(
                 row["thermal.heater.heater_on"] = bool(recorder_map["thermal_installed_heater_on"].deviceStatus[index])
                 row["thermal.heater.power_w"] = max(0., -float(recorder_map["thermal_heater_electrical_battery"].netPower[index]))
                 row["thermal.heater.delivered_heat_w"] = max(0., -float(recorder_map["thermal_installed_heater_heat"].netPower[index]))
+                row["thermal.heater.setpoint_k"] = float(cfg.values.get("battery_heater_setpoint_k", 286.0))
+                row["thermal.heater.hysteresis_k"] = float(
+                    cfg.values.get("battery_heater_hysteresis_k", 2.0 * cfg.values.get("heater_deadband_k", 2.5))
+                )
+                row["thermal.heater.max_power_w"] = float(cfg.values.get("battery_heater_power_w", 12.0))
             battery_flow = recorder_map["thermal_flow_battery"]
             battery_heat_bridge = recorder_map.get("thermal_flow_battery_bridge")
             heater_heat = float(battery_heat_bridge.last_heater_heat_w[index]) if battery_heat_bridge is not None else 0.0
@@ -3665,6 +3670,43 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
                 whole_modules["gate"].min_soc = nominal_min_soc if bool(parameters["enabled"]) else 0.0
+            elif operation == "thermal.heater.control.set":
+                if cfg.adcs_only:
+                    raise ValueError("热控加热器指令需要整星实时会话")
+                thermal_graph = whole_modules.get("thermal_graph")
+                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
+                if heater is None:
+                    raise ValueError("当前整星模型未装载蓄电池加热器")
+                mode = str(parameters["mode"])
+                if mode not in {"auto", "on", "off"}:
+                    raise ValueError("热控加热器模式仅支持 auto、on、off")
+                heater.forced_state = {"auto": None, "on": True, "off": False}[mode]
+                cfg.values["battery_heater_control_mode"] = mode
+            elif operation == "thermal.heater.parameters.set":
+                if cfg.adcs_only:
+                    raise ValueError("热控加热器参数指令需要整星实时会话")
+                thermal_graph = whole_modules.get("thermal_graph")
+                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
+                if heater is None:
+                    raise ValueError("当前整星模型未装载蓄电池加热器")
+                setpoint_k = float(parameters["setpoint_k"])
+                hysteresis_k = float(parameters["hysteresis_k"])
+                power_w = float(parameters["power_w"])
+                if (not all(math.isfinite(value) for value in (setpoint_k, hysteresis_k, power_w))
+                        or not 240.0 <= setpoint_k <= 310.0
+                        or not 0.0 <= hysteresis_k <= 20.0
+                        or not 0.0 <= power_w <= 100.0):
+                    raise ValueError("热控加热器参数超出允许范围")
+                heater.params = replace(
+                    heater.params,
+                    setpoint_k=setpoint_k,
+                    hysteresis_k=hysteresis_k,
+                    power_w=power_w,
+                )
+                cfg.values["battery_heater_setpoint_k"] = setpoint_k
+                cfg.values["battery_heater_hysteresis_k"] = hysteresis_k
+                cfg.values["heater_deadband_k"] = hysteresis_k / 2.0
+                cfg.values["battery_heater_power_w"] = power_w
             elif operation == "comm_data.generate":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
