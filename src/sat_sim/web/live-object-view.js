@@ -872,6 +872,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const thruster=select('thruster_index','推力器',Array.from(
         {length:Math.max(1,count)},(_,i)=>[String(i), '推力器 '+(i+1)],
       ));
+      if(last?.operation===operation&&Number.isInteger(last.parameters?.thruster_index))
+        thruster.value=String(last.parameters.thruster_index);
       const minPulse=Math.max(0.01,Number(current['propulsion.min_pulse_s']??0.05));
       const duration=number('duration_s','点火持续时间（s）',
         last?.operation===operation?Math.max(minPulse,last.parameters.duration_s):Math.max(0.5,minPulse),
