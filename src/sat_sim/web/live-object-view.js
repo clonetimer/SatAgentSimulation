@@ -33,8 +33,8 @@ const liveMissionModes=['待机','观测','数传','安全','观测与数传（�
 const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPoint'];
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
-  'label.fault_active','adcs.rw.speed_rad_s_0','adcs.rw.effective_max_torque_nm_0',
-  'eps.battery_capacity_ratio','eps.solar_power_w','comm.command_permitted',
+  'label.fault_active','adcs.rw.speed_rad_s_0','eps.battery_soc','eps.solar_power_w',
+  'data.downlink_rate_bps','data.storage_bits',
   'adcs.actuator.primary_code',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
   ...wholePowerBranches.map(([key])=>key)];
@@ -939,20 +939,20 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       if(active==null)return '等待故障状态遥测';
       let detail='';
       if(command.operation==='adcs.fault.inject'){
-        const speed=values['adcs.rw.speed_rad_s_0'],torque=values['adcs.rw.effective_max_torque_nm_0'];
-        const parts=[];
-        if(Number.isFinite(speed))parts.push('轮速 '+speed.toFixed(2)+' rad/s');
-        if(Number.isFinite(torque))parts.push('有效最大力矩 '+torque.toFixed(3)+' N·m');
-        detail=parts.join(' · ');
+        const speed=values['adcs.rw.speed_rad_s_0'];
+        if(Number.isFinite(speed))detail='轮速 '+speed.toFixed(2)+' rad/s';
       }else if(command.operation==='eps.fault.inject'){
-        const capacity=values['eps.battery_capacity_ratio'],power=values['eps.solar_power_w'];
+        const soc=values['eps.battery_soc'],power=values['eps.solar_power_w'];
         const parts=[];
-        if(Number.isFinite(capacity))parts.push('剩余容量 '+(capacity*100).toFixed(1)+'%');
+        if(Number.isFinite(soc))parts.push('电池荷电状态 '+(soc*100).toFixed(1)+'%');
         if(Number.isFinite(power))parts.push('太阳阵功率 '+power.toFixed(1)+' W');
         detail=parts.join(' · ');
       }else{
-        const permitted=values['comm.command_permitted'];
-        if(Number.isFinite(permitted))detail=permitted?'数传指令许可仍开启':'数传指令许可已撤销';
+        const rate=values['data.downlink_rate_bps'],storage=values['data.storage_bits'];
+        const parts=[];
+        if(Number.isFinite(rate))parts.push('实际下传 '+rate.toFixed(1)+' bit/s');
+        if(Number.isFinite(storage))parts.push('星上存储 '+storage.toFixed(0)+' bit');
+        detail=parts.join(' · ');
       }
       return (active?'故障事件已激活':'等待故障事件')+(detail?' · '+detail:'');
     }
