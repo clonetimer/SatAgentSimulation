@@ -531,6 +531,10 @@
       const commonLimit=draft.fields.get('magnetic_bar_limit_am2');
       commonLimit.label.firstChild.textContent='磁棒默认磁矩上限（A·m²）';
       panel.append(commonLimit.label,draft.fields.get('magnetic_bar_lag_s').label);
+      for(const key of ['magnetic_unloading_installed','magnetic_unloading_gain_per_s']){
+        const field=draft.fields.get(key);
+        if(field)panel.append(field.label);
+      }
     }
   }
   function renderCmg(body,draft){
@@ -1124,7 +1128,7 @@
           if(installedStorageRows.multi.includes(key)||installedQueueFields.includes(key))continue;
           const transmitter=transmitterControl(key)||registered?.title==='发射机';
           const secondaryReadout=/^second_(?:imu_measurement_|star_tracker_(?:frame_period|exposure_time|output_delay|sun_exclusion_angle)|magnetometer_(?:measurement_range|resolution|noise))/.test(key);
-          const name=cmgInstallation.test(key)?'CMG 装机':transmitter?'发射机调制编码':epsGroup|| (thermalNetworkSettings.test(key)?'热网络连接':/^heater_(sensor|target)_node$/.test(key)?'加热器接线':/^power_sink_(branch|mode)$/.test(key)?'功率负载接入':magneticBarInstallation.test(key)?'磁力矩器装机':secondaryReadout?'第二台敏感器标定':key==='storage_queue_routes'?'下传队列':groundConfiguration(key)?'地面站':storageConfiguration(key)?'星上存储':downlink?'下行链路':mountField.test(key)?'敏感器安装姿态':instance?'装机反作用轮':/^rw_.*friction|^rw_.*(?:motor|deadband)/.test(key)?'反作用轮驱动':registered?.title || '模型参数');
+          const name=/^spacecraft_antenna_(mount_|orientation_b$)/.test(key)?'星载天线':/^magnetic_unloading_/.test(key)?'磁力矩器装机':cmgInstallation.test(key)?'CMG 装机' :transmitter?'发射机调制编码':epsGroup|| (thermalNetworkSettings.test(key)?'热网络连接':/^heater_(sensor|target)_node$/.test(key)?'加热器接线':/^power_sink_(branch|mode)$/.test(key)?'功率负载接入':magneticBarInstallation.test(key)?'磁力矩器装机':secondaryReadout?'第二台敏感器标定':key==='storage_queue_routes'?'下传队列':groundConfiguration(key)?'地面站':storageConfiguration(key)?'星上存储':downlink?'下行链路':mountField.test(key)?'敏感器安装姿态':instance?'装机反作用轮':/^rw_.*friction|^rw_.*(?:motor|deadband)/.test(key)?'反作用轮驱动':registered?.title || '模型参数');
           if(!groups.has(name))groups.set(name,[]);
           groups.get(name).push([key,c]);
         }

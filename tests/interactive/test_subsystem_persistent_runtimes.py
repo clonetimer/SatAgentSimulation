@@ -47,6 +47,32 @@ def test_comm_data_main_capability_segmented_runtime_matches_one_shot_runner() -
         assert actual["comm_data.instrument_baud_bps"] == pytest.approx(expected.instrument_baud_bps, rel=1e-12)
 
 
+def test_comm_data_runtime_switches_station_and_restores_auto():
+    runtime = CommDataPersistentRuntime(CommDataBasiliskConfig(
+        duration_s=1.5, step_s=0.5, native_storage_drain_enabled=True,
+        radio_values={"rf_station_network": [[0, 0, 0, 5, 1500000], [0, 1, 0, 5, 1500000]]},
+    ))
+    session = InteractiveSession(InteractiveSessionSpec(
+        session_id="comm-data-station-selection", capability_id=runtime.capability_id,
+        task_spec={}, quantum_s=0.5, paced=False, max_sim_time_s=1.5,
+    ), runtime, end_time_s=1.5)
+    session.prepare()
+    manual = _command(session, "comm_data.station.set", "subsystem.comm_data", {"station": 2})
+    auto = manual.model_copy(update={
+        "command_id": "station-restore-auto", "parameters": {"station": 0}, "execute_at_sim_time_s": 1.0,
+    })
+    for command in (manual, auto):
+        assert session.submit_command(command).state is CommandState.QUEUED
+    session.start()
+    assert session.wait(5.0)
+    assert session.command_acks(manual.command_id)[-1].state is CommandState.ACKED
+    assert session.command_acks(auto.command_id)[-1].state is CommandState.ACKED
+    frames = {frame.sim_time_s: frame.values for frame in session.telemetry.read_after("runtime.trace").frames}
+    for time_s, requested, selected in ((0.5, 2, 2), (1.0, 0, 1)):
+        assert frames[time_s]["comm.radio.requested_station"] == requested
+        assert frames[time_s]["comm.radio.selected_station"] == selected
+
+
 @pytest.mark.parametrize("kind", ["eps", "comm_data"])
 def test_subsystem_main_capability_session_executes_registered_command_with_ack(kind: str) -> None:
     if kind == "eps":

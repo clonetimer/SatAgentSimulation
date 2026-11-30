@@ -581,6 +581,7 @@ OUTPUT_LABEL_OVERRIDES: dict[str, str] = {
     "adcs.rw.max_abs_momentum_nms": "反作用轮最大角动量",
     "adcs.environment.total_torque_norm_nm": "环境扰动力矩合量",    "adcs.fusion.source_mode": "当前定姿方式",
     "propulsion.fuel_tank.usable_mass_kg": "可用推进剂质量",
+    "propulsion.fuel_tank.feed_open": "贮箱供给状态",
     "payload.observation_phase": "载荷观测阶段",
     "eps.battery.terminal_power_w": "电池端实际充放电功率",
     "eps.battery.rejected_charge_w": "未吸收充电功率",

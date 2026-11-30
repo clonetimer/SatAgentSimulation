@@ -28,6 +28,7 @@ from .network_config import (
 )
 
 _SIGMA = 5.670374419e-8
+HEATER_NODES = ("battery", "electronics", "payload", "adcs", "structure", "solar_panel", "comm", "propulsion")
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,23 @@ class ThermalHeater(sysModel.SysModel):
             raise ValueError("heater control mode must be auto, on, or off")
         self.control_mode = normalized
 
+    @property
+    def control_sample(self):
+        sensor = self._node.name if self._node else self.name
+        target = self.params.target_node or self.name
+        return [
+            HEATER_NODES.index(sensor) + 1 if sensor in HEATER_NODES else 0,
+            HEATER_NODES.index(target) + 1 if target in HEATER_NODES else 0,
+            ("auto", "on", "off").index(self.control_mode),
+            int(self._heater_on),
+            self._node.temp_k if self._node else self.params.setpoint_k,
+            self.params.setpoint_k, self.params.hysteresis_k, self.params.power_w,
+            self.last_electrical_power_w, self.last_heat_power_w,
+        ]
+
+    def recorder(self, period):
+        return self.logger("control_sample", period)
+
     def subscribe_enable(self, status_msg) -> None:
         """Subscribe the heater to an EPS/PDU enable status message."""
         self.enableInMsg.subscribeTo(status_msg)
@@ -338,6 +356,8 @@ class ThermalRadiator(sysModel.SysModel):
         self.params = params
         self.sink_temp_k = sink_temp_k
         self._radiator_on = False
+        self._automatic_deployed = False
+        self.control_mode = "auto"
         self._node = None
         self._rejected_heat_w = 0.0
         self.surface_result = None
@@ -357,9 +377,29 @@ class ThermalRadiator(sysModel.SysModel):
 
     def Reset(self, CurrentSimNanos: int) -> None:
         self._radiator_on = False
+        self._automatic_deployed = False
+        self.control_mode = "auto"
         self._rejected_heat_w = 0.0
         self.surface_result = None
         self.UpdateState(CurrentSimNanos)
+
+    def set_control_mode(self, mode: str) -> None:
+        if not self.params.deployable:
+            raise ValueError("固定散热器不支持展开或收起")
+        if mode not in ("auto", "deploy", "stow"):
+            raise ValueError("散热器控制模式无效")
+        self.control_mode = mode
+
+    @property
+    def control_mode_code(self):
+        return ("auto", "deploy", "stow").index(self.control_mode)
+
+    @property
+    def deployable(self):
+        return self.params.deployable
+
+    def recorder(self, period):
+        return self.logger(("control_mode_code", "deployable"), period)
 
     def compute_rejection(self, node_temp_k: float) -> float:
         # A deployable radiator rejects heat only after its control state has
@@ -397,9 +437,10 @@ class ThermalRadiator(sysModel.SysModel):
 
         if self.params.deployable:
             if node_temp_k > self.params.max_temp_k:
-                self._radiator_on = True
+                self._automatic_deployed = True
             elif node_temp_k < self.params.min_temp_k:
-                self._radiator_on = False
+                self._automatic_deployed = False
+            self._radiator_on = self._automatic_deployed if self.control_mode == "auto" else self.control_mode == "deploy"
         elif self.params.surface is not None:
             self._radiator_on = True
 

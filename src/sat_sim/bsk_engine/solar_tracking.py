@@ -69,30 +69,44 @@ class BasiliskScheduledSolarNormalTracker(sysModel.SysModel):
         self.sunInMsg = messaging.SpicePlanetStateMsgReader()
         self._last_time_s: float | None = None
         self.trace: deque[dict[str, Any]] = deque(maxlen=256)
+        self.tracking = True
+        self.normal_b = np.asarray(panel.nHat_B, dtype=float)
+        self.sun_alignment_cos = -2.0
+        self.slew_rate_rad_s = 0.0
+
+    def set_tracking(self, enabled: bool) -> None:
+        self.tracking = enabled
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._last_time_s = None
+        self.sun_alignment_cos = -2.0
+        self.slew_rate_rad_s = 0.0
         self.trace.clear()
 
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         now_s = float(current_sim_nanos) * macros.NANO2SEC
         dt_s = 0. if self._last_time_s is None else now_s - self._last_time_s
         self._last_time_s = now_s
-        if dt_s <= 0.:
-            return
+        self.slew_rate_rad_s = 0.0
         spacecraft = self.scStateInMsg()
         sun = self.sunInMsg()
         sun_direction_n = _unit(np.asarray(sun.PositionVector, dtype=float) -
                                 np.asarray(spacecraft.r_BN_N, dtype=float))
         if sun_direction_n is None:
+            self.sun_alignment_cos = -2.0
             return
         dcm_bn = np.asarray(RigidBodyKinematics.MRP2C(spacecraft.sigma_BN), dtype=float)
         desired_normal_b = _unit(dcm_bn @ sun_direction_n)
         if desired_normal_b is None:
+            self.sun_alignment_cos = -2.0
             return
         original = _unit(np.asarray(self.panel.nHat_B, dtype=float))
         if original is None:
             raise ValueError("NATIVE_SOLAR_PANEL_NORMAL_INVALID_AT_RUNTIME")
+        self.normal_b = original
+        self.sun_alignment_cos = float(np.clip(np.dot(original, desired_normal_b), -1., 1.))
+        if not self.tracking or dt_s <= 0.:
+            return
         updated = slew_towards_normal(
             original, desired_normal_b, self.max_slew_rate_rad_s * dt_s,
         )
@@ -101,10 +115,17 @@ class BasiliskScheduledSolarNormalTracker(sysModel.SysModel):
         self.panel.setPanelParameters(
             updated.tolist(), float(self.panel.panelArea), float(self.panel.panelEfficiency),
         )
+        self.normal_b = updated
+        self.sun_alignment_cos = float(np.clip(np.dot(updated, desired_normal_b), -1., 1.))
+        moved_rad = math.acos(float(np.clip(np.dot(original, updated), -1., 1.)))
+        self.slew_rate_rad_s = moved_rad / dt_s
         self.trace.append({
             "time_s": now_s,
             "dt_s": dt_s,
             "normal_b": updated.tolist(),
-            "sun_alignment_cos": float(np.dot(updated, desired_normal_b)),
-            "moved_rad": math.acos(float(np.clip(np.dot(original, updated), -1., 1.))),
+            "sun_alignment_cos": self.sun_alignment_cos,
+            "moved_rad": moved_rad,
         })
+
+    def recorder(self, period):
+        return self.logger(("tracking", "normal_b", "sun_alignment_cos", "slew_rate_rad_s"), period)

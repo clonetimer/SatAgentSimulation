@@ -176,6 +176,10 @@ class PrimaryActuatorRouter(sysModel.SysModel):
 class PyramidCmgController(sysModel.SysModel):
     """Four constant-speed SGCMGs with individual gimbal drive limits."""
 
+    IDLE, HOMING, HOMED, CANCELLED, INTERRUPTED = range(5)
+    HOME_ANGLE_TOLERANCE_RAD = 0.001
+    HOME_RATE_TOLERANCE_RAD_S = 0.001
+
     def __init__(self, request, spacecraft_state, values, step_s, selector=None):
         super().__init__()
         from components.cmg.builder import effective_gimbal_acceleration
@@ -220,8 +224,29 @@ class PyramidCmgController(sysModel.SysModel):
         self.torque = messaging.CmdTorqueBodyMsg()
         self.motion = messaging.VSCMGSpeedMsg()
         self.momentum = np.array([c.wheel_inertia_kg_m2 * c.wheel_speed_rad_s for c in self.configs])
-        self.rate_limit = np.array([c.gimbal_rate_limit_rad_s for c in self.configs])
+        self.nominal_rate_limit = np.array([c.gimbal_rate_limit_rad_s for c in self.configs], dtype=float)
+        self.rate_limit = self.nominal_rate_limit.copy()
+        self.limit_status = messaging.VSCMGSpeedMsg()
+        self.home_status = [messaging.DeviceStatusMsg() for _ in self.configs]
         self.Reset(0)
+
+    def set_drive_limit(self, index, limit):
+        nominal = self.nominal_rate_limit[index]
+        if limit is not None and not 0.0 <= limit <= nominal:
+            raise ValueError(f"CMG {index + 1} 框架限速须在 0～{nominal:g} rad/s 范围内")
+        self.rate_limit[index] = nominal if limit is None else limit
+
+    def request_home(self, index, action):
+        if action == "cancel":
+            if self.homing[index] != self.HOMING:
+                raise ValueError("此 CMG 没有正在执行的归位")
+            self.homing[index] = self.CANCELLED
+            return
+        if self.selector is None or self.selector.primary != "wheels":
+            raise ValueError("请先将反作用轮设为主用执行机构，再进行 CMG 框架归位")
+        if self.rate_limit[index] <= 0 or self.configs[index].gimbal_accel_limit_rad_s2 == 0:
+            raise ValueError("该 CMG 框架驱动不可运动")
+        self.homing[index] = self.HOMING
 
     def Reset(self, _nanos):
         from components.cmg.builder import SingleGimbalCmgState, propagate_single_cmg_state
@@ -229,6 +254,7 @@ class PyramidCmgController(sysModel.SysModel):
             SingleGimbalCmgState(c.wheel_speed_rad_s, c.gimbal_angle_rad), c, 0., 0., 0.,
         ) for c in self.configs]
         self.rates = np.zeros(4)
+        self.homing = [self.IDLE] * len(self.configs)
         self.previous_ns = None
 
     def UpdateState(self, nanos):
@@ -244,12 +270,31 @@ class PyramidCmgController(sysModel.SysModel):
         # Body reaction torque is -dH/dt in inertial space, expressed in B.
         transport = np.cross(self.state.read().omega_BN_B, self.momentum @ spins)
         if self.selector is None or self.selector.primary == "cmg_pyramid":
+            self.homing = [self.INTERRUPTED if status == self.HOMING else status for status in self.homing]
             jacobian = -self.momentum * transverse.T
             request = np.asarray(self.request.read().torqueRequestBody) + transport
             rates = np.linalg.pinv(jacobian, rcond=1e-5) @ request
             self.rates = np.clip(rates, -self.rate_limit, self.rate_limit)
         else:
             self.rates.fill(0.0)
+            for index, status in enumerate(self.homing):
+                if status != self.HOMING:
+                    continue
+                state = self.drives[index]
+                error = -state.gimbal_angle_rad
+                if abs(error) <= self.HOME_ANGLE_TOLERANCE_RAD and abs(state.gimbal_rate_rad_s) <= self.HOME_RATE_TOLERANCE_RAD_S:
+                    self.homing[index] = self.HOMED
+                    continue
+                accel = self.configs[index].gimbal_accel_limit_rad_s2
+                if self.rate_limit[index] <= 0:
+                    self.homing[index] = self.INTERRUPTED
+                    continue
+                # A proportional approach inside the stopping envelope avoids
+                # re-accelerating when a finite-acceleration drive nears zero.
+                approach = min(self.rate_limit[index], abs(error) / max(self.step_s, 0.5))
+                if accel is not None:
+                    approach = min(approach, math.sqrt(2 * accel * abs(error)))
+                self.rates[index] = math.copysign(approach, error)
         predicted = [propagate_single_cmg_state(state, config, rate, 0., self.step_s)
                      for state, config, rate in zip(self.drives, self.configs, self.rates)]
         next_spins = np.array([spin_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, predicted)])
@@ -264,6 +309,11 @@ class PyramidCmgController(sysModel.SysModel):
             for state, c, rate in zip(self.drives, self.configs, self.rates)
         ]
         self.motion.write(motion, nanos, self.moduleID)
+        limits = messaging.VSCMGSpeedMsgPayload()
+        limits.gimbalRates = self.rate_limit.tolist()
+        self.limit_status.write(limits, nanos, self.moduleID)
+        for status, message in zip(self.homing, self.home_status):
+            message.write(messaging.DeviceStatusMsgPayload(deviceStatus=status), nanos, self.moduleID)
 
 
 class MissionTimeline(sysModel.SysModel):
@@ -383,16 +433,32 @@ class MagneticBarController(sysModel.SysModel):
         self.body_to_bar = np.linalg.pinv(alignment)
         from components.mtb.schemas import MtbConfig
         from components.mtb.builder import MtbState
-        self.drive = MtbConfig(3, tuple(limits), lag_s)
+        self.nominal_limits = tuple(limits)
+        self.drive = MtbConfig(3, self.nominal_limits, lag_s)
         self.actual = MtbState(tuple(initial))
         self.previous_ns = None
         self.command = messaging.MTBCmdMsg()
+        self.limit_status = messaging.MTBCmdMsg()
 
-    def UpdateState(self, nanos):
-        field = self.mount.T @ self.measurement.read().tam_S
-        from components.mtb.builder import allocate_bar_dipoles, update_mtb_dipole
+    def set_drive_limit(self, index, limit):
+        from dataclasses import replace
 
-        dipole = allocate_bar_dipoles(self.torque.read().torqueRequestBody, field, self.body_to_bar, 1e-24)
+        nominal = self.nominal_limits[index]
+        if limit is not None and not 0.0 <= limit <= nominal:
+            raise ValueError(f"磁棒 {index + 1} 的磁矩上限须在 0～{nominal:g} A·m² 范围内")
+        limits = list(self.drive.dipole_limit_am2)
+        limits[index] = nominal if limit is None else limit
+        self.drive = replace(self.drive, dipole_limit_am2=tuple(limits))
+
+    def requested_dipoles(self, field):
+        from components.mtb.builder import allocate_bar_dipoles
+
+        return allocate_bar_dipoles(self.torque.read().torqueRequestBody, field, self.body_to_bar, 1e-24)
+
+    def update_dipoles(self, nanos, field):
+        from components.mtb.builder import update_mtb_dipole
+
+        dipole = self.requested_dipoles(field)
         if self.previous_ns is not None or self.drive.lag_tau_s == 0:
             dt = _seconds(nanos - self.previous_ns) if self.previous_ns is not None else 0.
             self.actual = update_mtb_dipole(dipole, self.actual, self.drive, dt)
@@ -400,6 +466,65 @@ class MagneticBarController(sysModel.SysModel):
         payload = messaging.MTBCmdMsgPayload()
         payload.mtbDipoleCmds = list(self.actual.dipole_am2)
         self.command.write(payload, nanos, self.moduleID)
+        limits = messaging.MTBCmdMsgPayload()
+        limits.mtbDipoleCmds = list(self.drive.dipole_limit_am2)
+        self.limit_status.write(limits, nanos, self.moduleID)
+
+    def UpdateState(self, nanos):
+        self.update_dipoles(nanos, self.mount.T @ self.measurement.read().tam_S)
+
+
+class MagneticMomentumUnloader(MagneticBarController):
+    """Use external magnetic torque to desaturate wheels while they hold attitude."""
+
+    def configure_unloading(self, wheel_request, rotor_speeds, wheels, gain, permitted):
+        self.wheel_request = wheel_request
+        self.rotor_speeds = rotor_speeds
+        self.momentum_axes = np.array([
+            float(wheel.Js) * np.asarray(wheel.gsHat_B).reshape(3) for wheel in wheels
+        ]).T
+        self.alignment = np.linalg.pinv(self.body_to_bar)
+        self.gain = gain
+        self.permitted = permitted
+        self.enabled = False
+        self.enabled_status = messaging.DeviceStatusMsg()
+        self.active_status = messaging.DeviceStatusMsg()
+        self.wheel_output = messaging.CmdTorqueBodyMsg()
+
+    def request_unloading(self, enabled):
+        if enabled and not self.permitted():
+            raise ValueError("磁卸载需要反作用轮主用且姿态闭环已开启")
+        self.enabled = enabled
+
+    def requested_dipoles(self, field):
+        limits = np.asarray(self.drive.dipole_limit_am2)
+        usable = limits > 0
+        dipole = np.zeros(3)
+        if not self.enabled or not self.permitted() or not usable.any() or np.dot(field, field) <= 1e-24:
+            return dipole
+        # Allocate torque in the span of the available coils crossed with B,
+        # then scale all coils together to preserve the unloading direction.
+        torque_axes = np.cross(self.alignment[:, usable].T, field).T
+        candidate = np.linalg.pinv(torque_axes, rcond=1e-6) @ (-self.gain * self.momentum)
+        scale = max(1.0, float(np.max(np.abs(candidate) / limits[usable])))
+        dipole[usable] = candidate / scale
+        return dipole
+
+    def UpdateState(self, nanos):
+        field = self.mount.T @ self.measurement.read().tam_S
+        speeds = list(self.rotor_speeds.read().wheelSpeeds)[:self.momentum_axes.shape[1]]
+        self.momentum = self.momentum_axes @ speeds
+        self.update_dipoles(nanos, field)
+        magnetic_torque = np.cross(self.alignment @ self.actual.dipole_am2, field)
+        wheel_request = self.wheel_request.read()
+        if self.permitted():
+            # Subtract the estimated applied torque, including coil decay after
+            # stop, so the wheel loop still supplies the requested net torque.
+            wheel_request.torqueRequestBody = (np.asarray(wheel_request.torqueRequestBody) - magnetic_torque).tolist()
+        self.wheel_output.write(wheel_request, nanos, self.moduleID)
+        active = self.enabled and self.permitted() and np.dot(magnetic_torque, self.momentum) < 0
+        self.enabled_status.write(messaging.DeviceStatusMsgPayload(deviceStatus=int(self.enabled)), nanos, self.moduleID)
+        self.active_status.write(messaging.DeviceStatusMsgPayload(deviceStatus=int(active)), nanos, self.moduleID)
 
 
 class AdcsSensorFusion(sysModel.SysModel):
@@ -418,6 +543,10 @@ class AdcsSensorFusion(sysModel.SysModel):
         self.magInMsg = messaging.TAMSensorMsgReader()
         self.second_mag = None
         self.css_units = []
+        self.mag_route = self.css_route = None
+        self.mag_timing = self.css_timing = ()
+        self.mag_used_field = messaging.TAMSensorMsg()
+        self.last_attitude = None
         self.shadowInMsg = messaging.EclipseMsgReader()
         self.cssSunInMsg = messaging.SpicePlanetStateMsgReader()
         self.cssOrbitInMsg = messaging.SCStatesMsgReader()
@@ -444,6 +573,7 @@ class AdcsSensorFusion(sysModel.SysModel):
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._last_valid_omega_body = np.zeros(3, dtype=float)
+        self.last_attitude = None
         if self.combination == "star":
             self._last_star_attitude = list(RigidBodyKinematics.EP2MRP(
                 RigidBodyKinematics.C2EP(self.initial_attitude)
@@ -481,6 +611,21 @@ class AdcsSensorFusion(sysModel.SysModel):
         quaternion /= max(float(np.linalg.norm(quaternion)), 1.0e-15)
         return list(RigidBodyKinematics.EP2MRP(quaternion.tolist()))
 
+    def configure_vector_routing(self, magnetometers, mounts, nominal_mag, css_count, nominal_css):
+        self.mag_route = SensorTelecommandRoute(len(magnetometers), nominal_mag)
+        self.mag_sources = tuple(zip((msg.addSubscriber() for msg in magnetometers), mounts, strict=True))
+        self.css_route = SensorTelecommandRoute(css_count, nominal_css)
+
+    def routed_magnetic_field(self):
+        fields = {}
+        for i, (reader, mount) in enumerate(self.mag_sources):
+            if self.mag_route.enabled & (1 << i) and reader.isWritten():
+                field = mount.T @ np.asarray(reader().tam_S, dtype=float)
+                if np.all(np.isfinite(field)) and np.linalg.norm(field) > 1e-12:
+                    fields[i] = field
+        used = self.mag_route.choose(fields)
+        return (np.mean([fields[i] for i in used], axis=0) if used else np.zeros(3)), used
+
     def _css_update(self, sigma, reference):
         """One damped least-squares attitude update from individual CSS projections."""
         distance = np.linalg.norm(np.asarray(self.cssSunInMsg().PositionVector) - self.cssOrbitInMsg().r_BN_N)
@@ -491,9 +636,23 @@ class AdcsSensorFusion(sysModel.SysModel):
             return sigma, 0
         attitude = RigidBodyKinematics.MRP2C(sigma)
         sun = attitude @ reference
-        jacobian, residuals, mask = [], [], 0
+        select_dynamically = self.css_route is not None and (
+            self.css_route.override or (
+                bool(self.css_route.nominal) and any(
+                    stage is not None and stage.reset_count and not stage.valid for stage in self.css_timing
+                )
+            )
+        )
+        candidates = {}
         for unit, sensor, reader in self.css_units:
-            if not reader.isWritten():
+            index = unit - 1
+            if self.css_route is not None:
+                if not self.css_route.enabled & (1 << index):
+                    continue
+                if not select_dynamically and index not in self.css_route.nominal:
+                    continue
+            if not reader.isWritten() or (self.css_timing and self.css_timing[index] is not None
+                                          and not self.css_timing[index].valid):
                 continue
             measured = reader().OutputData
             normal = np.asarray(sensor.nHat_B).reshape(3)
@@ -511,11 +670,12 @@ class AdcsSensorFusion(sysModel.SysModel):
             gradient = slope * np.cross(sun, normal)
             if np.linalg.norm(gradient) < 1e-7:
                 continue
-            jacobian.append(gradient)
-            residuals.append(observed - response)
-            mask |= 1 << (unit - 1)
-        if not mask:
+            candidates[index] = (gradient, observed - response)
+        used = self.css_route.choose(candidates) if select_dynamically else list(candidates)
+        if not used:
             return sigma, 0
+        mask = sum(1 << index for index in used)
+        jacobian, residuals = zip(*(candidates[index] for index in used), strict=True)
         # Unit-weight attitude prior constrains the unobserved rotation directions.
         h = np.asarray(jacobian)
         delta = np.linalg.solve(np.eye(3) + h.T @ h, h.T @ residuals)
@@ -573,6 +733,10 @@ class AdcsSensorFusion(sysModel.SysModel):
         mag_body = dcm_sb.T @ mag_sensor
         if self.second_mag is not None:
             mag_body = (mag_body + self.second_mag_mount.T @ self.second_mag.read().tam_S) * 0.5
+        mag_units = self.mag_route.nominal if self.mag_route is not None else ()
+        mag_resetting = any(stage is not None and stage.reset_count and not stage.valid for stage in self.mag_timing)
+        if self.mag_route is not None and (self.mag_route.override or mag_resetting):
+            mag_body, mag_units = self.routed_magnetic_field()
         mag_reference_n = [float(x) for x in mag_reference.magField_N]
         mag_norm = float(np.linalg.norm(mag_body))
         reference_norm = math.sqrt(sum(value * value for value in mag_reference_n))
@@ -636,6 +800,9 @@ class AdcsSensorFusion(sysModel.SysModel):
         elif self.combination == "star":
             sigma = self._last_star_attitude
             source_mode = 7
+        elif self.mag_route is not None and (self.mag_route.override or mag_resetting) and self.last_attitude is not None:
+            sigma = self.last_attitude
+            source_mode = 8  # Operator excluded a required vector; hold the last valid attitude.
         else:
             # Never publish a fabricated identity attitude into the controller.
             # A missing/degenerate measurement pair is a hard runtime failure;
@@ -647,8 +814,17 @@ class AdcsSensorFusion(sysModel.SysModel):
             if source_mode == 2:
                 self.propagated_attitude = RigidBodyKinematics.MRP2C(sigma)
         css_mask = 0
-        if self.css_units and source_mode != 7:
+        if self.css_units and source_mode not in (7, 8):
             sigma, css_mask = self._css_update(sigma, sun_reference_n)
+        if source_mode not in (7, 8):
+            self.last_attitude = list(sigma)
+        if self.mag_route is not None:
+            self.mag_route.publish(mag_units if magnetometer_used else (), current_sim_nanos, self.moduleID)
+            field = messaging.TAMSensorMsgPayload(tam_S=mag_body.tolist())
+            self.mag_used_field.write(field, current_sim_nanos, self.moduleID)
+        if self.css_route is not None:
+            self.css_route.publish((i for i in range(self.css_route.count) if css_mask & (1 << i)),
+                                   current_sim_nanos, self.moduleID)
         if self.combination == "star" and source_mode == 2:
             self._last_star_attitude = sigma
         _write_status(self.cssUsedOutMsg, css_mask, current_sim_nanos, self.moduleID)
@@ -731,6 +907,53 @@ class SunDirectionSensor(sysModel.SysModel):
         self.referenceOutMsg.write(reference, current_sim_nanos, self.moduleID)
 
 
+class SensorTelecommandRoute:
+    """Select valid installed streams without changing model or calibration ownership."""
+
+    def __init__(self, count, nominal):
+        self.count = count
+        self.nominal = tuple(unit - 1 for unit in nominal)
+        self.enabled = (1 << count) - 1
+        self.preferred = None
+        self.override = False
+        self.status = messaging.DeviceStatusMsg()
+
+    def request(self, unit, action):
+        index = unit - 1
+        if not 0 <= index < self.count:
+            raise ValueError("当前会话未装载此编号的敏感器")
+        mask = 1 << index
+        if action == "restore":
+            self.enabled = (1 << self.count) - 1
+            self.preferred = None
+            self.override = False
+            return
+        if action == "prefer":
+            if not self.enabled & mask:
+                raise ValueError("请先启用该敏感器，再指定为主用")
+            self.preferred = index
+        elif action == "enable":
+            self.enabled |= mask
+        else:
+            self.enabled &= ~mask
+        self.override = True
+
+    def choose(self, candidates):
+        """Retain nominal fusion unless the operator selects a preferred stream."""
+        if self.preferred is not None and self.preferred in candidates:
+            return [self.preferred]
+        if self.preferred is None:
+            nominal = [index for index in self.nominal if index in candidates]
+            if nominal:
+                return nominal
+        return list(candidates)[:1]
+
+    def publish(self, used, nanos, module_id):
+        used_mask = sum(1 << index for index in used)
+        preferred = 0 if self.preferred is None else self.preferred + 1
+        _write_status(self.status, self.enabled | (used_mask << 2) | (preferred << 4), nanos, module_id)
+
+
 class StarTrackerFaultInjector(sysModel.SysModel):
     """Apply catalogued star-tracker failure signatures at the message boundary."""
 
@@ -759,6 +982,28 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         self.boresight_b = np.array([0., 0., 1.])
         self.validOutMsg = messaging.DeviceStatusMsg(); self._last = [1.0, 0.0, 0.0, 0.0]
         self._rng = random.Random(int(seed) + 701)
+        self.route = None
+
+    def configure_routing(self, nominal, outputs, exposures, alignments, boresights, half_angles):
+        self.route = SensorTelecommandRoute(len(outputs), nominal)
+        self.route_sources = tuple(zip(outputs, exposures, alignments, boresights, half_angles, strict=True))
+
+    def selected_quaternion(self):
+        candidates = {}
+        for index, (source, exposure, alignment, axis, fov) in enumerate(self.route_sources):
+            if not self.route.enabled & (1 << index):
+                continue
+            if not (exposure.valid if exposure is not None else not self._earth_blocks_field(axis, fov)):
+                continue
+            quaternion = np.asarray(source.read().qInrtl2Case, dtype=float)
+            if np.all(np.isfinite(quaternion)) and np.linalg.norm(quaternion) > 1e-10:
+                candidates[index] = np.asarray(RigidBodyKinematics.C2EP(alignment @ RigidBodyKinematics.EP2C(quaternion)))
+        used = self.route.choose(candidates)
+        if not used:
+            return [0.0] * 4, []
+        first = candidates[used[0]]
+        combined = sum((q if first @ q >= 0 else -q for q in (candidates[index] for index in used)))
+        return (combined / np.linalg.norm(combined)).tolist(), used
 
     def _earth_blocks_field(self, boresight_b, half_angle=None) -> bool:
         if half_angle is None:
@@ -786,6 +1031,7 @@ class StarTrackerFaultInjector(sysModel.SysModel):
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         source = self.starInMsg(); quaternion = [float(value) for value in source.qInrtl2Case]
         visible = self.primary_exposure.valid if self.primary_exposure is not None else not self._earth_blocks_field(self.boresight_b)
+        used = list(self.route.nominal[:1]) if visible and self.route is not None else []
         if self.second_tracker is not None:
             second = np.asarray(self.second_tracker.read().qInrtl2Case)
             second_visible = (self.second_exposure.valid if self.second_exposure is not None
@@ -798,6 +1044,13 @@ class StarTrackerFaultInjector(sysModel.SysModel):
                     aligned = first + (aligned if first @ aligned >= 0 else -aligned)
                 quaternion = (aligned / np.linalg.norm(aligned)).tolist()
                 visible = True
+                if self.route is not None:
+                    used.append(1)
+        if self.route is not None and (self.route.override or any(
+                exposure is not None and exposure.reset_count and not exposure.valid
+                for _, exposure, *_ in self.route_sources)):
+            quaternion, used = self.selected_quaternion()
+            visible = bool(used)
         active = _active(self.events, current_sim_nanos); valid = True; stuck = False
         sigma = list(RigidBodyKinematics.EP2MRP(quaternion)) if any(abs(value) > 0.0 for value in quaternion) else [0.0, 0.0, 0.0]
         for event in active:
@@ -824,6 +1077,8 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         payload = messaging.STSensorMsgPayload(); payload.qInrtl2Case = quaternion
         self.starOutMsg.write(payload, current_sim_nanos, self.moduleID)
         _write_status(self.validOutMsg, int(valid or stuck), current_sim_nanos, self.moduleID)
+        if self.route is not None:
+            self.route.publish(used if valid and not stuck else (), current_sim_nanos, self.moduleID)
 
 
 class SunVectorFaultInjector(sysModel.SysModel):
@@ -985,6 +1240,38 @@ class ImuFaultInjector(sysModel.SysModel):
         self._first_imu_sample_time_ns: int | None = None
         self._last_imu_sample_time_ns: int | None = None
         self._rng = random.Random(self.seed)
+        self.route = None
+
+    def configure_routing(self, nominal, outputs, timing, transforms):
+        self.route = SensorTelecommandRoute(len(outputs), nominal)
+        readers = [source.addSubscriber() for source in outputs]
+        self.route_sources = tuple(zip(readers, timing, transforms, strict=True))
+        self.route_first_times = [None] * len(outputs)
+
+    def routed_imu_sample(self):
+        candidates = {}
+        for index, (source, timing, transform) in enumerate(self.route_sources):
+            if not source.isWritten():
+                continue
+            time = int(source.timeWritten())
+            if self.route_first_times[index] is None:
+                self.route_first_times[index] = time
+            if not self.route.enabled & (1 << index):
+                continue
+            ready = timing.valid if timing is not None else time > self.route_first_times[index]
+            if ready:
+                candidates[index] = (source(), transform)
+        if not self.route.override and not any(timing is not None and timing.reset_count and not timing.valid
+                                               for _, timing, _ in self.route_sources):
+            return None, ()
+        used = self.route.choose(candidates)
+        output = messaging.IMUSensorMsgPayload()
+        if used:
+            for field in ("AngVelPlatform", "AccelPlatform", "DRFramePlatform", "DVFramePlatform"):
+                vectors = [transform @ np.asarray(getattr(sensor, field)) for sensor, transform in
+                           (candidates[index] for index in used)]
+                setattr(output, field, np.mean(vectors, axis=0).tolist())
+        return output, used
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._rng = random.Random(self.seed)
@@ -1034,6 +1321,13 @@ class ImuFaultInjector(sysModel.SysModel):
             imu_sample_ready = self.primary_timing.valid
         if self.second_timing is not None:
             imu_sample_ready = imu_sample_ready and self.second_timing.valid
+        used = ()
+        if self.route is not None:
+            selected, used = self.routed_imu_sample()
+            if selected is not None:
+                source, imu_sample_ready = selected, bool(used)
+            else:
+                used = self.route.nominal
         bias = [0.0, 0.0, 0.0]
         accel_bias = [0.0, 0.0, 0.0]
         noise_scale = 1.0
@@ -1088,6 +1382,8 @@ class ImuFaultInjector(sysModel.SysModel):
         noise_payload.AccelPlatform = accel_noise
         self.noiseOutMsg.write(noise_payload, current_sim_nanos, self.moduleID)
         _write_status(self.imuValidOutMsg, int(imu_sample_valid), current_sim_nanos, self.moduleID)
+        if self.route is not None:
+            self.route.publish(used if imu_sample_valid else (), current_sim_nanos, self.moduleID)
 
 
 class ReactionWheelSpeedFaultInjector(sysModel.SysModel):
@@ -1194,6 +1490,8 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
             raise ValueError("NATIVE_RW_RESPONSE_TIME_CONSTANT_INVALID")
         self.motor_response_time_constant_s = float(motor_response_time_constant_s)
         self._lagged_drive_torque_nm = [0.0] * self.wheel_count
+        self.drive_limits_nm = list(self.effective_nominal_max_torques_nm)
+        self.operating_speed_limits = [None] * self.wheel_count
         self._last_update_nanos: int | None = None
         self.commandInMsg = messaging.ArrayMotorTorqueMsgReader()
         self.speedInMsg = messaging.RWSpeedMsgReader()
@@ -1201,6 +1499,29 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
         self.dragOutMsg = messaging.ArrayMotorTorqueMsg()
         self.torqueLimitOutMsg = messaging.ArrayMotorTorqueMsg()
         self.speedLimitOutMsg = messaging.RWSpeedMsg()
+        self.operatingLimitOutMsg = messaging.RWSpeedMsg()
+        self.operatingMomentumOutMsg = messaging.RWSpeedMsg()
+
+    def set_drive_limit(self, index, limit):
+        nominal = self.effective_nominal_max_torques_nm[index]
+        if limit is not None and not 0.0 <= limit <= nominal:
+            raise ValueError(f"反作用轮 {index + 1} 驱动力矩上限须在 0～{nominal:g} N·m 范围内")
+        self.drive_limits_nm[index] = nominal if limit is None else limit
+
+    def configure_operating_limits(self, wheels, step_s):
+        self.operating_wheels = tuple((float(wheel.Js), float(wheel.Omega_max)) for wheel in wheels)
+        self.operating_step_s = step_s
+
+    def set_operating_limit(self, index, mode, limit):
+        inertia, nominal_speed = self.operating_wheels[index]
+        if mode == "restore":
+            self.operating_speed_limits[index] = None
+            return
+        maximum = nominal_speed * inertia if mode == "momentum" else nominal_speed
+        unit = "N·m·s" if mode == "momentum" else "rad/s"
+        if not 0.0 < limit <= maximum:
+            raise ValueError(f"反作用轮 {index + 1} 上限须大于 0 且不超过 {maximum:g} {unit}")
+        self.operating_speed_limits[index] = limit / inertia if mode == "momentum" else limit
 
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self._lagged_drive_torque_nm = [0.0] * self.wheel_count
@@ -1216,7 +1537,7 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
             # Compare the *nominal hardware/electrical bounded* motor drive.
             # Do not suppress jam/overspeed brake events: they run afterwards.
             for index in range(min(self.wheel_count, len(output))):
-                limit = self.effective_nominal_max_torques_nm[index]
+                limit = self.drive_limits_nm[index]
                 bounded = max(-limit, min(limit, float(output[index])))
                 if abs(bounded) <= self.command_deadband_nm:
                     output[index] = 0.0
@@ -1245,7 +1566,7 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
                 previous = self._lagged_drive_torque_nm[index]
                 # Current/u_max authority is the motor-drive target limit; do
                 # not let an over-limit FSW request wind up hidden lag state.
-                drive_limit = self.effective_nominal_max_torques_nm[index]
+                drive_limit = self.drive_limits_nm[index]
                 target = max(-drive_limit, min(drive_limit, float(output[index])))
                 state = previous + alpha * (target - previous)
                 self._lagged_drive_torque_nm[index] = state
@@ -1258,8 +1579,8 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
         torque_limits = [self.max_torque_nm] * len(output)
         command_limits = [self.max_torque_nm] * len(output)
         for index in range(min(self.wheel_count, len(output))):
-            torque_limits[index] = self.effective_nominal_max_torques_nm[index]
-            command_limits[index] = self.effective_nominal_max_torques_nm[index]
+            torque_limits[index] = self.drive_limits_nm[index]
+            command_limits[index] = self.drive_limits_nm[index]
         speed_limits = [0.0] * len(list(speed_payload.wheelSpeeds))
         speeds = list(speed_payload.wheelSpeeds)
 
@@ -1280,7 +1601,7 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
                 scale = max(0.0, min(_event_number(event, ("torque_scale", "remaining_torque_ratio"), 0.0), 1.0))
                 output[index] *= scale
                 self._lagged_drive_torque_nm[index] *= scale
-                torque_limits[index] = self.effective_nominal_max_torques_nm[index] * scale
+                torque_limits[index] = self.drive_limits_nm[index] * scale
                 command_limits[index] = torque_limits[index]
             elif event.effect == "adcs_actuator_failure":
                 output[index] = 0.0
@@ -1296,7 +1617,7 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
                 scale = max(0.0, min(_event_number(event, ("torque_scale", "remaining_torque_ratio"), 0.5), 1.0))
                 output[index] *= scale
                 self._lagged_drive_torque_nm[index] *= scale
-                torque_limits[index] = self.effective_nominal_max_torques_nm[index] * scale
+                torque_limits[index] = self.drive_limits_nm[index] * scale
                 command_limits[index] = torque_limits[index]
             elif event.effect == "rw_friction_degradation":
                 coefficient = max(_event_number(event, ("drag_nms",), 0.01), 0.0)
@@ -1327,6 +1648,27 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
             # zero available drive authority.
             limit = max(0.0, float(command_limits[index]))
             output[index] = max(-limit, min(limit, float(output[index])))
+
+        bounds = [0.0] * len(speeds)
+        momentum = [0.0] * len(speeds)
+        for index, (inertia, nominal) in enumerate(getattr(self, "operating_wheels", ())):
+            speed = float(speeds[index])
+            momentum[index] = inertia * speed
+            cap = self.operating_speed_limits[index]
+            bounds[index] = nominal if cap is None else cap
+            if cap is not None:
+                # Restrict only existing motor commands. Do not generate braking
+                # authority when the wheel set is passive or the drive is off.
+                gain = inertia / self.operating_step_s
+                low = min(0.0, gain * (-cap - speed))
+                high = max(0.0, gain * (cap - speed))
+                output[index] = max(low, min(high, output[index]))
+        limit_status = messaging.RWSpeedMsgPayload()
+        limit_status.wheelSpeeds = bounds
+        self.operatingLimitOutMsg.write(limit_status, current_sim_nanos, self.moduleID)
+        momentum_status = messaging.RWSpeedMsgPayload()
+        momentum_status.wheelSpeeds = momentum
+        self.operatingMomentumOutMsg.write(momentum_status, current_sim_nanos, self.moduleID)
 
         out_payload = messaging.ArrayMotorTorqueMsgPayload()
         out_payload.motorTorque = output
@@ -1502,6 +1844,8 @@ class NativeRfDownlinkGate(sysModel.SysModel):
     before checking margin and modulation. An ineligible link publishes zero CNR.
     """
 
+    TRANSMITTER_MODES = ("auto", "on", "off")
+
     def __init__(self, *, max_pointing_error_deg: float = 20.0, margin_threshold=None,
                  modcod_settings=None, startup_delay_s=None, misc_loss_db: float = 0.0) -> None:
         super().__init__()
@@ -1510,15 +1854,20 @@ class NativeRfDownlinkGate(sysModel.SysModel):
         from components.transmitter.startup import TransmitterStartup
         self.ModelTag = "project_native_rf_downlink_gate"
         self.max_pointing_error_deg = float(max_pointing_error_deg)
-        self.margin_threshold = margin_threshold or LinkMargin(None, 0.0)
+        self.installed_margin_threshold = margin_threshold or LinkMargin(None, 0.0)
+        self.margin_threshold = self.installed_margin_threshold
+        self.threshold_override = False
         self.rate_request = None
         self.write_rate = None
         self.antenna_power_ratio = None
+        self.remote_rf_power_ratio = 1.0
         self.misc_loss_power_ratio = 10.0 ** (-max(-300.0, min(300.0, misc_loss_db)) / 10.0)
         self.modcod = ModcodController(modcod_settings, self.margin_threshold) if modcod_settings else None
         self.modcod_profile = 0
         self.modcod_rate_bps = 0.0
+        self.modcod_requested_profile = self.modcod.requested_profile if self.modcod else -1
         self.startup = TransmitterStartup(startup_delay_s) if startup_delay_s is not None else None
+        self.transmitter_mode = "auto"
         self.startup_requested = self.startup_powered = self.startup_ready = False
         self.startup_elapsed_s = 0.0
         self.predicted_ebn0_db = self.margin_db = math.nan
@@ -1534,6 +1883,30 @@ class NativeRfDownlinkGate(sysModel.SysModel):
         self.trace: list[dict[str, Any]] = []
         self.read_errors: list[str] = []
 
+    def set_link_margin(self, threshold=None) -> None:
+        self.threshold_override = threshold is not None
+        self.margin_threshold = threshold if self.threshold_override else self.installed_margin_threshold
+        if self.modcod is not None:
+            self.modcod.link_threshold = self.margin_threshold
+
+    @property
+    def required_ebn0_db(self):
+        required = self.margin_threshold.required_ebn0_db
+        return math.nan if required is None else required
+
+    @property
+    def minimum_margin_db(self):
+        return self.margin_threshold.minimum_margin_db
+
+    def set_transmitter_mode(self, mode: str) -> None:
+        if mode not in self.TRANSMITTER_MODES:
+            raise ValueError("发射机控制模式无效")
+        self.transmitter_mode = mode
+
+    @property
+    def transmitter_mode_code(self):
+        return self.TRANSMITTER_MODES.index(self.transmitter_mode)
+
     def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
         self.trace.clear()
         self.read_errors.clear()
@@ -1546,8 +1919,9 @@ class NativeRfDownlinkGate(sysModel.SysModel):
     def recorder(self, period):
         from components.transmitter.modcod import MODCOD_QUANTITIES
         from components.transmitter.startup import STARTUP_QUANTITIES
-        return self.logger(("predicted_ebn0_db", "margin_db", "margin_ok", "link_active", *MODCOD_QUANTITIES,
-                            *(STARTUP_QUANTITIES if self.startup is not None else ())), period)
+        return self.logger(("predicted_ebn0_db", "margin_db", "margin_ok", "link_active",
+                            "required_ebn0_db", "minimum_margin_db", "threshold_override", *MODCOD_QUANTITIES,
+                            *(("transmitter_mode_code", *STARTUP_QUANTITIES) if self.startup is not None else ())), period)
 
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
         from components.link_budget.margin import ebn0_from_cnr
@@ -1565,19 +1939,23 @@ class NativeRfDownlinkGate(sysModel.SysModel):
         geometric_access = bool(int(getattr(access, "hasAccess", 0))) if access is not None else False
         eligible = geometric_access and permit and thermal_safe and pointing_error_deg <= self.max_pointing_error_deg and native is not None
         cnr2 = max(0., float(native.CNR2)) * self.misc_loss_power_ratio if native is not None else 0.
+        # SimpleAntenna updates P_Tx for the power model but caches EIRP at reset.
+        cnr2 *= self.remote_rf_power_ratio
         if self.antenna_power_ratio is not None:
             antenna_ratio = self.antenna_power_ratio()
             cnr2 *= antenna_ratio
             eligible = eligible and antenna_ratio > 0.
         if self.startup is not None:
-            requested = self.transmitterRequestInMsg.isWritten() and bool(self.transmitterRequestInMsg().deviceCmd)
+            downlink_requested = self.transmitterRequestInMsg.isWritten() and bool(self.transmitterRequestInMsg().deviceCmd)
+            requested = self.transmitter_mode == "on" or (self.transmitter_mode == "auto" and downlink_requested)
             powered = (self.transmitterPowerInMsg.isWritten() and
                        bool(self.transmitterPowerInMsg().deviceStatus) and thermal_safe)
             (self.startup_requested, self.startup_powered, self.startup_ready,
              self.startup_elapsed_s) = self.startup.update(current_sim_nanos, requested, powered)
-            eligible = eligible and self.startup_ready
+            eligible = eligible and downlink_requested and self.startup_ready
         estimate = None
         if self.modcod and self.rate_request is not None:
+            self.modcod_requested_profile = self.modcod.requested_profile
             decision = self.modcod.evaluate(self.rate_request(), lambda rate: (
                 ebn0_from_cnr(cnr2, native.bandwidth, rate) if eligible else None
             ))
@@ -1669,6 +2047,9 @@ class PropulsionBurnController(sysModel.SysModel):
         self.commandOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.burnStatusOutMsg = messaging.DeviceStatusMsg()
         self.permissionStatusOutMsg = messaging.DeviceStatusMsg()
+        self.thrusterAuthorizationOutMsg = messaging.DeviceStatusMsg()
+        self.feedStatusOutMsg = messaging.DeviceStatusMsg()
+        self.feed_open = True
         self.manualRequestStatusOutMsg = messaging.DeviceStatusMsg()
         self._issued = False
         self._issued_at_s: float | None = None
@@ -1677,6 +2058,21 @@ class PropulsionBurnController(sysModel.SysModel):
         self._manual_request: tuple[tuple[float, ...], float] | None = None
         self._manual_cancel_requested = False
         self.manual_request_status = self.REQUEST_IDLE
+        self.thruster_authorized = [True] * len(self.on_time_s)
+
+    def burn_in_progress(self, now_s: float) -> bool:
+        return (self._manual_request is not None or self._manual_cancel_requested
+                or (self._issued_at_s is not None
+                    and now_s < self._issued_at_s + self._issued_duration_s - 1e-10))
+
+    def set_thruster_authorized(self, index: int, enabled: bool) -> None:
+        if not 0 <= index < len(self.thruster_authorized):
+            raise ValueError("当前会话未装载此编号的推力器")
+        self.thruster_authorized[index] = enabled
+
+    def _write_authorizations(self, now: int) -> None:
+        mask = sum(1 << index for index, enabled in enumerate(self.thruster_authorized) if enabled)
+        _write_status(self.thrusterAuthorizationOutMsg, mask, now, self.moduleID)
 
     def request_manual_burn(
         self, *, thruster_index: int, duration_s: float, execute_at_s: float, current_time_s: float,
@@ -1695,6 +2091,8 @@ class PropulsionBurnController(sysModel.SysModel):
             or index != thruster_index
             or index < 0
             or index >= len(self.on_time_s)
+            or not self.thruster_authorized[index]
+            or not self.feed_open
             or not all(math.isfinite(value) for value in (duration, execute_at, now))
             or duration < self.min_pulse_s
             or duration > 10.0
@@ -1749,6 +2147,8 @@ class PropulsionBurnController(sysModel.SysModel):
         self._write_zero_command(current_sim_nanos)
         _write_status(self.burnStatusOutMsg, 0, current_sim_nanos, self.moduleID)
         _write_status(self.permissionStatusOutMsg, 0, current_sim_nanos, self.moduleID)
+        _write_status(self.feedStatusOutMsg, int(self.feed_open), current_sim_nanos, self.moduleID)
+        self._write_authorizations(current_sim_nanos)
         _write_status(self.manualRequestStatusOutMsg, self.manual_request_status, current_sim_nanos, self.moduleID)
 
     def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
@@ -1757,7 +2157,9 @@ class PropulsionBurnController(sysModel.SysModel):
         safe_mode = self.safeModeInMsg()
         capacity = max(float(battery.storageCapacity), 1.0e-12)
         soc = float(battery.storageLevel) / capacity
-        permitted = int(not self.mission_inhibit and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        permitted = int(self.feed_open and not self.mission_inhibit
+                        and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        _write_status(self.feedStatusOutMsg, int(self.feed_open), current_sim_nanos, self.moduleID)
 
         if self._manual_cancel_requested:
             self._write_zero_command(current_sim_nanos)
@@ -1771,7 +2173,8 @@ class PropulsionBurnController(sysModel.SysModel):
             request, execute_at_s = self._manual_request
             if now_s + 1.0e-12 >= execute_at_s:
                 self._manual_request = None
-                if not permitted:
+                if not permitted or any(width > 0 and not enabled for width, enabled in
+                                        zip(request, self.thruster_authorized)):
                     # A denied telecommand is consumed at its execution tick; it
                     # must never become a delayed burn after an interlock clears.
                     self._write_zero_command(current_sim_nanos)
@@ -1794,10 +2197,12 @@ class PropulsionBurnController(sysModel.SysModel):
                 self.burn_start_s, *self.on_time_s = self.schedule[self.next_pulse]
                 self.next_pulse += 1
                 self._issued = not permitted
-        if self.mission_inhibit and not self._manual_override and now_s >= self.burn_start_s:
-            # Consume an inhibited scheduled request rather than firing it on exit from safe mode.
+        if ((self.mission_inhibit or not self.feed_open) and not self._manual_override
+                and now_s + 1e-12 >= self.burn_start_s):
+            # A pulse skipped during an inhibit must not fire when the inhibit clears.
             self._issued = True
         _write_status(self.permissionStatusOutMsg, permitted, current_sim_nanos, self.moduleID)
+        self._write_authorizations(current_sim_nanos)
         if not self._issued and now_s + 1.0e-12 >= self.burn_start_s and permitted:
             impulse_ratio = 1.0
             for event in _active(self.events, current_sim_nanos):
@@ -1821,6 +2226,8 @@ class PropulsionBurnController(sysModel.SysModel):
             payload = messaging.THRArrayOnTimeCmdMsgPayload()
             values = list(payload.OnTimeRequest)
             for index, value in enumerate(self.on_time_s[: len(values)]):
+                if not self.thruster_authorized[index]:
+                    value = 0.0
                 if self.schedule and not self._manual_override:
                     if value:
                         self.ends[index] = now_s + value * impulse_ratio

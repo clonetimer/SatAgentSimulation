@@ -212,6 +212,12 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
 #liveMonitor .live-command-dialog [hidden],#liveMonitor .live-command-dialog p:empty{display:none}
 #liveMonitor .live-command-dialog p{color:#c1d5df;font-size:.84rem}
 #liveMonitor .live-command-dialog [data-command-error]{color:#ffbbb0}
+#liveMonitor .live-command-schedule{border:0;color:#b9d4df;font-size:.86rem}
+#liveMonitor .live-command-schedule summary{cursor:pointer}
+#liveMonitor .live-command-schedule label{margin-block-start:6px}
+@media(max-width:540px){
+  #liveMonitor .live-command-dialog :is(select,input,button){min-height:44px}
+}
 #liveMonitor .live-command-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:8px}
 #liveMonitor [data-attitude] .live-command-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
 #liveMonitor select[aria-label="观测对象与遥测量"]{width:auto;max-width:100%}
@@ -364,3 +370,9 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
 
 .fusion-selection[hidden]{display:none}
 #attitudeSource{color:#185e59;font-weight:600;margin:8px 0}
+
+.live-queue-telemetry { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.live-queue-telemetry caption { text-align: left; padding: .5rem 0; color: var(--studio-muted, #b4ccdb); }
+.live-queue-telemetry th, .live-queue-telemetry td { padding: .45rem .2rem; text-align: right; border-top: 1px solid #395365; }
+.live-queue-telemetry th:first-child { text-align: left; }
+.live-queue-telemetry th small { display: block; font-weight: normal; color: var(--studio-muted, #b4ccdb); }

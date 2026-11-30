@@ -19,7 +19,7 @@ from utils.runtime_diagnostics import DiagnosticCategory, record_runtime_diagnos
 from .schemas import PduConfig, PduLoadSheddingConfig
 from .faults import apply_pdu_faults
 from .faults import FaultSpec
-from .recovery import BranchRecovery
+from .recovery import BRANCHES, BranchRecovery
 
 from dataclasses import dataclass, asdict
 from typing import Dict
@@ -116,6 +116,7 @@ if basilisk_available():
             super().__init__()
             self.ModelTag = model_tag
             self.requested = bool(requested)
+            self.request_override = None
             self.deviceCmdOutMsg = _messaging.DeviceCmdMsg()
 
         def Reset(self, CurrentSimNanos: int) -> None:
@@ -123,7 +124,8 @@ if basilisk_available():
 
         def UpdateState(self, CurrentSimNanos: int) -> None:
             payload = _messaging.DeviceCmdMsgPayload()
-            payload.deviceCmd = int(self.requested)
+            override = self.request_override() if self.request_override else None
+            payload.deviceCmd = int(self.requested if override is None else override)
             self.deviceCmdOutMsg.write(payload, CurrentSimNanos, self.moduleID)
 
 
@@ -135,6 +137,9 @@ if basilisk_available():
             self.ModelTag = "pduLoadSheddingSysModel"
             self.config = config or PduLoadSheddingConfig()
             self.recovery = BranchRecovery(self.config.recovery_policy) if self.config.recovery_policy else None
+            self.installed_thresholds = {branch: getattr(self.config, branch + "_min_soc") for branch in BRANCHES}
+            self.shedding_thresholds = self.installed_thresholds
+            self.shed_order_override = False
             # Runtime event target: a protected payload PDU channel is enabled by default.
             self.channel_enabled = 1.0
             self.batteryStatusInMsg = _messaging.PowerStorageStatusMsgReader()
@@ -147,6 +152,73 @@ if basilisk_available():
             self.commStatusOutMsg = _messaging.DeviceStatusMsg()
             self.heaterStatusOutMsg = _messaging.DeviceStatusMsg()
             self.trace: list[PduDecisionTraceRow] = []
+
+        def set_shedding_order(self, order):
+            if order is None:
+                self.shedding_thresholds = self.installed_thresholds
+                self.shed_order_override = False
+                return
+            if not isinstance(order, (list, tuple)) or len(order) != len(BRANCHES) or set(order) != set(BRANCHES):
+                raise ValueError("卸载顺序须为四条支路的完整排列")
+            thresholds = sorted(self.installed_thresholds.values(), reverse=True)
+            self.shedding_thresholds = dict(zip(order, thresholds, strict=True))
+            self.shed_order_override = True
+
+        @property
+        def shed_order_code(self):
+            order = sorted(self.shedding_thresholds, key=self.shedding_thresholds.get, reverse=True)
+            return int("".join(str(BRANCHES.index(branch) + 1) for branch in order))
+
+        @property
+        def adcs_min_soc(self):
+            return self.shedding_thresholds["adcs"]
+
+        @property
+        def heater_min_soc(self):
+            return self.shedding_thresholds["heater"]
+
+        @property
+        def comm_min_soc(self):
+            return self.shedding_thresholds["comm"]
+
+        @property
+        def payload_min_soc(self):
+            return self.shedding_thresholds["payload"]
+
+        def set_recovery_policy(self, policy):
+            if policy is None:
+                self.recovery = None
+            elif self.recovery is None:
+                self.recovery = BranchRecovery(policy)
+            elif (self.recovery.policy.order, self.recovery.policy.delay_s) != (policy.order, policy.delay_s):
+                self.recovery.policy = policy
+                self.recovery.waiting_branch = self.recovery.ready_since = None
+
+        @property
+        def recovery_order_code(self):
+            if self.recovery is None:
+                return 0
+            return sum((BRANCHES.index(branch) + 1) * 10 ** (3 - position)
+                       for position, branch in enumerate(self.recovery.policy.order))
+
+        @property
+        def recovery_delay_s(self):
+            return self.recovery.policy.delay_s if self.recovery else -1.0
+
+        @property
+        def recovery_waiting_code(self):
+            waiting = self.recovery.waiting_branch if self.recovery else None
+            return BRANCHES.index(waiting) + 1 if waiting else 0
+
+        @property
+        def recovery_off_mask(self):
+            return sum(1 << BRANCHES.index(branch) for branch in self.recovery.off) if self.recovery else 0
+
+        def recorder(self, period):
+            return self.logger(("recovery_order_code", "recovery_delay_s",
+                                "recovery_waiting_code", "recovery_off_mask", "shed_order_code",
+                                "shed_order_override", "adcs_min_soc", "heater_min_soc", "comm_min_soc",
+                                "payload_min_soc"), period)
 
         def _soc(self) -> float:
             try:
@@ -188,10 +260,10 @@ if basilisk_available():
             heater_req = self._requested(self.heaterRequestInMsg)
 
             payload_channel_enabled = float(getattr(self, "channel_enabled", 1.0)) >= 0.5
-            payload_enabled = payload_req and soc >= self.config.payload_min_soc and payload_channel_enabled
-            comm_enabled = comm_req and soc >= self.config.comm_min_soc
-            heater_enabled = heater_req and soc >= self.config.heater_min_soc
-            adcs_enabled = adcs_req and soc >= self.config.adcs_min_soc
+            payload_enabled = payload_req and soc >= self.payload_min_soc and payload_channel_enabled
+            comm_enabled = comm_req and soc >= self.comm_min_soc
+            heater_enabled = heater_req and soc >= self.heater_min_soc
+            adcs_enabled = adcs_req and soc >= self.adcs_min_soc
 
             shed_reasons = []
             if payload_req and not payload_channel_enabled:

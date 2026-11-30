@@ -302,7 +302,7 @@ class ReactionWheelAdapter:
                       }},
         )
 
-    def reference_samples(self, spec: Mapping[str, Any], *, continuous: bool = False):
+    def reference_samples(self, spec: Mapping[str, Any], *, continuous: bool = False, command_override=None):
         """Advance the reference model one record at a time, preserving wheel state."""
         from components.reaction_wheel.degradation import ReactionWheelDegradation
         from components.reaction_wheel.degradation import apply_reaction_wheel_degradation
@@ -415,6 +415,8 @@ class ReactionWheelAdapter:
             return row
 
         initial_command = torque_profile[0] if torque_profile else tuple(0.0 for _ in range(num_wheels))
+        if command_override is not None:
+            initial_command = command_override(initial_command)
         initial_eff, initial_applied, initial_fault_active, initial_constraint_active = effective_config_and_torque(0.0, initial_command)
         yield make_row(0.0, 0, initial_command, initial_applied, initial_eff, initial_fault_active, initial_constraint_active), False
 
@@ -423,6 +425,8 @@ class ReactionWheelAdapter:
         while continuous or t < duration_s - 1e-12:
             dt = sample_s if continuous else min(sample_s, duration_s - t)
             command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else tuple(0.0 for _ in range(num_wheels))
+            if command_override is not None:
+                command = command_override(command)
             eff, applied, fault_active, constraint_active = effective_config_and_torque(t, command)
             # A jamming fault clamps the wheel speed to zero while active.
             if fault_active:
@@ -442,6 +446,8 @@ class ReactionWheelAdapter:
             t += dt
             sample_index += 1
             next_command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else command
+            if command_override is not None:
+                next_command = command_override(next_command)
             next_eff, next_applied, next_fault_active, next_constraint_active = effective_config_and_torque(t, next_command)
             yield make_row(t, sample_index, next_command, next_applied, next_eff, next_fault_active, next_constraint_active), hit_speed_limit
 

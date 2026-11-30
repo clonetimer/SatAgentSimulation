@@ -5,6 +5,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -572,6 +573,8 @@ def create_interactive_router(
             raise HTTPException(429, detail={"reason_code": "COMMAND_RATE_EXCEEDED"})
         if command.session_id != session_id:
             raise HTTPException(422, detail={"reason_code": "SESSION_MISMATCH"})
+        if command.target.startswith("component.") and not session.spec.capability_id.startswith(command.target + "."):
+            raise HTTPException(422, detail={"reason_code": "COMPONENT_SESSION_MISMATCH"})
         try:
             actor_role = _principal_role(principal, command.actor_role)
         except PermissionError as exc:
@@ -648,6 +651,19 @@ def create_interactive_router(
             raise HTTPException(422, detail={"reason_code": code}) from exc
         except (OSError, KeyError, TypeError, UnicodeError) as exc:
             raise HTTPException(409, detail={"reason_code": "HISTORY_JOURNAL_READ_FAILED"}) from exc
+
+    @router.get("/sessions/{session_id}/component-telemetry")
+    def read_component_telemetry(session_id: str):
+        session = get_session(session_id)
+        if not session.spec.capability_id.startswith("component."):
+            raise HTTPException(422, detail={"reason_code": "COMPONENT_SESSION_REQUIRED"})
+        frame = session.telemetry.latest_frame("runtime.trace")
+        if frame is None:
+            return {"frame": None}
+        values = {key: value for key, value in frame.values.items()
+                  if key not in {"time_s", "sample_index"} and (value is None or isinstance(value, (int, float)) and math.isfinite(value))}
+        return {"frame": {"sequence": frame.sequence, "sim_time_s": frame.sim_time_s,
+                          "quality": frame.quality, "values": values}}
 
     @router.get("/sessions/{session_id}/telemetry/{stream}")
     def read_telemetry(session_id: str, stream: str, after_sequence: int = -1):

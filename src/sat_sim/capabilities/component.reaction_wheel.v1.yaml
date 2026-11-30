@@ -124,6 +124,20 @@ outputs:
   - name: adcs.reaction_wheel.speed_rad_s_0
     unit: rad/s
     dtype: number
+  - {name: adcs.reaction_wheel.command_torque_nm_1, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_1, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_2, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_2, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_3, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_3, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_4, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_4, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_5, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_5, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_6, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_6, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.command_torque_nm_7, unit: N*m, dtype: number}
+  - {name: adcs.reaction_wheel.applied_torque_nm_7, unit: N*m, dtype: number}
   - name: adcs.reaction_wheel.applied_torque_nm_0
     unit: N*m
     dtype: number

@@ -72,6 +72,10 @@ class ExposureClock:
     elapsed_s: float = 0.
     released: int = 0
 
+    def seconds_until_frames(self, frames):
+        final_frame = self.released + frames - 1
+        return max(0.0, self.config.integration_time_s + final_frame / self.config.frame_rate_hz - self.elapsed_s)
+
     def advance(self, active_s):
         if active_s <= 0.:
             self.elapsed_s = 0.

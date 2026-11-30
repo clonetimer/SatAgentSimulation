@@ -84,16 +84,63 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       ['orbit_xyz', '三维轨道', ['orbit.position_m_x', 'orbit.position_m_y', 'orbit.position_m_z']],
       ['solar', '光照与发电', ['orbit.eclipse_factor', 'eps.solar_array_power_w']],
       ['actuator-handover', '姿控执行机构切换', actuatorFields],
+      ...[0,1,2,3].map(i=>['wheel-drive-'+i,(i+1)+' 号反作用轮驱动',[
+        'adcs.rw.effective_max_torque_nm_'+i,'adcs.control.applied_torque_nm_'+i,'adcs.rw.speed_rad_s_'+i]]),
+      ...[0,1,2,3].map(i=>['cmg-drive-'+i,(i+1)+' 号 CMG 框架驱动',[
+        'adcs.cmg.drive_limit_rad_s_'+i,'adcs.cmg.gimbal_rate_rad_s_'+i,'adcs.cmg.gimbal_angle_rad_'+i]]),
       ['actuator-initial','反作用轮摩擦与 CMG 框架角',[
         'adcs.rw.actual_friction_torque_nm_0','adcs.rw.speed_rad_s_0',cmgInstallField]],
       ['power', '发电、负载与蓄电池', ['orbit.eclipse_factor', 'eps.solar_array_power_w', 'eps.net_power_w',
         'eps.battery_soc', 'eps.battery_energy_j', 'eps.battery_capacity_j']],
+      ['payload-instrument','载荷仪器模式与功耗',payloadInstrumentFields],
+      ['payload-exposure','载荷传感器帧采集',payloadExposureFields],
+      ...radiatorNodes.map(node=>['radiator-'+node,heaterLabel(node)+'散热器',
+        [...radiatorControlFields(node),'thermal.'+node+'_temp_k']]),
+      ...heaterCircuits.map(([circuit,label])=>['heater-loop-'+circuit,label+'加热回路',[
+        'sensor_code','target_code','mode_code','node_temp_k','power_w','delivered_heat_w',
+      ].map(field=>heaterLoopKey(circuit,field))]),
+      ['pdu-recovery','配电支路恢复策略',pduRecoveryFields],
+      ['pdu-shedding','低电量支路卸载顺序',pduSheddingFields],
+      ['installed-load','独立功率负载',installedPowerLoadFields],
+      ['battery-limits','蓄电池限值与端功率',['eps.net_power_w',...['terminal_power_w','rejected_charge_w',
+        'unserved_demand_w','charge_limit_w','discharge_limit_w'].map(field=>'eps.battery.'+field)]],
+      ['solar-tracking','太阳电池阵跟踪与发电',['eps.solar_tracker.tracking',
+        ...[...'xyz'].map(axis=>'eps.solar_tracker.normal_b_'+axis),'eps.solar_tracker.slew_rate_rad_s',
+        'eps.solar_array_power_w']],
       ['branch-power', '支路实际功耗', [wholeBranchTotal, ...wholePowerBranches.map(([key])=>key)]],
       ['thermal', '蓄电池控温与散热', ['thermal.battery_temp_c', 'thermal.heater.heater_on',
         'thermal.heater.delivered_heat_w', 'thermal.electronics_radiator_rejected_w', 'thermal.payload_radiator_rejected_w']],
       ['battery-heat', '蓄电池热收支', ['thermal.battery_temp_c', ...batteryHeatTerms.map(([key])=>key)]],
+      ...Object.entries(liveSensorRouteLabels).map(([kind,label])=>['sensor-route-'+kind,label+'定姿选用',[
+        ...['count','enabled_mask','used_mask','preferred'].map(field=>'adcs.sensor_route.'+kind+'.'+field),
+        'adcs.fusion.source_mode','adcs.pointing_error_deg']]),
+      ...Object.keys(liveSensorRouteLabels).flatMap(kind=>[1,2].map(i=>['sensor-timing-'+kind+'-'+i,
+        i+' 号'+liveSensorRouteLabels[kind]+'输出',[
+          ...['period_s','last_output_s','reset_count','valid'].map(field=>'adcs.sensor_timing.'+kind+'.'+i+'.'+field)]])),
+      ...Object.entries(liveSensorCalibrationChannels).flatMap(([channel,[label,,axes]])=>
+        [1,2].map(i=>['sensor-calibration-'+channel+'-'+i,i+' 号'+label+'标定',
+          [...axes].map(axis=>calibrationPrefix(channel,i)+axis)])),
+      ['magnetic-unloading','磁卸载与指向',['adcs.magnetic_unloading.enabled','adcs.magnetic_unloading.active',
+        'adcs.magnetic_unloading.momentum_norm_nms','adcs.pointing_error_deg']],
+      ['tank-feed','贮箱供给与推进剂消耗',tankFeedFields],
+      ...[0,1,2,3].map(i=>['thruster-authorization-'+i,(i+1)+' 号推力器点火授权及推力',[
+        'propulsion.thruster_authorized_'+i,'propulsion.thruster_command_on_time_s_'+i,
+        'propulsion.thrust_force_n_'+i,'propulsion.burn_permitted']]),
       ['ground_link', '星地链路', ['comm.radio.selected_station', 'comm.active',
         'comm.radio.selected_station_position_m_x', 'comm.radio.selected_station_position_m_y']],
+      ...[1,2,3,4].map(i=>['station-reception-'+i,i+' 号地面站接收计划',[
+        ...stationReceptionFields(i),'comm.radio.selected_station']]),
+      ['station-selection', '地面站选择与下传', ['comm.radio.requested_station', 'comm.radio.selected_station',
+        'comm.active', 'comm.downlink_rate_bps', 'comm.cumulative_delivered_bits']],
+      ...[1,2,3,4].map(i=>['storage-permission-'+i,i+' 号存储分区读写许可',storagePermissionFields(i)]),
+      ...[1,2,3,4].map(i=>['storage-range-'+i,i+' 号存储分区下传范围',storageRangeFields(i)]),
+      ...[1,2,3,4].map(i=>['routing-queue-'+i,i+' 号队列优先级与分流',[
+        queueRoutingOverrideField,...queueRoutingFields(i),'comm.data_queue.stream_'+i+'.queue_bits']]),
+      ...[1,2,3,4].map(i=>['queue-'+i, i+' 号队列调度与下传', [
+        'comm.data_queue.requested_queue','comm.data_queue.active_queue','comm.data_queue.scheduler_policy',
+        'comm.data_queue.stream_'+i+'.queue_bits','comm.data_queue.stream_'+i+'.downlinked_bits']]),
+      ['modcod', '调制编码与下传', ['comm.transmitter.modcod_requested_profile','comm.transmitter.modcod_profile',
+        'comm.link_budget.margin_db','comm.active','comm.downlink_rate_bps','comm.cumulative_delivered_bits']],
       ['mission', '任务模式与执行状态', ['mission.mode_code', 'mission.payload_requested', 'payload.active',
         'mission.downlink_requested', 'comm.downlink_rate_bps', 'label.power_safe_mode_engaged']],
       ['downlink', '下传与星上存储', ['comm.active', 'comm.downlink_rate_bps', 'data.storage_bits',
@@ -102,9 +149,12 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         'eps.pdu.comm_enabled', 'comm.command_permitted', 'comm.link_budget.margin_ok', 'comm.active']],
       ['downlink-margin', '链路余量与下传速率', ['comm.geometric_access', 'comm.radio.selected_station',
         'comm.link_budget.predicted_ebn0_db', 'comm.link_budget.margin_db', 'comm.link_budget.margin_ok', 'comm.downlink_rate_bps']],
-      ['downlink-startup', '发射机启动与下传速率', ['comm.transmitter.startup_requested',
-        'comm.transmitter.startup_powered', 'comm.transmitter.startup_ready', 'comm.transmitter.startup_elapsed_s',
-        'comm.radio.selected_station', 'comm.downlink_rate_bps']],
+      ['downlink-startup','发射机状态与下传速率',[...transmitterStartupFields,'comm.downlink_rate_bps']],
+      ['payload-sequence','载荷采集序列',[...payloadSequenceFields,'payload.generated_bps','payload.cumulative_observation_data_bits']],
+      ['downlink-threshold','下行链路门限',linkThresholdFields],
+      ['antenna-pointing','天线指向与下行链路',antennaPointingFields],
+      ['downlink-rf-power','发射功率与链路',transmitterPowerFields],
+      ['downlink-frequency','下行载波与链路',transmitterFrequencyFields],
       ['observation', '载荷观测与写入', ['payload.active', 'payload.generated_bps', 'data.storage_bits',
         'data.storage_capacity_bits', 'data.cumulative_admitted_bits']],
     ]) {
@@ -115,6 +165,9 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       const selected=key==='ground_link'&&available.fields.includes(stationZ)?[...fields,stationZ]:
         key==='actuator-handover'&&actuatorEventFields.every(field=>available.fields.includes(field))?
           [...fields,...actuatorEventFields]:fields;
+      const feedback=key==='downlink-startup'?transmitterModeField:
+        key.startsWith('queue-')?'comm.data_queue.stream_'+key.slice(6)+'.waiting_ack_packets':null;
+      if(feedback&&available.fields.includes(feedback))selected.push(feedback);
       choices.set(key, { stream: available, fields:selected });
       selector.add(new Option(label, key));
     }
@@ -158,6 +211,21 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
           solar:Number.isFinite(light)?[light]:null,groundLink:readLiveGroundLink(values)},track,[]);
         return;
       }
+      if(/^(wheel|cmg)-drive-/.test(selector.value)&&frame){
+        const cmg=selector.value.startsWith('cmg-');
+        const [, ,index]=selector.value.split('-');
+        const v=frame.values;
+        const [limit,actual,rotation]=(cmg?
+          ['adcs.cmg.drive_limit_rad_s_','adcs.cmg.gimbal_rate_rad_s_','adcs.cmg.gimbal_angle_rad_']:
+          ['adcs.rw.effective_max_torque_nm_','adcs.control.applied_torque_nm_','adcs.rw.speed_rad_s_'])
+          .map(key=>v[key+index]);
+        const render=(value,unit)=>Number.isFinite(value)?Number(value.toPrecision(6))+' '+unit:'—';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '驱动上限 '+render(limit,cmg?'rad/s':'N·m'),
+          (cmg?'实际框架速率 ':'实际驱动力矩 ')+render(actual,cmg?'rad/s':'N·m'),
+          (cmg?'框架角 ':'实际轮速 ')+render(rotation,cmg?'rad':'rad/s')].join('\n');
+        return;
+      }
       if(selector.value==='actuator-handover'&&frame){
         const [primary,wheel,cmg,error]=actuatorFields.map(key=>frame.values[key]);
         output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence+' · '+frame.quality,
@@ -194,6 +262,193 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
           }),
           ...(other>=0.1?['其他负载 '+other.toFixed(1)+' W']:[]),
         ].join('\n');
+        return;
+      }
+      if(selector.value==='tank-feed'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          tankFeedSummary(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('storage-range-')&&frame){
+        const i=Number(selector.value.split('-').at(-1));
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          storageRangeSummary(frame.values,i)].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('storage-permission-')&&frame){
+        const i=Number(selector.value.split('-').at(-1));
+        const [,,,,written,read]=storagePermissionFields(i).map(key=>frame.values[key]);
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          storagePermissionSummary(frame.values,i),'累计写入 '+written.toFixed(0)+' bit · 累计读取 '+read.toFixed(0)+' bit'].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('routing-queue-')&&frame){
+        const i=Number(selector.value.split('-').at(-1));
+        const queued=frame.values['comm.data_queue.stream_'+i+'.queue_bits'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          queueRoutingSummary(frame.values),Number.isFinite(queued)?'待传积压 '+queued.toFixed(0)+' bit':''].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('station-reception-')&&frame){
+        const station=Number(selector.value.split('-').at(-1));
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          stationReceptionSummary(frame.values,station)].join('\n');
+        return;
+      }
+      if(selector.value==='payload-sequence'&&frame){
+        const bits=frame.values['payload.cumulative_observation_data_bits'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          payloadSequenceSummary(frame.values),Number.isFinite(bits)?'累计生成 '+bits.toFixed(0)+' bit':''].join('\n');
+        return;
+      }
+      if(selector.value==='downlink-threshold'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          linkThresholdSummary(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value==='antenna-pointing'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          antennaPointingSummary(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value==='downlink-rf-power'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          transmitterPowerSummary(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value==='downlink-frequency'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          transmitterFrequencySummary(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value==='downlink-startup'&&frame){
+        const rate=frame.values['comm.downlink_rate_bps'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          transmitterModeSummary(frame.values),
+          '实际下传 '+(Number.isFinite(rate)?rate.toFixed(0)+' bit/s':'—')].join('\n');
+        return;
+      }
+      if((selector.value==='payload-instrument'||selector.value==='payload-exposure')&&frame){
+        const describe=selector.value==='payload-instrument'?payloadInstrumentEffect:payloadExposureEffect;
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,describe(frame.values)].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('radiator-')&&frame){
+        const node=selector.value.slice('radiator-'.length),temperature=frame.values['thermal.'+node+'_temp_k'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          radiatorSummary(frame.values,node),
+          '节点温度 '+(Number.isFinite(temperature)?(temperature-273.15).toFixed(2)+' °C':'—')].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('heater-loop-')&&frame){
+        const circuit=selector.value.slice('heater-loop-'.length);
+        const read=field=>heaterLoopValue(frame.values,circuit,field);
+        const sensor=heaterNodes[read('sensor_code')-1]?.[1]??'—',target=heaterNodes[read('target_code')-1]?.[1]??'—';
+        const measure=(value,unit)=>Number.isFinite(value)?value.toFixed(2)+' '+unit:'—';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          heaterLabel(circuit)+'回路 · '+(heaterModeNames[read('mode_code')]??'模式缺测'),
+          '测点 '+sensor+' '+measure(read('node_temp_k')-273.15,'°C')+' · 受热节点 '+target,
+          '实际电功率 '+measure(read('power_w'),'W')+' · 实际供热 '+measure(read('delivered_heat_w'),'W')].join('\n');
+        return;
+      }
+      if(selector.value==='pdu-shedding'&&frame){
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          pduSheddingSummary(frame.values)].join('\n');
+        return;
+      }
+      if((selector.value==='pdu-recovery'||selector.value==='installed-load')&&frame){
+        const recovery=selector.value==='pdu-recovery',values=frame.values;
+        const mask=values[pduRecoveryFields[3]];
+        const off=recovery&&pduRecoveryBranches.filter((_,i)=>(mask&(1<<i))!==0);
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          recovery?pduRecoverySummary(values):installedLoadSummary(values),
+          ...(off?.length?['待恢复支路 '+off.join('、')]:[])].join('\n');
+        return;
+      }
+      if(selector.value==='battery-limits'&&frame){
+        const values=frame.values,watts=(key,missing='—')=>Number.isFinite(values[key])?
+          Number(values[key].toPrecision(6))+' W':missing;
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '充电上限 '+watts('eps.battery.charge_limit_w','未设置')+' · 放电上限 '+watts('eps.battery.discharge_limit_w','未设置'),
+          '电源净功率 '+watts('eps.net_power_w')+' · 电池端功率 '+watts('eps.battery.terminal_power_w'),
+          '未接纳充电功率 '+watts('eps.battery.rejected_charge_w')+' · 未供足负载功率 '+watts('eps.battery.unserved_demand_w')].join('\n');
+        return;
+      }
+      if(selector.value==='solar-tracking'&&frame){
+        const values=frame.values,mode=values['eps.solar_tracker.tracking'];
+        const format=(value,unit='')=>Number.isFinite(value)?Number(value.toPrecision(6))+(unit?' '+unit:''):'—';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          ({1:'跟踪太阳',0:'已停驻'}[mode]??'阵面模式缺测'),
+          '星体系阵面法向 '+[...'xyz'].map(axis=>format(values['eps.solar_tracker.normal_b_'+axis])).join(' / '),
+          '阵面角速度 '+format(values['eps.solar_tracker.slew_rate_rad_s'],'rad/s'),
+          '发电功率 '+format(values['eps.solar_array_power_w'],'W')].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('thruster-authorization-')&&frame){
+        const i=Number(selector.value.split('-').at(-1)),values=frame.values;
+        const timing=values['propulsion.thruster_command_on_time_s_'+i],thrust=values['propulsion.thrust_force_n_'+i];
+        const authorized=values['propulsion.thruster_authorized_'+i];
+        const format=(value,unit)=>Number.isFinite(value)?Number(value.toPrecision(6))+' '+unit:'—';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          (i+1)+' 号推力器 · '+({1:'已授权点火',0:'已禁止点火'}[authorized]??'授权遥测缺测'),
+          '指令脉宽 '+format(timing,'s')+' · 实际推力 '+format(thrust,'N')].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('sensor-calibration-')&&frame){
+        const [channel,i]=selector.value.slice('sensor-calibration-'.length).split('-');
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          liveCalibrationText(frame.values,channel,i)].filter(Boolean).join('\n');
+        return;
+      }
+      if(selector.value.startsWith('sensor-timing-')&&frame){
+        const [kind,i]=selector.value.slice(14).split('-'),v=frame.values,prefix='adcs.sensor_timing.'+kind+'.'+i+'.';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '输出周期 '+(v[prefix+'period_s']>0?v[prefix+'period_s']+' s':'随积分步'),
+          v[prefix+'valid']?'测量有效':'等待有效测量',
+          '最近输出 '+(v[prefix+'last_output_s']>=0?v[prefix+'last_output_s'].toFixed(2)+' s':'—'),
+          '复位 '+v[prefix+'reset_count']+' 次'].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('sensor-route-')&&frame){
+        const v=frame.values,prefix='adcs.sensor_route.'+selector.value.slice(13)+'.';
+        const preferred=v[prefix+'preferred'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '已接入 '+liveSensorUnits(v[prefix+'enabled_mask']),
+          preferred?'指定主用 '+preferred+' 号':'装机策略',
+          '实际采用 '+liveSensorUnits(v[prefix+'used_mask']),
+          ...(v['adcs.fusion.source_mode']===8?['保持上次有效姿态']:[])].join('\n');
+        return;
+      }
+      if(selector.value==='magnetic-unloading'&&frame){
+        const v=frame.values;
+        const scalar=(key,digits,unit)=>Number.isFinite(v[key])?v[key].toFixed(digits)+' '+unit:'—';
+        const enabled=v['adcs.magnetic_unloading.enabled'],active=v['adcs.magnetic_unloading.active'];
+        const state=active?'正在磁卸载':enabled?'等待磁卸载执行条件':'磁卸载已停止';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,state,
+          '轮组角动量 '+scalar('adcs.magnetic_unloading.momentum_norm_nms',4,'N·m·s'),
+          '指向误差 '+scalar('adcs.pointing_error_deg',4,'°')].join('\n');
+        return;
+      }
+      if(selector.value.startsWith('queue-')&&frame){
+        const v=frame.values,queue=selector.value.slice(6),prefix='comm.data_queue.stream_'+queue+'.';
+        const bits=key=>Number.isFinite(v[key])?v[key].toFixed(0)+' bit':'—';
+        const selected=v['comm.data_queue.requested_queue'];
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '最新请求 '+(selected>0?selected+' 号队列':selected===0?'自动调度':'—'),
+          '实际调度 '+liveQueuePolicyLabel(v),
+          '累计下传 '+bits(prefix+'downlinked_bits'),'待传积压 '+bits(prefix+'queue_bits'),
+          ...(Number.isFinite(v[prefix+'waiting_ack_packets'])?['待确认 '+v[prefix+'waiting_ack_packets']+' 包']:[])].join('\n');
+        return;
+      }
+      if(selector.value==='modcod'&&frame){
+        const v=frame.values, requested=v['comm.transmitter.modcod_requested_profile'];
+        const unit=(key,digits,suffix)=>Number.isFinite(v[key])?v[key].toFixed(digits)+' '+suffix:'—';
+        output.textContent=[frame.sim_time_s+' s · 原始帧 #'+frame.sequence,
+          '选档方式 '+(requested>0?'固定 '+liveModcodProfiles[requested]:requested===0?'自适应':'未启用'),
+          '实际档位 '+(liveModcodProfiles[v['comm.transmitter.modcod_profile']]??'—'),
+          '链路余量 '+unit('comm.link_budget.margin_db',2,'dB'),
+          '下传速率 '+unit('comm.downlink_rate_bps',0,'bit/s'),
+          '累计下传 '+unit('comm.cumulative_delivered_bits',0,'bit')].join('\n');
         return;
       }
       output.textContent = frame ? [frame.sim_time_s + ' s · #' + frame.sequence + ' · ' + frame.quality,
