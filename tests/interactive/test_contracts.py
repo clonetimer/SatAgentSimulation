@@ -75,7 +75,10 @@ def test_scope_matrix_covers_the_frozen_31_object_inventory() -> None:
     expected = {item["object_id"] for item in scope["objects"]}
     actual = {item["object_id"] for item in matrix["objects"]}
     assert actual == expected
-    assert len(matrix["initial_release_capabilities"]) == 4
+    assert {item["object_id"] for item in matrix["initial_release_capabilities"]} == {
+        "whole_spacecraft", "subsystem.adcs", "subsystem.eps", "subsystem.comm_data",
+        "component.reaction_wheel",
+    }
     assert all(item["status"] == "controllable" for item in matrix["initial_release_capabilities"])
     for capability in matrix["initial_release_capabilities"]:
         for command in capability["commands"]:
