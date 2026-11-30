@@ -262,7 +262,7 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：22 类指令", exact=False).wait_for(timeout=15000)
+            page.get_by_text("已连接服务器遥控目录：54 类指令", exact=False).wait_for(timeout=15000)
             assert page.locator("#continuousOperation option").count() == 54
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
@@ -877,6 +877,7 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
                     'propulsion.burn_permitted': 1,
                     'propulsion.burn_request_status': 2,
                     'propulsion.burn_active': 1,
+                    'propulsion.thruster_count': 2,
                     'propulsion.total_thrust_n': 0.08,
                     'propulsion.fuel_mass_kg': 0.999,
                 },

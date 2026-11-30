@@ -572,7 +572,7 @@
     "reaction_wheel": {
       "name": "反作用轮组",
       "classification": "physical",
-      "source_blob": "4889c42c00762dd66651e2a5c03ccc28a8d6b2c6",
+      "source_blob": "a9ec4ab31c378902ac551c2a3ca775ffdec059c0",
       "parameters": [
         [
           "physics_backend",
@@ -653,6 +653,118 @@
           "number",
           "trace",
           "反作用轮1"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_1",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮2"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_1",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮2"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_2",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮3"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_2",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮3"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_3",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮4"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_3",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮4"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_4",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮5"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_4",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮5"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_5",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮6"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_5",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮6"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_6",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮7"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_6",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮7"
+        ],
+        [
+          "adcs.reaction_wheel.command_torque_nm_7",
+          "指令力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮8"
+        ],
+        [
+          "adcs.reaction_wheel.applied_torque_nm_7",
+          "实际电机力矩",
+          "N*m",
+          "number",
+          "trace",
+          "反作用轮8"
         ],
         [
           "adcs.reaction_wheel.applied_torque_nm_0",

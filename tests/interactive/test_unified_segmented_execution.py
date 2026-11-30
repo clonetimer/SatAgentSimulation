@@ -104,11 +104,34 @@ def test_default_whole_spacecraft_context_remains_persistent_between_external_ad
 
     single = UnifiedNativeRuntime(config).run()
     assert [row["time_s"] for row in rows] == [row["time_s"] for row in single.trace_rows]
+    # The realtime graph records the readiness and command state of installed devices.
+    live_device_fields = {
+        "adcs.imu_1.sample_age_s", "adcs.imu_1.sample_time_s",
+        "comm.radio.eligible_station_count", "comm.radio.visible_station_count",
+        "comm.transmitter.mode_code",
+    }
+    for prefix, fields in (
+        ("adcs.star_tracker_1", "sample_age_s sample_time_s sun_excluded sun_separation_deg valid"),
+        ("comm.transmitter", "startup_elapsed_s startup_powered startup_ready startup_requested"),
+        ("eps.pdu", "adcs_min_soc comm_min_soc heater_min_soc payload_min_soc recovery_delay_s "
+         "recovery_off_mask recovery_order_code recovery_waiting_code shed_order_code shed_order_override"),
+        ("ground_station.station_1", "available has_access reception_end_s reception_mode_code reception_start_s"),
+    ):
+        live_device_fields.update(f"{prefix}.{field}" for field in fields.split())
+    for kind in ("imu", "mag", "css", "star"):
+        live_device_fields.update(f"adcs.sensor_timing.{kind}.1.{field}" for field in (
+            "last_output_s", "period_s", "reset_count", "sample_time_s", "valid",
+        ))
+    for kind in ("imu_accel", "imu_gyro", "mag", "css", "star"):
+        live_device_fields.update(f"adcs.sensor_calibration.{kind}.1.{axis}"
+                                  for axis in ("x" if kind == "css" else "xyz"))
+    for node in ("electronics", "payload"):
+        live_device_fields.update(f"thermal.radiator.{node}.{field}" for field in ("deployable", "mode_code"))
     for left, right in zip(rows, single.trace_rows, strict=True):
-        assert left.keys() == right.keys()
+        assert left.keys() == right.keys() | live_device_fields
         for field in ("status", "completed_steps", "remaining_steps", "total_steps"):
             assert left[f"mission.timeline.{field}"] == right[f"mission.timeline.{field}"] == 0
-        for key in left:
+        for key in right:
             if isinstance(left[key], float):
                 assert left[key] == pytest.approx(right[key], rel=1e-10, abs=1e-10)
             else:
