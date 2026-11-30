@@ -131,6 +131,13 @@ def test_native_interactive_session_owns_tc_ledger_parent_and_graph_in_child(tmp
         session.prepare()
         assert runtime.child_pid not in {None, os.getpid()}
         cmd = _tc(spec, revision=session.revision)
+        missing_limiter = cmd.model_copy(update={
+            "command_id": "unconfigured-payload-limiter",
+            "operation": "eps.branch.limit.set",
+            "target": "whole_spacecraft",
+            "parameters": {"branch": "payload", "limit_w": 2.0},
+        })
+        assert session.submit_command(missing_limiter).state is CommandState.QUEUED
         assert session.submit_command(cmd).state is CommandState.QUEUED
         session.start()
         deadline = time.monotonic() + 30.
@@ -139,6 +146,10 @@ def test_native_interactive_session_owns_tc_ledger_parent_and_graph_in_child(tmp
             assert time.monotonic() < deadline, "native worker failed to make progress"
             time.sleep(.02)
         session.pause()
+        failure = session.command_acks(missing_limiter.command_id)[-1]
+        assert failure.state is CommandState.FAILED
+        assert failure.reason_code == "COMMAND_APPLY_FAILED"
+        assert "payload 支路未配置可遥控的功率限制器" in failure.detail
         assert session.command_acks(cmd.command_id)[-1].state is CommandState.ACKED
         session.stop()
         assert session.wait(10.)
@@ -146,7 +157,9 @@ def test_native_interactive_session_owns_tc_ledger_parent_and_graph_in_child(tmp
         assert runtime.last_reap is not None
         assert runtime.last_reap["exitcode"] == 0
         assert session.snapshot().archive_status == "SEALED"
-        assert list(SessionWorkspace.iter_hash_chain(ws.commands_path))[-1]["ack"]["state"] == "ACKED"
+        receipts = [row["ack"] for row in SessionWorkspace.iter_hash_chain(ws.commands_path)]
+        assert failure.model_dump(mode="json") in receipts
+        assert receipts[-1]["state"] == "ACKED"
     finally:
         if session.state not in (SessionState.COMPLETED, SessionState.FAILED, SessionState.ABORTED):
             session.abort()

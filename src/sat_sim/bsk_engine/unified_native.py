@@ -15,6 +15,7 @@ from typing import Any, Mapping
 import numpy as np
 
 from sat_sim.adapter_base import SimulationResult
+from sat_sim.interactive.runtime import CommandExecutionRejected
 from sat_sim.task_validator import ValidationIssue
 from sat_sim.fault_environment import BSKRLStyleFaultAdapter
 from integration.resource_feedback import (
@@ -3699,16 +3700,16 @@ class UnifiedNativeRuntime:
                 whole_modules["gate"].min_soc = nominal_min_soc if bool(parameters["enabled"]) else 0.0
             elif operation == "eps.branch.limit.set":
                 if cfg.adcs_only:
-                    raise ValueError("支路功率限值指令需要整星实时会话")
+                    raise CommandExecutionRejected("支路功率限值指令需要整星实时会话")
                 branch = str(parameters["branch"])
                 limit_w = float(parameters["limit_w"])
                 if branch not in {"bus", "adcs", "payload", "comm", "heater"}:
-                    raise ValueError("未知的配电支路")
+                    raise CommandExecutionRejected("未知的配电支路")
                 if not math.isfinite(limit_w) or not 0.0 <= limit_w <= 500.0:
-                    raise ValueError("支路功率限值须在 0～500 W 范围内")
+                    raise CommandExecutionRejected("支路功率限值须在 0～500 W 范围内")
                 limiter = whole_modules.get("branch_limiters", {}).get(branch)
                 if limiter is None:
-                    raise ValueError(f"{branch} 支路未配置可遥控的功率限制器")
+                    raise CommandExecutionRejected(f"{branch} 支路未配置可遥控的功率限制器")
                 limiter.limit = limit_w
                 cfg.values.setdefault("pdu_branch_power_limits_w", {})[branch] = limit_w
             elif operation == "thermal.heater.control.set":
@@ -4012,7 +4013,10 @@ class UnifiedNativeRuntime:
                 if stop_time_s <= previous_stop_s or (not cfg.interactive_unbounded and stop_time_s > cfg.duration_s):
                     raise ValueError("controlled execution stop must increase and remain within duration_s")
                 for command in cfg.execution_controller.take_commands():
-                    apply_interactive_command(command, previous_stop_s, stop_time_s - previous_stop_s)
+                    try:
+                        apply_interactive_command(command, previous_stop_s, stop_time_s - previous_stop_s)
+                    except CommandExecutionRejected as exc:
+                        cfg.execution_controller.record_command_rejection(command.command_id, str(exc))
                 sim.ConfigureStopTime(macros.sec2nano(stop_time_s))
                 sim.ExecuteSimulation()
                 if interactive_one_shot["reset_instrument_rate"]:

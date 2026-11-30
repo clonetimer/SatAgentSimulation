@@ -3,9 +3,10 @@ from __future__ import annotations
 import pytest
 
 from sat_sim.bsk_engine.unified_native import WHOLE_UNIFIED_CAPABILITY_ID, UnifiedRuntimeConfig
-from sat_sim.interactive.manager import InteractiveSession
-from sat_sim.interactive.models import ActorRole, CommandState, InteractiveSessionSpec, Telecommand
+from sat_sim.interactive.manager import InteractiveSession, InteractiveSessionManager
+from sat_sim.interactive.models import ActorRole, CommandState, InteractiveSessionSpec, SessionState, Telecommand
 from sat_sim.interactive.unified_runtime import UnifiedPersistentRuntime
+from sat_sim.interactive.workspace import SessionWorkspace
 
 
 def _config(duration_s: float = 2.0) -> UnifiedRuntimeConfig:
@@ -32,6 +33,43 @@ def _fault(operation: str, target: str, fault_id: str, severity: float = 1.0) ->
     return _command(operation, target, {"fault_id": fault_id, "severity": severity}, f"fault-{fault_id}").model_copy(
         update={"actor_role": ActorRole.FAULT_OPERATOR}
     )
+
+
+def test_unconfigured_power_limiter_fails_only_its_command_and_archives_telemetry(tmp_path):
+    from dataclasses import replace
+
+    config = replace(_config(2.0), values={"pdu_branch_power_limits_w": {"adcs": 50.0}})
+    spec = InteractiveSessionSpec(
+        session_id="adapter-session", capability_id=WHOLE_UNIFIED_CAPABILITY_ID,
+        task_spec={}, quantum_s=0.5, paced=False, max_sim_time_s=2.0,
+    )
+    manager = InteractiveSessionManager(enabled=True, workspace_root=tmp_path)
+    session = manager.create(spec, UnifiedPersistentRuntime(config), end_time_s=2.0)
+    session.prepare()
+    missing = _command(
+        "eps.branch.limit.set", "whole_spacecraft", {"branch": "payload", "limit_w": 2.0}, "missing-limiter",
+    )
+    valid = _command(
+        "eps.branch.limit.set", "whole_spacecraft", {"branch": "adcs", "limit_w": 4.0}, "existing-limiter",
+    )
+    for command in (missing, valid):
+        assert session.submit_command(command).state is CommandState.QUEUED
+    session.start()
+    assert session.wait(10.0)
+    assert session.state is SessionState.COMPLETED
+    failed = session.command_acks(missing.command_id)[-1]
+    assert failed.state is CommandState.FAILED
+    assert failed.reason_code == "COMMAND_APPLY_FAILED"
+    assert "payload 支路未配置可遥控的功率限制器" in failed.detail
+    assert session.command_acks(valid.command_id)[-1].state is CommandState.ACKED
+    workspace = tmp_path / spec.session_id
+    assert SessionWorkspace.inspect(workspace).valid
+    acks = SessionWorkspace.inspect_hash_chain(workspace / "command_events.jsonl")
+    assert failed.model_dump(mode="json") in [row["ack"] for row in acks]
+    frames = SessionWorkspace.inspect_hash_chain(workspace / "telemetry.jsonl")
+    last = [row["frame"] for row in frames if row["frame"]["stream"] == "runtime.trace"][-1]
+    assert last["sim_time_s"] == 2.0
+    assert last["values"]["eps.pdu.adcs_limit_w"] == 4.0
 
 
 def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_inputs() -> None:

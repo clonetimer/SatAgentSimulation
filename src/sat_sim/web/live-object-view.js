@@ -1069,7 +1069,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       ?' · 预定 '+last.execute_at_sim_time_s.toFixed(2)+' s':'';
     const time=last.state==='ACKED'&&Number.isFinite(last.sim_time_s)?' · 实际 '+last.sim_time_s.toFixed(2)+' s':'';
     write(receipt,'回执 · '+last.title+' · '+state+scheduled+time);
-    write(effect,actual(last));
+    write(effect,last.state==='FAILED'?(last.detail||last.reason_code||''):actual(last));
   }
   openButton.onclick=()=>{render();dialog.showModal();picker.focus()};
   dialog.querySelector('[data-close-command]').onclick=()=>dialog.close();
