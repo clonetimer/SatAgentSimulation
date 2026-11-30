@@ -10,6 +10,8 @@ class InstalledLoadDrive(sysModel.SysModel):
         self.ModelTag = "project_installed_load_drive"
         self.config = config
         self.sink = sink
+        self.requested = True
+        self.enabled = False
         self.mode = mode
         self.branch_status = messaging.DeviceStatusMsgReader()
         self.mode_status = messaging.DeviceStatusMsgReader()
@@ -24,15 +26,20 @@ class InstalledLoadDrive(sysModel.SysModel):
     def Reset(self, now):  # noqa: N802
         self.previous_ns = now
         self.enabled_since_ns = None
+        self.enabled = False
         self.sink.nodePowerOut = 0.
+
+    def recorder(self, period):
+        return self.logger(("requested", "enabled"), period)
 
     def UpdateState(self, now):  # noqa: N802
         start_ns = self.previous_ns
         self.previous_ns = now
-        enabled = self.config.branch == "bus" or (
+        branch_enabled = self.config.branch == "bus" or (
             self.branch_status.isWritten() and self.branch_status().deviceStatus == 1
         )
-        if not enabled:
+        self.enabled = self.requested and branch_enabled
+        if not self.enabled:
             self.enabled_since_ns = None
             self.sink.nodePowerOut = 0.
             return

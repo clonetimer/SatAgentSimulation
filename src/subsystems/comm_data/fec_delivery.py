@@ -10,6 +10,7 @@ from components.transmitter.fec import TAIL_BITS
 from components.transmitter.modcod import PROFILES
 from .ground_packet_receiver import COUNTERS as RECEIVER_COUNTERS, DETAILS as RECEIVER_DETAILS, GroundPacketReceiver
 from .packet_waveform import decode_packet
+from .installed_queues import InstalledStorageQueues
 
 
 COUNTERS = (
@@ -34,6 +35,7 @@ class Packet:
     sequence: int
     retries: int = 0
     resolved: bool = False
+    queue_index: int | None = None
 
 
 from .configuration import delivery_settings  # noqa: F401
@@ -68,6 +70,7 @@ class FecPacketDownlink(sysModel.SysModel):
         super().__init__()
         self.ModelTag = "fecPacketDownlink"
         self.storage = storage
+        self.queue_storage = storage if isinstance(storage, InstalledStorageQueues) else None
         self.reader = getattr(storage, "readStorageOutMsg", storage.storageUnitDataOutMsg)
         self.data_name = data_name
         self.request_bps = request_bps
@@ -192,7 +195,10 @@ class FecPacketDownlink(sysModel.SysModel):
         if event == "ack":
             self._apply_window(advertisement, time)
             self._resolve(packet)
-            self.unsettled_acks += 1
+            if self.queue_storage is not None:
+                self.queue_storage.acknowledge_packet(packet.queue_index)
+            else:
+                self.unsettled_acks += 1
             return 1, 0
         if event != "expired" and packet.retries < self.retries:
             packet.retries += 1
@@ -202,6 +208,8 @@ class FecPacketDownlink(sysModel.SysModel):
             # An unconfirmed copy remains in storage, but cannot be offered under a new
             # sequence after it has already reached the ground.
             self.retained_received_packets += 1
+        elif self.queue_storage is not None:
+            self.queue_storage.release_packet(packet.queue_index)
         self._notify_window_change(time)
         self._resolve(packet)
         return 0, 1
@@ -212,7 +220,7 @@ class FecPacketDownlink(sysModel.SysModel):
             self.retransmitted_packets += 1
             self._record("retransmission", cursor, packet)
             return packet
-        if len(self.window) < self.window_size and self.unresolved < slots:
+        if len(self.window) < self.window_size and self._can_admit(slots):
             if self.flow_control and self.next_sequence > self.advertised_window_right_sequence:
                 if not self.flow_paused:
                     self.flow_paused = 1
@@ -221,12 +229,20 @@ class FecPacketDownlink(sysModel.SysModel):
                     if self.probe_interval:
                         self.probe_due = cursor + self.probe_interval
                 return None
-            packet = Packet(self.next_sequence)
+            queue_index = self.queue_storage.reserve_packet() if self.queue_storage is not None else None
+            if self.queue_storage is None and hasattr(self.storage, "readStorageOutMsg"):
+                self.storage.consume_read_range(self.storage.read_partition, self.packet_bits)
+            packet = Packet(self.next_sequence, queue_index=queue_index)
             self.next_sequence += 1
             self.window.append(packet)
             self.unresolved += 1
             return packet
         return None
+
+    def _can_admit(self, slots):
+        if self.queue_storage is not None:
+            return self.queue_storage.packet_admission_slots > 0
+        return slots > self.unresolved and getattr(self.storage, "allows_new_packets", True)
 
     def UpdateState(self, now):
         cursor = self.previous * 1e-9
@@ -239,7 +255,8 @@ class FecPacketDownlink(sysModel.SysModel):
         if active and self.retry_window_update:
             self.retry_window_update = False
             self._notify_window_change(cursor)
-        available = max(0.0, float(self.reader.read().storageLevel))
+        available = (self.queue_storage.packet_admission_slots * self.packet_bits if self.queue_storage is not None
+                     else max(0.0, float(self.reader.read().storageLevel)))
         slots = int((available + 1e-7) // self.packet_bits)
         total = max(0.0, float(self.storage.storageUnitDataOutMsg.read().storageLevel))
         unretired_slots = int((total + 1e-7) // self.packet_bits) - self.retained_received_packets
@@ -262,7 +279,7 @@ class FecPacketDownlink(sysModel.SysModel):
             gap_deadline = self.receiver.gap_deadline
             sendable_slots = min(slots, unretired_slots - removed - self.unsettled_acks)
             next_probe = (max(cursor, self.probe_due)
-                          if active and self.flow_paused and sendable_slots > self.unresolved else math.inf)
+                          if active and self.flow_paused and self._can_admit(sendable_slots) else math.inf)
             if gap_deadline <= min(cursor, end, next_feedback, next_update):
                 self.receiver.expire_gap()
                 self._notify_window_change(gap_deadline)
@@ -281,7 +298,9 @@ class FecPacketDownlink(sysModel.SysModel):
                 confirmed, exhausted = self._receive(active)
                 delivered += confirmed
                 dropped += exhausted
-                if confirmed and slots:
+                if confirmed and self.queue_storage is not None:
+                    removed += confirmed
+                elif confirmed and slots:
                     self.unsettled_acks -= 1
                     removed += 1
                     slots -= 1
@@ -294,12 +313,12 @@ class FecPacketDownlink(sysModel.SysModel):
                 continue
             if end - cursor <= 1e-12:
                 break
-            if active and self.sending is None and slots:
+            if active and self.sending is None and (slots or self.queue_storage is not None):
                 self.sending = self._next_packet(sendable_slots, cursor)
-                if self.sending is None and self.flow_paused and sendable_slots > self.unresolved:
+                if self.sending is None and self.flow_paused and self._can_admit(sendable_slots):
                     next_probe = max(cursor, self.probe_due)
             boundary = min(end, next_feedback, gap_deadline, next_update, next_probe)
-            if not active or self.sending is None or not slots:
+            if not active or self.sending is None or (not slots and self.queue_storage is None):
                 cursor = boundary
                 continue
             portion = min((boundary - cursor) * rate, air_packet - self.progress)
@@ -343,6 +362,8 @@ class FecPacketDownlink(sysModel.SysModel):
             self.sending = None
         self.window_slots_used = len(self.window)
         self.waiting_feedback_packets = len(self.feedback)
+        if self.queue_storage is not None:
+            self.queue_storage.record_waiting_acks(entry[4].queue_index for entry in self.feedback)
         self._publish_receiver()
         self.air_bits += used
         self.delivered_packets += delivered

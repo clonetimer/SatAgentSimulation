@@ -893,6 +893,7 @@ def _build_unified_rows(
     sample_interval_s: float,
     *,
     start_index: int = 0,
+    installed_rf_power_w: float | None = None,
     altitude_reference_radius_m: float | None = None,
 ) -> list[dict[str, Any]]:
     from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
@@ -928,7 +929,6 @@ def _build_unified_rows(
     initial_primary_code = {"wheels": 1, "cmg_pyramid": 2, "magnetic_bars": 3}[initial_primary]
     switch_reason = recorder_map.get("actuator_switch_reason")
     switch_times = switch_reason.timesWritten() if switch_reason is not None else ()
-    carrier_hz = _downlink_carrier_hz(cfg.values) if not cfg.adcs_only else None
     for index in range(start_index, len(times)):
         nanos = times[index]
         state = recorder_map["state"]
@@ -1093,11 +1093,18 @@ def _build_unified_rows(
         if "mag_2" in recorder_map:
             for axis, value in zip("xyz", recorder_map["mag_2"].tam_S[index]):
                 row[f"adcs.magnetometer_2.field_sensor_t_{axis}"] = float(value)
+        for unit in range(4 if cfg.values.get("rw_configuration") == "pyramid_4" else 3):
+            row[f"adcs.rw.operating_speed_limit_rad_s_{unit}"] = float(
+                recorder_map["rw_operating_speed_limit"].wheelSpeeds[index][unit])
+            row[f"adcs.rw.axial_momentum_nms_{unit}"] = float(
+                recorder_map["rw_operating_momentum"].wheelSpeeds[index][unit])
         if "cmg_motion" in recorder_map:
             motion = recorder_map["cmg_motion"]
             for unit in range(4):
                 row[f"adcs.cmg.gimbal_angle_rad_{unit}"] = float(motion.gimbalAngles[index][unit])
                 row[f"adcs.cmg.gimbal_rate_rad_s_{unit}"] = float(motion.gimbalRates[index][unit])
+                row[f"adcs.cmg.drive_limit_rad_s_{unit}"] = float(recorder_map["cmg_drive_limit"].gimbalRates[index][unit])
+                row[f"adcs.cmg.home_status_{unit}"] = int(recorder_map[f"cmg_home_{unit}"].deviceStatus[index])
             for axis, value in zip("xyz", recorder_map["cmg_torque"].torqueRequestBody[index]):
                 row[f"adcs.cmg.body_torque_nm_{axis}"] = float(value)
         if "bar_torque" in recorder_map:
@@ -1109,9 +1116,27 @@ def _build_unified_rows(
         if "star_2_raw" in recorder_map:
             for component, value in enumerate(recorder_map["star_2_raw"].qInrtl2Case[index]):
                 row[f"adcs.star_tracker_2.q{component}"] = float(value)
+        for kind, count_key in (("imu", "installed_imus"), ("star", "installed_star_trackers"),
+                                ("mag", "installed_magnetometers"), ("css", "installed_sun_sensors")):
+            status = int(recorder_map["sensor_route_" + kind].deviceStatus[index])
+            prefix = "adcs.sensor_route." + kind + "."
+            row.update({prefix + key: value for key, value in (
+                ("count", cfg.values.get(count_key, 1)), ("enabled_mask", status & 3),
+                ("used_mask", (status >> 2) & 3), ("preferred", status >> 4),
+            )})
+        for axis, field in zip("xyz", recorder_map["sensor_route_mag_field"].tam_S[index]):
+            row["adcs.sensor_route.mag.field_body_tesla_" + axis] = float(field)
+        for name in ("enabled", "active"):
+            if (log := recorder_map.get("magnetic_unloading_" + name)) is not None:
+                row["adcs.magnetic_unloading." + name] = int(log.deviceStatus[index])
+        if "magnetic_unloading_enabled" in recorder_map:
+            axial = [row[f"adcs.rw.axial_momentum_nms_{i}"] for i in range(len(rw_axes))]
+            row["adcs.magnetic_unloading.momentum_norm_nms"] = float(np.linalg.norm(axial @ np.asarray(rw_axes)))
         if "bar_command" in recorder_map:
             for axis, dipole in zip("xyz", recorder_map["bar_command"].mtbDipoleCmds[index]):
                 row[f"adcs.magnetic_bars.dipole_am2_{axis}"] = float(dipole)
+            for unit, limit in enumerate(recorder_map["bar_drive_limit"].mtbDipoleCmds[index][:3]):
+                row[f"adcs.magnetic_bars.drive_limit_am2_{unit}"] = float(limit)
         if "srp_force" in recorder_map:
             srp_n = np.asarray(recorder_map["srp_force"].forceExternal_N[index], dtype=float).reshape(3)
             sun_n = np.asarray(recorder_map["sun_ephemeris"].PositionVector[index], dtype=float).reshape(3)
@@ -1242,6 +1267,10 @@ def _build_unified_rows(
         row["event.active_effects"] = ",".join(active_effects)
         row["adcs.event.active_effects"] = row["event.active_effects"]
         if not cfg.adcs_only:
+            native_tx_antenna = recorder_map["native_tx_antenna"]
+            carrier_hz = float(native_tx_antenna.frequency[index])
+            configured_rf_power_w = float(native_tx_antenna.P_Tx[index])
+            tx_enabled = int(recorder_map["comm_tx_status"].deviceStatus[index])
             battery = recorder_map["battery"]
             storage = recorder_map["storage"]
             native_link = recorder_map["native_link_budget"]
@@ -1253,10 +1282,32 @@ def _build_unified_rows(
                 flow = recorder_map["battery_power_flow"]
                 for field in ("terminal_power_w", "rejected_charge_w", "unserved_demand_w"):
                     row[f"eps.battery.{field}"] = float(getattr(flow, field)[index])
+                for field in ("charge_limit_w", "discharge_limit_w"):
+                    value = float(getattr(flow, field)[index])
+                    row[f"eps.battery.{field}"] = value if math.isfinite(value) else None
+            if (tracker := recorder_map.get("solar_tracker")) is not None:
+                row["eps.solar_tracker.tracking"] = int(tracker.tracking[index])
+                row["eps.solar_tracker.slew_rate_rad_s"] = float(tracker.slew_rate_rad_s[index])
+                alignment = float(tracker.sun_alignment_cos[index])
+                row["eps.solar_tracker.sun_alignment_cos"] = alignment if alignment >= -1.0 else None
+                for axis, value in zip("xyz", tracker.normal_b[index]):
+                    row[f"eps.solar_tracker.normal_b_{axis}"] = float(value)
             row.update(branch_power_trace(recorder_map, index))
+            if (recovery := recorder_map.get("pdu_recovery")) is not None:
+                for key in ("recovery_order_code", "recovery_delay_s", "recovery_waiting_code", "recovery_off_mask",
+                            "shed_order_code", "shed_order_override", "adcs_min_soc", "heater_min_soc",
+                            "comm_min_soc", "payload_min_soc"):
+                    row[f"eps.pdu.{key}"] = float(getattr(recovery, key)[index])
+            if (drive := recorder_map.get("installed_load_drive")) is not None:
+                row["eps.power_sink.requested"] = int(drive.requested[index])
+                row["eps.power_sink.enabled"] = int(drive.enabled[index])
             payload_active = int(recorder_map["payload_status"].deviceStatus[index])
             timing_log = recorder_map.get("payload_sensor_acquisition", recorder_map.get("payload_observation_timing"))
             if timing_log is not None:
+                row["payload.instrument.control_mode_code"] = int(timing_log.control_mode_code[index])
+                row["payload.instrument.powered"] = int(timing_log.instrument_powered[index])
+                row["payload.sensor.frame_rate_hz"] = float(timing_log.frame_rate_hz[index])
+                row["payload.sensor.integration_time_s"] = float(timing_log.integration_time_s[index])
                 row["payload.observation_phase"] = int(timing_log.phase[index])
                 row["payload.observation_duty"] = float(timing_log.duty[index])
                 row["payload.observation_expected_power_w"] = float(timing_log.average_power_w[index])
@@ -1265,6 +1316,11 @@ def _build_unified_rows(
                     row["payload.sensor.off_axis_deg"] = float(timing_log.sensor_angle_deg[index])
                     row["payload.sensor.target_in_fov"] = bool(timing_log.sensor_in_view[index])
                     row["payload.sensor.cumulative_frames"] = int(timing_log.frames[index])
+                    row["payload.sensor.sequence.status_code"] = int(timing_log.sequence_status[index])
+                    row["payload.sensor.sequence.target_frames"] = int(timing_log.sequence_target_frames[index])
+                    row["payload.sensor.sequence.acquired_frames"] = int(timing_log.sequence_acquired_frames[index])
+                    stopped_s = float(timing_log.sequence_stopped_s[index])
+                    row["payload.sensor.sequence.stopped_s"] = stopped_s if stopped_s >= 0 else None
             downlink_active = int(recorder_map["downlink_status"].deviceStatus[index])
             row.update({
                 "eps.solar_array_power_w": float(recorder_map["panel"].netPower[index]),
@@ -1312,10 +1368,13 @@ def _build_unified_rows(
                 "comm.native_cnr": max(float(native_link.CNR1[index]), float(native_link.CNR2[index])),
                 "comm.link_budget.carrier_frequency_hz": carrier_hz,
                 "comm.link_budget.free_space_path_loss_db": free_space_path_loss_db(link_range_m, carrier_hz)
-                    if math.isfinite(link_range_m) and link_range_m > 0 else None,
+                    if math.isfinite(link_range_m) and link_range_m > 0 and carrier_hz > 0 else None,
                 "comm.gated_cnr": max(float(recorder_map["gated_link_budget"].CNR1[index]), float(recorder_map["gated_link_budget"].CNR2[index])),
                 "comm.active": int(recorder_map["downlink_handling"].linkActive[index]),
-                "comm.tx_enabled": int(recorder_map["comm_tx_status"].deviceStatus[index]),
+                "comm.tx_enabled": tx_enabled,
+                "comm.transmitter.configured_rf_power_w": configured_rf_power_w,
+                "comm.transmitter.actual_rf_power_w": configured_rf_power_w if tx_enabled else 0.0,
+                "comm.transmitter.installed_rf_power_w": installed_rf_power_w,
                 "comm.idle_enabled": int(recorder_map["comm_idle_status"].deviceStatus[index]),
                 "comm.downlink_bps": max(float(recorder_map["downlink_handling"].deliveredDataRate[index]), 0.0),
                 "comm.downlink_rate_bps": max(float(recorder_map["downlink_handling"].deliveredDataRate[index]), 0.0),
@@ -1353,11 +1412,29 @@ def _build_unified_rows(
                 row.update(antenna_trace(radio_log, index))
                 row.update(station_trace(radio_log, index))
                 row["comm.geometric_access"] = int(radio_log.visible_station_count[index] > 0)
+            if (mount := recorder_map.get("antenna_mount")) is not None:
+                row["comm.antenna.mount.tracking"] = bool(mount.tracking[index])
+                for name in ("off_boresight_deg", "slew_rate_deg_s", "travel_deg"):
+                    value = float(getattr(mount, name)[index])
+                    row[f"comm.antenna.mount.{name}"] = value if math.isfinite(value) else None
             station_selection = recorder_map.get("ground_station_selector")
             selected_station = int(station_selection.selected_station[index]) if station_selection is not None else int(
                 bool(recorder_map["ground_access"].hasAccess[index])
             )
             row["comm.radio.selected_station"] = selected_station
+            row["comm.radio.requested_station"] = (
+                int(station_selection.requested_station[index]) if station_selection is not None else 0
+            )
+            row["comm.radio.station_count"] = (
+                int(station_selection.station_count[index]) if station_selection is not None else 1
+            )
+            if station_selection is not None:
+                from subsystems.comm_data.installed_radio import station_trace
+
+                row.update(station_trace(station_selection, index))
+                row["comm.geometric_access"] = int(station_selection.visible_station_count[index] > 0)
+                row["comm.radio.visible_station_count"] = int(station_selection.visible_station_count[index])
+                row["comm.radio.eligible_station_count"] = int(station_selection.eligible_station_count[index])
             # The selector forwards site 1's position when no station is eligible.
             # Keep it out of the public telemetry until a station is selected.
             position = recorder_map["selected_ground_state"].r_LN_N[index] if selected_station else (None, None, None)
@@ -1366,11 +1443,17 @@ def _build_unified_rows(
             if "rf_margin" in recorder_map:
                 from components.link_budget.margin import margin_trace
                 from components.transmitter.modcod import modcod_trace
-                row.update(margin_trace(recorder_map["rf_margin"], index))
+                margin_log = recorder_map["rf_margin"]
+                row.update(margin_trace(margin_log, index))
+                required_ebn0_db = float(margin_log.required_ebn0_db[index])
+                row["comm.link_budget.required_ebn0_db"] = required_ebn0_db if math.isfinite(required_ebn0_db) else None
+                row["comm.link_budget.minimum_margin_db"] = float(margin_log.minimum_margin_db[index])
+                row["comm.link_budget.threshold_override"] = bool(margin_log.threshold_override[index])
                 row.update(modcod_trace(recorder_map["rf_margin"], index))
-                if cfg.values.get("rf_transmitter_startup_delay_s") is not None:
+                if hasattr(recorder_map["rf_margin"], "transmitter_mode_code"):
                     from components.transmitter.startup import startup_trace
                     row.update(startup_trace(recorder_map["rf_margin"], index))
+                    row["comm.transmitter.mode_code"] = int(recorder_map["rf_margin"].transmitter_mode_code[index])
             if "fec_delivery" in recorder_map:
                 from subsystems.comm_data.fec_delivery import delivery_trace
                 row.update(delivery_trace(recorder_map["fec_delivery"], index, row["data.storage_bits"]))
@@ -1379,9 +1462,9 @@ def _build_unified_rows(
 
                 row.update({f"comm.storage.partition_{n}.stored_bits": float(bits)
                             for n, bits in enumerate(storage.storedData[index], 1)})
-                row.update({field: float(getattr(ledger, attr)[index])
-                            for field, attr in (*storage_counter_fields(len(storage.storedData[index])),
-                                                *STORAGE_TOTAL_FIELDS)})
+                for field, attr in (*storage_counter_fields(len(storage.storedData[index])), *STORAGE_TOTAL_FIELDS):
+                    value = float(getattr(ledger, attr)[index])
+                    row[field] = None if "_range_" in attr and value < 0 else value
             if cfg.values.get("storage_queue_routes"):
                 from subsystems.comm_data.installed_queues import queue_counter_fields
                 packet_mode = cfg.values.get("storage_queue_packet_size_bits") is not None
@@ -1427,17 +1510,21 @@ def _build_unified_rows(
             row["eps.branch.total_power_w"] = max(
                 0.0, float(recorder_map["panel"].netPower[index]) - row["eps.net_power_w"]
             )
-            if "thermal_installed_heater_heat" in recorder_map:
-                sensor = cfg.values.get("heater_sensor_node", "battery")
-                row["thermal.heater.node_temp_k"] = float(recorder_map[f"thermal_temp_{sensor}"].temperature[index])
-                row["thermal.heater.heater_on"] = bool(recorder_map["thermal_installed_heater_on"].deviceStatus[index])
-                row["thermal.heater.power_w"] = max(0., -float(recorder_map["thermal_heater_electrical_battery"].netPower[index]))
-                row["thermal.heater.delivered_heat_w"] = max(0., -float(recorder_map["thermal_installed_heater_heat"].netPower[index]))
-                row["thermal.heater.setpoint_k"] = float(cfg.values.get("battery_heater_setpoint_k", 286.0))
-                row["thermal.heater.hysteresis_k"] = float(
-                    cfg.values.get("battery_heater_hysteresis_k", 2.0 * cfg.values.get("heater_deadband_k", 2.5))
-                )
-                row["thermal.heater.max_power_w"] = float(cfg.values.get("battery_heater_power_w", 12.0))
+            for key, recorder in recorder_map.items():
+                if key.startswith("thermal_radiator_control_"):
+                    name = key.removeprefix("thermal_radiator_control_")
+                    row[f"thermal.radiator.{name}.deployable"] = int(recorder.deployable[index])
+                    row[f"thermal.radiator.{name}.mode_code"] = int(recorder.control_mode_code[index])
+                if not key.startswith("thermal_heater_loop_"):
+                    continue
+                circuit = key.removeprefix("thermal_heater_loop_")
+                fields = ("sensor_code", "target_code", "mode_code", "heater_on", "node_temp_k",
+                          "setpoint_k", "hysteresis_k", "max_power_w", "power_w", "delivered_heat_w")
+                for field, sampled in zip(fields, recorder.control_sample[index]):
+                    value = bool(sampled) if field == "heater_on" else float(sampled)
+                    row[f"thermal.heater_loop.{circuit}.{field}"] = value
+                    if circuit == "battery":
+                        row[f"thermal.heater.{field}"] = value
             battery_flow = recorder_map["thermal_flow_battery"]
             battery_heat_bridge = recorder_map.get("thermal_flow_battery_bridge")
             heater_heat = float(battery_heat_bridge.last_heater_heat_w[index]) if battery_heat_bridge is not None else 0.0
@@ -1463,15 +1550,17 @@ def _build_unified_rows(
                         rating = float(thruster_rec.maxThrust[index])
                         factor = float(thruster_rec.thrustForce[index]) / rating if rating > 0. else 0.
                     thrust_factors.append(factor)
+                command_widths = recorder_map["propulsion_burn_command"].OnTimeRequest[index]
+                authorized_mask = int(recorder_map["propulsion_authorization"].deviceStatus[index])
                 row.update({
                     "propulsion.enabled": 1,
                     "propulsion.burn_active": int(recorder_map["propulsion_burn_status"].deviceStatus[index]),
                     "propulsion.burn_permitted": int(recorder_map["propulsion_permission"].deviceStatus[index]),
                     "propulsion.burn_request_status": int(recorder_map["propulsion_manual_request_status"].deviceStatus[index]),
-                    "propulsion.thruster_count": int(cfg.values.get("propulsion_thruster_count", 2)),
+                    "propulsion.thruster_count": len(thrust_forces),
                     "propulsion.min_pulse_s": float(cfg.values.get("propulsion_min_pulse_s", 0.05)),
                     "propulsion.burn_command_on_time_s": max(
-                        (float(value) for value in list(recorder_map["propulsion_burn_command"].OnTimeRequest[index])),
+                        (float(value) for value in command_widths),
                         default=0.0,
                     ),
                     "propulsion.nominal_burn_command_on_time_s": max(
@@ -1493,7 +1582,14 @@ def _build_unified_rows(
                     "propulsion.thrust_force_n_0": thrust_forces[0] if thrust_forces else 0.0,
                     "propulsion.thrust_force_n_1": thrust_forces[1] if len(thrust_forces) > 1 else 0.0,
                 })
+                if "propulsion_feed_status" in recorder_map:
+                    row["propulsion.fuel_tank.feed_open"] = bool(
+                        recorder_map["propulsion_feed_status"].deviceStatus[index]
+                    )
                 for thruster_index, factor in enumerate(thrust_factors):
+                    row[f"propulsion.thruster_authorized_{thruster_index}"] = int(bool(authorized_mask & (1 << thruster_index)))
+                    row[f"propulsion.thruster_command_on_time_s_{thruster_index}"] = float(command_widths[thruster_index])
+                    row[f"propulsion.thrust_force_n_{thruster_index}"] = thrust_forces[thruster_index]
                     row[f"propulsion.thrust_factor_{thruster_index}"] = factor
                     row[f"propulsion.electrical_power_w_{thruster_index}"] = max(
                         0.0, -float(recorder_map[f"propulsion_power_{thruster_index}"].netPower[index]),
@@ -1510,6 +1606,24 @@ def _build_unified_rows(
                 for metric in ("sample_time_s", "sample_age_s"):
                     value = float(getattr(timing, metric)[index])
                     row[f"adcs.imu_{unit}.{metric}"] = value if value >= 0 else None
+                prefix = f"adcs.sensor_timing.imu.{unit}."
+                for key in ("period_s", "sample_time_s", "last_output_s", "reset_count", "valid"):
+                    row[prefix + key] = float(getattr(timing, key)[index])
+            for kind in ("mag", "css"):
+                if (timing := recorder_map.get(f"{kind}_timing_{unit}")) is not None:
+                    prefix = f"adcs.sensor_timing.{kind}.{unit}."
+                    for key in ("period_s", "sample_time_s", "last_output_s", "reset_count", "valid"):
+                        row[prefix + key] = float(getattr(timing, key)[index])
+            for kind, channels in (("imu", ("imu_gyro", "imu_accel")), ("mag", ("mag",)), ("css", ("css",))):
+                calibration_record = recorder_map.get(f"{kind}_timing_{unit}")
+                if calibration_record is None:
+                    continue
+                calibration = calibration_record.applied_calibration[index]
+                for offset, channel in enumerate(channels):
+                    axes = "x" if channel == "css" else "xyz"
+                    for axis, value in zip(axes, calibration[3 * offset:3 * offset + 3]):
+                        row[f"adcs.sensor_calibration.{channel}.{unit}.{axis}"] = float(
+                            value * (1e6 if channel == "mag" else 1.0))
             exposure_key = f"star_exposure_{unit}"
             if exposure_key in recorder_map:
                 exposure = recorder_map[exposure_key]
@@ -1518,6 +1632,13 @@ def _build_unified_rows(
                     row[f"adcs.star_tracker_{unit}.{metric}"] = value if value >= 0 else None
                 for metric in ("valid", "sun_excluded"):
                     row[f"adcs.star_tracker_{unit}.{metric}"] = bool(getattr(exposure, metric)[index])
+                prefix = f"adcs.sensor_timing.star.{unit}."
+                for key, source in (("period_s", "period"), ("last_output_s", "last_output_s"),
+                                    ("reset_count", "reset_count"), ("valid", "valid"),
+                                    ("sample_time_s", "sample_time_s")):
+                    row[prefix + key] = float(getattr(exposure, source)[index])
+                for axis, value in zip("xyz", exposure.applied_alignment_deg[index]):
+                    row[f"adcs.sensor_calibration.star.{unit}.{axis}"] = float(value)
         if "mission_timeline_status" in recorder_map:
             row.update({
                 "mission.timeline.status": int(recorder_map["mission_timeline_status"].deviceStatus[index]),
@@ -2180,8 +2301,10 @@ class UnifiedNativeRuntime:
             period = calibration.get("imu_measurement_period_s")
             delay = calibration.get("imu_measurement_delay_s") or 0.0
             timing = None
-            if period is not None or delay:
+            if period is not None or delay or cfg.execution_controller is not None:
                 from .imu_measurement_timing import ImuMeasurementTiming
+                # Wire an output stage at setup, so telecommands never rewire the live graph.
+                period = cfg.step_s if period is None and not delay else period
                 timing = ImuMeasurementTiming(imu.sensorOutMsg, period, delay)
                 timing_tag = f"imu_timing_{imu_index + 1}"
                 add(timing, timing_tag, "basilisk_project_native", 88)
@@ -2320,20 +2443,35 @@ class UnifiedNativeRuntime:
         mag_models = [magnetometer_model] if mag_count == 1 else [magnetometer_model, second_mag]
         mag_outputs = []
         mag_output_names = []
+        mag_timing = []
+        css_timing = []
+        from .imu_measurement_timing import MeasurementOutputTiming
+
+        def install_readout_timing(name, source_name, source, message_factory, payload_factory, calibration_field):
+            if cfg.execution_controller is None:
+                return None
+            stage = MeasurementOutputTiming(source, cfg.step_s, 0.0, message_factory, payload_factory,
+                                            calibration_fields=(calibration_field,))
+            add(stage, name, "basilisk_project_native", 83)
+            connected(source_name, name)
+            return stage
+
         for unit, sensor in enumerate(mag_models, 1):
             sensor_name = "magnetometer" if unit == 1 else "magnetometer_2"
             message_name = f"{sensor_name}.tamDataOutMsg"
             settings = installed_readout_settings(values, unit)
-            if settings is None:
-                mag_outputs.append(sensor.tamDataOutMsg)
-                mag_output_names.append(message_name)
-                continue
-            readout = MagnetometerReadout(sensor.tamDataOutMsg, settings)
-            readout_name = f"{sensor_name}_readout"
-            add(readout, readout_name, "basilisk_project_native", 84)
-            connected(message_name, readout_name)
-            mag_outputs.append(readout.output)
-            mag_output_names.append(f"{readout_name}.output")
+            output = sensor.tamDataOutMsg
+            if settings is not None:
+                readout = MagnetometerReadout(output, settings)
+                readout_name = f"{sensor_name}_readout"
+                add(readout, readout_name, "basilisk_project_native", 84)
+                connected(message_name, readout_name)
+                output, message_name = readout.output, f"{readout_name}.output"
+            stage = install_readout_timing(f"mag_timing_{unit}", message_name, output,
+                                           messaging.TAMSensorMsg, messaging.TAMSensorMsgPayload, "tam_S")
+            mag_timing.append(stage)
+            mag_outputs.append(stage.output if stage is not None else output)
+            mag_output_names.append(f"mag_timing_{unit}.output" if stage is not None else message_name)
 
         imu_fault = ImuFaultInjector(
             cfg.events,
@@ -2349,6 +2487,15 @@ class UnifiedNativeRuntime:
             imu_fault.second_imu = imu_outputs[1]
             imu_fault.second_timing = imu_timing[1]
             connected("imu_timing_2.output" if imu_timing[1] else "imu_2.sensorOutMsg", "project_imu_fault_injector")
+        imu_mounts = [imu_dcm_pb]
+        if imu_count == 2:
+            imu_mounts.append(RigidBodyKinematics.euler3212C(platform_mount))
+        imu_fault.configure_routing(selected["imu"], imu_outputs, imu_timing,
+                                    [fusion_imu_dcm @ mount.T for mount in imu_mounts])
+        for index in set(range(imu_count)) - {unit - 1 for unit in selected["imu"]}:
+            source = f"imu_timing_{index + 1}.output" if imu_timing[index] else (
+                "imu_2.sensorOutMsg" if index else "imu.sensorOutMsg")
+            connected(source, "project_imu_fault_injector")
         add(imu_fault, "project_imu_fault_injector", "basilisk_project_native", 84)
         imu_source = (f"imu_timing_{imu_primary + 1}.output" if imu_timing[imu_primary]
                       else "imu_2.sensorOutMsg" if imu_primary else "imu.sensorOutMsg")
@@ -2379,6 +2526,8 @@ class UnifiedNativeRuntime:
         star_exposures, star_outputs = [], []
         for tracker_index, tracker in enumerate(trackers):
             settings = _star_exposure_settings(values, tracker_index, cfg.step_s)
+            if settings is None and cfg.execution_controller is not None:
+                settings = (cfg.step_s, 0.0, 0.0, None)
             exposure = None
             if settings:
                 boresight = np.asarray(tracker.dcm_CB)[2].copy()
@@ -2400,6 +2549,16 @@ class UnifiedNativeRuntime:
             star_fault.second_tracker = star_outputs[1]
             star_fault.second_exposure = star_exposures[1]
             connected("star_exposure_2.output" if star_exposures[1] else "star_tracker_2.sensorOutMsg", "project_star_tracker_fault_injector")
+        tracker_mounts = [np.asarray(tracker.dcm_CB) for tracker in trackers]
+        star_fault.configure_routing(selected["star"], star_outputs, star_exposures,
+                                     [fusion_star_dcm @ mount.T for mount in tracker_mounts],
+                                     [mount[2].copy() for mount in tracker_mounts],
+                                     [math.radians(second_half_fov if i else half_fov)
+                                      for i in range(len(trackers))])
+        for index in set(range(len(trackers))) - {unit - 1 for unit in selected["star"]}:
+            source = f"star_exposure_{index + 1}.output" if star_exposures[index] else (
+                "star_tracker_2.sensorOutMsg" if index else "star_tracker.sensorOutMsg")
+            connected(source, "project_star_tracker_fault_injector")
         add(star_fault, "project_star_tracker_fault_injector", "basilisk_project_native", 84)
         if trackers:
             source = (f"star_exposure_{primary + 1}.output" if star_exposures[primary]
@@ -2430,12 +2589,21 @@ class UnifiedNativeRuntime:
         if len(selected["mag"]) == 2:
             fusion.second_mag = mag_outputs[1]
             fusion.second_mag_mount = RigidBodyKinematics.euler3212C(second_angles)
-        for unit in selected["css"] if combination not in ("imu_only", "star_imu") else ():
+        mag_mounts = [magnetometer_dcm_sb]
+        if mag_count == 2:
+            mag_mounts.append(RigidBodyKinematics.euler3212C(second_angles))
+        fusion.configure_vector_routing(mag_outputs, mag_mounts, selected["mag"], css_count, selected["css"])
+        for unit in range(1, css_count + 1):
             sensor = sun_sensor if unit == 1 else second_css
-            reader = messaging.CSSRawDataMsgReader()
-            reader.subscribeTo(sensor.cssDataOutMsg)
-            fusion.css_units.append((unit, sensor, reader))
-            connected(("coarse_sun_sensor" if unit == 1 else "coarse_sun_sensor_2") + ".cssDataOutMsg", "project_adcs_sensor_fusion")
+            name = ("coarse_sun_sensor" if unit == 1 else "coarse_sun_sensor_2") + ".cssDataOutMsg"
+            stage = install_readout_timing(f"css_timing_{unit}", name, sensor.cssDataOutMsg,
+                                           messaging.CSSRawDataMsg, messaging.CSSRawDataMsgPayload, "OutputData")
+            css_timing.append(stage)
+            if combination not in ("imu_only", "star_imu"):
+                source = stage.output if stage is not None else sensor.cssDataOutMsg
+                fusion.css_units.append((unit, sensor, source.addSubscriber()))
+                connected(f"css_timing_{unit}.output" if stage is not None else name, "project_adcs_sensor_fusion")
+        fusion.mag_timing, fusion.css_timing = mag_timing, css_timing
         if fusion.css_units:
             fusion.cssSunInMsg.subscribeTo(sun_msg)
             fusion.cssOrbitInMsg.subscribeTo(sc.scStateOutMsg)
@@ -2450,8 +2618,8 @@ class UnifiedNativeRuntime:
         add(fusion, "project_adcs_sensor_fusion", "basilisk_project_native", 80)
         connected("project_star_tracker_fault_injector.starOutMsg", "project_adcs_sensor_fusion")
         connected("project_imu_fault_injector.imuOutMsg", "project_adcs_sensor_fusion")
-        for unit in selected["mag"]:
-            connected(mag_output_names[unit - 1], "project_adcs_sensor_fusion")
+        for name in mag_output_names:
+            connected(name, "project_adcs_sensor_fusion")
         connected("magnetic_field.envOutMsgs[0]", "project_adcs_sensor_fusion")
         connected("project_sun_vector_fault_injector.vectorOutMsg", "project_adcs_sensor_fusion")
         connected("project_earth_horizon_sensor.directionOutMsg", "project_adcs_sensor_fusion")
@@ -2505,9 +2673,13 @@ class UnifiedNativeRuntime:
         actuator, cmg_installed = _attitude_actuator_setup(values)
         auto_thresholds = _automatic_actuator_thresholds(values, cmg_installed)
         actuator_router = None
-        if actuator == "magnetic_bars":
+        unloading_installed = bool(values.get("magnetic_unloading_installed", False))
+        if unloading_installed and actuator == "magnetic_bars":
+            raise ValueError("磁卸载装机需选择反作用轮或 CMG 主用")
+        bars_installed = actuator == "magnetic_bars" or unloading_installed
+        if bars_installed:
             from components.mtb.builder import bar_alignment, build_mtb_effector_bundle
-            from .project_native_modules import MagneticBarController
+            from .project_native_modules import MagneticBarController, MagneticMomentumUnloader
             limit = float(values.get("magnetic_bar_limit_am2", 0.2))
             if not 0 < limit <= 100:
                 raise ValueError("NATIVE_MAGNETIC_BAR_LIMIT_INVALID")
@@ -2521,8 +2693,9 @@ class UnifiedNativeRuntime:
             alignment = bar_alignment(values, prefix="magnetic_bar_")
             bars = build_mtb_effector_bundle(specs=[MtbSpec(tuple(axis), bound)
                                                     for axis, bound in zip(alignment.T, limits)])
-            bar_drive = MagneticBarController(controller.cmdTorqueOutMsg, mag_outputs[0], magnetometer_dcm_sb,
-                                              alignment, limits, lag_s, initial)
+            drive_model = MagneticMomentumUnloader if unloading_installed else MagneticBarController
+            bar_drive = drive_model(controller.cmdTorqueOutMsg, mag_outputs[0], magnetometer_dcm_sb,
+                                    alignment, limits, lag_s, initial)
             add(bar_drive, "magnetic_bar_controller", "basilisk_project_native", 61)
             bars.effector.mtbCmdInMsg.subscribeTo(bar_drive.command)
             bars.effector.magInMsg.subscribeTo(magnetic.envOutMsgs[0])
@@ -2552,15 +2725,35 @@ class UnifiedNativeRuntime:
             connected("project_cmg_steering.torque", "cmg_body_torque")
             connected("cmg_body_torque", "spacecraft.dynamicEffectors")
         if actuator_router is not None:
-            motor.vehControlInMsg.subscribeTo(actuator_router.wheel_request)
+            wheel_request = actuator_router.wheel_request
+            wheel_source = "primary_actuator_router.wheel_request"
             connected("mrp_feedback.cmdTorqueOutMsg", "primary_actuator_router")
-            connected("primary_actuator_router.wheel_request", "rw_motor_torque")
         elif actuator != "wheels":
             passive_wheel_request = messaging.CmdTorqueBodyMsg().write(messaging.CmdTorqueBodyMsgPayload())
-            motor.vehControlInMsg.subscribeTo(passive_wheel_request)
+            wheel_request = passive_wheel_request
+            wheel_source = None
         else:
-            motor.vehControlInMsg.subscribeTo(controller.cmdTorqueOutMsg)
-            connected("mrp_feedback.cmdTorqueOutMsg", "rw_motor_torque")
+            wheel_request = controller.cmdTorqueOutMsg
+            wheel_source = "mrp_feedback.cmdTorqueOutMsg"
+        if unloading_installed:
+            gain = float(values.get("magnetic_unloading_gain_per_s", 0.05))
+            if not 1e-6 <= gain <= 1:
+                raise ValueError("磁卸载增益须在 0.000001～1 s⁻¹ 范围内")
+
+            def unloading_permitted():
+                primary = actuator_router.primary if actuator_router is not None else actuator
+                return (primary == "wheels" and bool(values.get("adcs_control_loop_enabled", True))
+                        and values.get("adcs_control_mode", "inertial_pointing") == "inertial_pointing")
+
+            bar_drive.configure_unloading(wheel_request, rw.rwSpeedOutMsg, rw_factory.rwList.values(),
+                                          gain, unloading_permitted)
+            connected(wheel_source, "magnetic_bar_controller")
+            connected("reaction_wheels.rwSpeedOutMsg", "magnetic_bar_controller")
+            wheel_request = bar_drive.wheel_output
+            wheel_source = "magnetic_bar_controller.wheel_output"
+        motor.vehControlInMsg.subscribeTo(wheel_request)
+        if wheel_source is not None:
+            connected(wheel_source, "rw_motor_torque")
         motor.rwParamsInMsg.subscribeTo(rw_config)
         add(motor, "rw_motor_torque", "basilisk_official_native", 60)
 
@@ -2574,6 +2767,7 @@ class UnifiedNativeRuntime:
             command_deadband_nm=values.get("rw_command_deadband_nm", 0.0),
             motor_response_time_constant_s=values.get("rw_motor_response_time_constant_s", 0.0),
         )
+        rw_fault.configure_operating_limits(rw_factory.rwList.values(), cfg.step_s)
         rw_fault.commandInMsg.subscribeTo(motor.rwMotorTorqueOutMsg)
         rw_fault.speedInMsg.subscribeTo(rw.rwSpeedOutMsg)
         rw.rwMotorCmdInMsg.subscribeTo(rw_fault.commandOutMsg)
@@ -2638,6 +2832,7 @@ class UnifiedNativeRuntime:
                 panel_tracker.scStateInMsg.subscribeTo(sc.scStateOutMsg)
                 panel_tracker.sunInMsg.subscribeTo(sun_msg)
                 add(panel_tracker, "project_solar_normal_tracker", "basilisk_project_native", 57)
+                whole_modules["solar_tracker"] = panel_tracker
                 connected("spacecraft.scStateOutMsg", "project_solar_normal_tracker")
                 connected("sun_ephemeris", "project_solar_normal_tracker")
                 connected("project_solar_normal_tracker.normal_B", "solar_panel.nHat_B")
@@ -2729,6 +2924,7 @@ class UnifiedNativeRuntime:
                 add(drive, drive.ModelTag, "basilisk_project_native", 44)
                 add(installed_sink, "installed_power_load", "basilisk_official_native", 43)
                 whole_modules["installed_power_load"] = installed_sink
+                whole_modules["installed_load_drive"] = drive
                 connect_branch_power(load.branch, installed_sink)
                 if load.branch != "bus":
                     connected(f"project_eps_pdu.{load.branch}StatusOutMsg", drive.ModelTag)
@@ -2756,6 +2952,7 @@ class UnifiedNativeRuntime:
                 )
                 add(payload_timing, payload_timing.ModelTag, "basilisk_project_native", 41)
                 whole_modules["payload_observation_timing"] = payload_timing
+                pdu_requests["payload"].request_override = payload_timing.sequence_request
                 instrument.nodeStatusInMsg.subscribeTo(payload_timing.command)
                 connected("project_power_data_mode_gate.payloadStatusOutMsg", payload_timing.ModelTag)
                 connected("project_eps_pdu.payloadStatusOutMsg", payload_timing.ModelTag)
@@ -2806,6 +3003,11 @@ class UnifiedNativeRuntime:
             downlink_frequency_hz = _downlink_carrier_hz(values)
             downlink_bandwidth_hz = float(values.get("downlink_bandwidth_hz", 1.0e6))
             antenna_options = antenna_response(values, "rf_antenna_")
+            antenna_mount_enabled = bool(values.get("spacecraft_antenna_mount_enabled", False))
+            spacecraft_antenna_orientation = tuple(float(x) for x in values.get(
+                "spacecraft_antenna_orientation_b", (0.0, -0.41421356237309503, 0.0),
+            ))
+            native_pointing_loss = bool(values.get("link_pointing_loss_enabled", True))
             installed_antenna = bool(antenna_options.pattern or antenna_options.band_hz is not None or
                                      antenna_options.power_coupling != 1.)
             stations = station_configs(values)
@@ -2817,10 +3019,10 @@ class UnifiedNativeRuntime:
                 ground_frequency_hz=values.get("downlink_receiver_frequency_hz"),
                 ground_receiver=receiver,
                 bandwidth_hz=downlink_bandwidth_hz,
-                spacecraft_orientation_b=tuple(float(x) for x in values.get("spacecraft_antenna_orientation_b", (0.0, -0.41421356237309503, 0.0))),
+                spacecraft_orientation_b=spacecraft_antenna_orientation,
                 # Basilisk assumes the ground antenna is tracked. Replace its
                 # spacecraft Gaussian response only when a measured cut is supplied.
-                pointing_loss_enabled=not antenna_options.pattern and bool(values.get("link_pointing_loss_enabled", True)),
+                pointing_loss_enabled=not antenna_mount_enabled and not antenna_options.pattern and native_pointing_loss,
                 frequency_loss_enabled=bool(values.get("link_frequency_loss_enabled", True)),
                 atmospheric_attenuation_enabled=bool(values.get("link_atmospheric_attenuation_enabled", False)),
                 sun_msg=sun_msg,
@@ -2847,7 +3049,8 @@ class UnifiedNativeRuntime:
             selected_link = rf_access.link_budget_msg
             windows = station_windows(values, len(access_chains))
             receiver_bandwidths = tuple(receiver.get("bandwidth_hz") for receiver in receivers)
-            select_station = len(access_chains) > 1 or any(windows) or any(receiver_bandwidths)
+            select_station = (cfg.execution_controller is not None or len(access_chains) > 1
+                              or any(windows) or any(receiver_bandwidths))
             if select_station:
                 selected_ground = GroundStationSelector(
                     (chain.ground_location for chain in access_chains),
@@ -2869,6 +3072,8 @@ class UnifiedNativeRuntime:
 
             modulation = modcod_settings(values)
             startup_delay = transmitter_startup_delay(values)
+            if startup_delay is None and cfg.execution_controller is not None:
+                startup_delay = 0.0
             rf_gate = NativeRfDownlinkGate(
                 max_pointing_error_deg=float(values.get("comm_max_pointing_error_deg", values.get("payload_max_pointing_error_deg", 20.0))),
                 margin_threshold=link_margin_settings(values, "rf_"),
@@ -2921,12 +3126,30 @@ class UnifiedNativeRuntime:
                 rf_gate.write_rate = native_downlink.setBitRateRequest
             component_rate = any(key.startswith("rf_") and not key.startswith("rf_antenna_") and
                                  key not in (INSTALLED_MARGIN_KEYS | MODCOD_KEYS | {STARTUP_KEY, WAVEFORM_KEY, FEC_DELIVERY_KEY}) for key in values)
-            if component_rate or installed_antenna:
+            if component_rate or installed_antenna or antenna_mount_enabled:
                 radio = InstalledRadio(values, sc.scStateOutMsg, selected_ground,
                                        downlink_request, downlink=native_downlink if component_rate else None)
                 if modulation and component_rate:
                     rf_gate.rate_request = lambda: radio.effective_rate_bps
-                if installed_antenna:
+                if antenna_mount_enabled:
+                    from components.antenna.pointing_mount import AntennaPointingMount
+
+                    antenna_mount = AntennaPointingMount(
+                        spacecraft_antenna_orientation,
+                        float(values.get("spacecraft_antenna_mount_rate_deg_s", 30.0)),
+                        float(values.get("spacecraft_antenna_mount_travel_deg", 90.0)),
+                    )
+                    antenna_mount.spacecraftInMsg.subscribeTo(sc.scStateOutMsg)
+                    antenna_mount.groundInMsg.subscribeTo(selected_ground.currentGroundStateOutMsg)
+                    antenna_mount.accessInMsg.subscribeTo(selected_access)
+                    add(antenna_mount, antenna_mount.ModelTag, "basilisk_project_native", 46)
+                    connected("spacecraft.scStateOutMsg", antenna_mount.ModelTag)
+                    connected(f"{access_source}.currentGroundStateOutMsg", antenna_mount.ModelTag)
+                    connected(antenna_mount.ModelTag, radio.ModelTag)
+                    radio.pointing_mount = antenna_mount
+                    radio.mount_pointing_loss_enabled = native_pointing_loss
+                    whole_modules["antenna_mount"] = antenna_mount
+                if installed_antenna or antenna_mount_enabled:
                     native_antenna = rf_access.spacecraft_antenna
                     reference_gain = (native_antenna.getAntennaDdB()
                                       + 10 * math.log10(native_antenna.getAntennaRadEfficiency()))
@@ -2935,7 +3158,7 @@ class UnifiedNativeRuntime:
                 whole_modules["installed_radio"] = radio
                 connected("spacecraft.scStateOutMsg", radio.ModelTag)
                 connected(f"{access_source}.currentGroundStateOutMsg", radio.ModelTag)
-                if installed_antenna:
+                if installed_antenna or antenna_mount_enabled:
                     connected(radio.ModelTag, "project_native_rf_downlink_gate")
                 if component_rate:
                     connected(radio.ModelTag, "native_downlink_handling")
@@ -3058,6 +3281,11 @@ class UnifiedNativeRuntime:
                 "comm_antenna_base_power_w": comm_antenna_base_power_w,
                 "comm_antenna_tx_power_w": comm_antenna_tx_power_w,
                 "rf_access": rf_access,
+                "rf_access_chains": access_chains,
+                "rf_receivers_follow_carrier": tuple(
+                    "frequency_hz" not in receiver and values.get("downlink_receiver_frequency_hz") is None
+                    for receiver in receivers
+                ),
                 "selected_ground_access": selected_access,
                 "selected_ground_state": selected_ground.currentGroundStateOutMsg,
                 "selected_native_link": selected_link,
@@ -3121,7 +3349,7 @@ class UnifiedNativeRuntime:
                 sc.addStateEffector(propulsion_graph.fuel_tank)
                 add(propulsion_graph.thruster_effector, "propulsion_thrusters", "basilisk_official_native", 98)
                 add(propulsion_graph.fuel_tank, "propulsion_fuel_tank", "basilisk_official_native", 97)
-                if reserve:
+                if reserve or cfg.execution_controller is not None:
                     from components.fuel_tank.native_feed import TankFeedLimit, TankFeedRestore
 
                     feed = TankFeedLimit(sc, propulsion_graph.fuel_tank, propulsion_graph.thruster_effector, reserve)
@@ -3130,6 +3358,7 @@ class UnifiedNativeRuntime:
                     add(restore_feed, restore_feed.ModelTag, "basilisk_project_native", 99)
                     connected("propulsion_fuel_tank.massState", feed.ModelTag)
                     connected(feed.ModelTag, "propulsion_thrusters")
+                    whole_modules["propulsion_feed"] = feed
                 propulsion_controller = PropulsionBurnController(
                     burn_start_s=burn_start_s,
                     on_time_s=tuple(burn_on_time_s for _ in range(thruster_count)),
@@ -3150,6 +3379,7 @@ class UnifiedNativeRuntime:
 
                     valve = ThrusterValveDelays(propulsion_controller.commandOutMsg, timing, min_pulse_s)
                     add(valve, valve.ModelTag, "basilisk_project_native", 101)
+                    whole_modules["propulsion_thruster_valve"] = valve
                     propulsion_graph.thruster_effector.cmdsInMsg.subscribeTo(valve.output)
                     connected("project_propulsion_burn_controller.commandOutMsg", valve.ModelTag)
                     connected(f"{valve.ModelTag}.output", "propulsion_thrusters")
@@ -3421,12 +3651,19 @@ class UnifiedNativeRuntime:
             "rw_effective_drag": rw_fault.dragOutMsg,
             "rw_effective_torque_limit": rw_fault.torqueLimitOutMsg,
             "rw_effective_speed_limit": rw_fault.speedLimitOutMsg,
+            "rw_operating_speed_limit": rw_fault.operatingLimitOutMsg,
+            "rw_operating_momentum": rw_fault.operatingMomentumOutMsg,
             "star_raw": star_raw,
             "star": star_fault.starOutMsg,
             "star_valid": star_fault.validOutMsg,
             "imu_raw": imu.sensorOutMsg,
             "imu": imu_fault.imuOutMsg,
             "imu_valid": imu_fault.imuValidOutMsg,
+            "sensor_route_imu": imu_fault.route.status,
+            "sensor_route_star": star_fault.route.status,
+            "sensor_route_mag": fusion.mag_route.status,
+            "sensor_route_css": fusion.css_route.status,
+            "sensor_route_mag_field": fusion.mag_used_field,
             "imu_bias": imu_fault.biasOutMsg,
             "imu_noise": imu_fault.noiseOutMsg,
             "mag": mag_outputs[0],
@@ -3474,6 +3711,7 @@ class UnifiedNativeRuntime:
                 "ground_access": whole_modules["selected_ground_access"],
                 "selected_ground_state": whole_modules["selected_ground_state"],
                 "native_link_budget": whole_modules["selected_native_link"],
+                "native_tx_antenna": whole_modules["rf_access"].spacecraft_antenna.antennaOutMsg,
                 "gated_link_budget": whole_modules["rf_gate"].linkBudgetOutMsg,
                 "rf_margin": whole_modules["rf_gate"],
                 "downlink_handling": whole_modules["native_downlink"].downlinkOutMsg,
@@ -3491,10 +3729,15 @@ class UnifiedNativeRuntime:
                 "pdu_comm_status": whole_modules["pdu"].commStatusOutMsg,
                 "pdu_heater_status": whole_modules["pdu"].heaterStatusOutMsg,
             })
+            if "antenna_mount" in whole_modules:
+                messages["antenna_mount"] = whole_modules["antenna_mount"]
             if "ground_station_selector" in whole_modules:
                 messages["ground_station_selector"] = whole_modules["ground_station_selector"]
             if "installed_power_load" in whole_modules:
                 messages["installed_power_load"] = whole_modules["installed_power_load"].nodePowerOutMsg
+                messages["installed_load_drive"] = whole_modules["installed_load_drive"]
+            if cfg.execution_controller is not None:
+                messages["pdu_recovery"] = whole_modules["pdu"]
             messages.update({f"branch_limit_{branch}": limiter for branch, limiter in whole_modules["branch_limiters"].items()})
             for branch, sources in whole_modules["branch_actual"].items():
                 messages.update({f"branch_actual_{branch}_{index}": source for index, source in enumerate(sources)})
@@ -3505,6 +3748,8 @@ class UnifiedNativeRuntime:
                 messages["payload_status"] = timing_drive.status
             if isinstance(whole_modules["battery"], ComponentBatteryStorage):
                 messages["battery_power_flow"] = whole_modules["battery"]
+            if "solar_tracker" in whole_modules:
+                messages["solar_tracker"] = whole_modules["solar_tracker"]
             for wheel_index, power_node in enumerate(whole_modules["adcs_power_nodes"]):
                 messages[f"adcs_power_{wheel_index}"] = power_node.nodePowerOutMsg
             for thermal_node_name, thermal_node in whole_modules["thermal_graph"].nodes.items():
@@ -3513,9 +3758,10 @@ class UnifiedNativeRuntime:
                 messages[f"thermal_flow_{thermal_node_name}"] = thermal_node
             for name, heater in whole_modules["thermal_graph"].heaters.items():
                 messages[f"thermal_heater_electrical_{name}"] = heater.electricalPowerOutMsg
-                if name == "battery":
-                    messages["thermal_installed_heater_heat"] = heater.powerOutMsg
-                    messages["thermal_installed_heater_on"] = heater.heaterOutMsg
+                messages[f"thermal_heater_loop_{name}"] = heater
+            if cfg.execution_controller is not None:
+                messages.update({f"thermal_radiator_control_{name}": radiator
+                                 for name, radiator in whole_modules["thermal_graph"].radiators.items()})
             battery_heat_bridge = whole_modules["thermal_graph"].network.power_bridges.get("battery")
             if battery_heat_bridge is not None:
                 messages["thermal_flow_battery_bridge"] = battery_heat_bridge
@@ -3524,6 +3770,9 @@ class UnifiedNativeRuntime:
                     "propulsion_fuel": whole_modules["propulsion_fuel_tank"].fuelTankOutMsg,
                     "propulsion_burn_status": whole_modules["propulsion_controller"].burnStatusOutMsg,
                     "propulsion_permission": whole_modules["propulsion_controller"].permissionStatusOutMsg,
+                    "propulsion_authorization": whole_modules["propulsion_controller"].thrusterAuthorizationOutMsg,
+                    **({"propulsion_feed_status": whole_modules["propulsion_controller"].feedStatusOutMsg}
+                       if "propulsion_feed" in whole_modules else {}),
                     "propulsion_burn_command": whole_modules["propulsion_controller"].commandOutMsg,
                     "propulsion_manual_request_status": whole_modules["propulsion_controller"].manualRequestStatusOutMsg,
                 })
@@ -3542,8 +3791,8 @@ class UnifiedNativeRuntime:
                 messages["igrf14_earth_frame"] = earth_msg
         power_recorder_priorities = {
             name: -3 if whole_modules.get("branch_limiters") else -2 for name in messages
-            if name in ("battery", "battery_power_flow", "thermal_installed_heater_heat")
-            or name.startswith(("thermal_heater_electrical_", "thermal_flow_", "branch_limit_", "branch_actual_"))
+            if name in ("battery", "battery_power_flow")
+            or name.startswith(("thermal_heater_", "thermal_flow_", "branch_limit_", "branch_actual_"))
         }
         if css_count == 2:
             messages["sun_sensor_2"] = second_css.cssDataOutMsg
@@ -3551,19 +3800,26 @@ class UnifiedNativeRuntime:
             messages["mag_2"] = mag_outputs[1]
         if imu_count == 2:
             messages["imu_2_raw"] = imu_instances[1][0].sensorOutMsg
-        messages.update({f"imu_timing_{n}": timing for n, timing in enumerate(imu_timing, 1) if timing is not None})
+        for kind, stages in (("imu", imu_timing), ("mag", mag_timing), ("css", css_timing)):
+            messages.update({f"{kind}_timing_{n}": timing for n, timing in enumerate(stages, 1) if timing is not None})
         if tracker_count == 2:
             messages["star_2_raw"] = trackers[1].sensorOutMsg
         messages.update({f"star_exposure_{n}": exposure for n, exposure in enumerate(star_exposures, 1) if exposure is not None})
         if cmg_installed:
             messages["cmg_motion"] = cmg.motion
+            messages["cmg_drive_limit"] = cmg.limit_status
+            messages.update({f"cmg_home_{i}": status for i, status in enumerate(cmg.home_status)})
             messages["cmg_torque"] = cmg.torque
             messages["primary_actuator_mode"] = actuator_router.mode
             messages["actuator_switch_reason"] = actuator_router.reason
             messages["actuator_automatic"] = actuator_router.automatic_status
-        if actuator == "magnetic_bars":
+        if bars_installed:
             messages["bar_torque"] = bars.effector.mtbOutMsg
             messages["bar_command"] = bar_drive.command
+            messages["bar_drive_limit"] = bar_drive.limit_status
+        if unloading_installed:
+            messages["magnetic_unloading_enabled"] = bar_drive.enabled_status
+            messages["magnetic_unloading_active"] = bar_drive.active_status
         if "mission_timeline" in whole_modules:
             timeline_controller = whole_modules["mission_timeline"]
             messages.update({
@@ -3674,6 +3930,98 @@ class UnifiedNativeRuntime:
             parameters = dict(command.parameters)
             if operation == "adcs.target.set":
                 reference.sigma_R0N = [float(value) for value in parameters["sigma_rn"]]
+            elif operation == "adcs.wheel.operating_limit.set":
+                index = parameters["unit"] - 1
+                if not 0 <= index < rw_fault.wheel_count:
+                    raise CommandExecutionRejected("当前会话未装载此编号的反作用轮")
+                try:
+                    rw_fault.set_operating_limit(index, parameters["mode"], parameters["limit"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.sensor.calibration.set":
+                channel = parameters["channel"]
+                stages, field = {
+                    "imu_gyro": (imu_timing, "AngVelPlatform"),
+                    "imu_accel": (imu_timing, "AccelPlatform"),
+                    "mag": (mag_timing, "tam_S"),
+                    "css": (css_timing, "OutputData"),
+                    "star": (star_exposures, None),
+                }[channel]
+                unit = parameters["unit"] - 1
+                if not 0 <= unit < len(stages) or stages[unit] is None:
+                    raise CommandExecutionRejected("当前会话未装载此编号的标定通道")
+                correction = parameters["correction"] if parameters["action"] == "apply" else [0.0, 0.0, 0.0]
+                if channel == "css" and any(correction[1:]):
+                    raise CommandExecutionRejected("粗太阳敏感器只接受单路光强修正")
+                scale = 1e-6 if channel == "mag" else 1.0
+                try:
+                    if channel == "star":
+                        stages[unit].set_alignment(correction)
+                    else:
+                        stages[unit].set_calibration(field, [float(value) * scale for value in correction])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.sensor.timing.set":
+                stages = {"imu": imu_timing, "star": star_exposures,
+                          "mag": mag_timing, "css": css_timing}[parameters["sensor"]]
+                unit = parameters["unit"] - 1
+                if not 0 <= unit < len(stages) or stages[unit] is None:
+                    raise CommandExecutionRejected("当前会话未装载此编号的测量输出模型")
+                stage = stages[unit]
+                try:
+                    if parameters["action"] == "reset":
+                        stage.reset_readout(round(current_time_s * 1e9))
+                    else:
+                        period = parameters["period_s"]
+                        try:
+                            validate_native_sampling(cfg.step_s, period)
+                        except ValueError as exc:
+                            raise ValueError("输出周期须为积分步长的正整数倍") from exc
+                        stage.set_output_period(period, round(current_time_s * 1e9))
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.sensor.route.set":
+                route = {"imu": imu_fault.route, "star": star_fault.route,
+                         "mag": fusion.mag_route, "css": fusion.css_route}[parameters["sensor"]]
+                try:
+                    route.request(parameters["unit"], parameters["action"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.magnetic_unloading.set":
+                if not unloading_installed:
+                    raise CommandExecutionRejected("当前会话未装载磁卸载磁力矩器")
+                try:
+                    bar_drive.request_unloading(parameters["enabled"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.magnetic_bar.drive.set":
+                if not bars_installed:
+                    raise CommandExecutionRejected("当前会话未装载磁力矩器")
+                mode = parameters["mode"]
+                limit = None if mode == "restore" else 0.0 if mode == "disable" else parameters["limit"]
+                try:
+                    bar_drive.set_drive_limit(parameters["unit"] - 1, limit)
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.cmg.home.set":
+                if not cmg_installed:
+                    raise CommandExecutionRejected("当前会话未装载 CMG")
+                try:
+                    cmg.request_home(parameters["unit"] - 1, parameters["action"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation in {"adcs.wheel.drive.set", "adcs.cmg.drive.set"}:
+                drive = (cmg if cmg_installed else None) if operation == "adcs.cmg.drive.set" else rw_fault
+                count = 4 if operation == "adcs.cmg.drive.set" else rw_fault.wheel_count
+                index = parameters["unit"] - 1
+                if drive is None or not 0 <= index < count:
+                    raise CommandExecutionRejected("当前会话未装载此编号的执行机构")
+                mode = parameters["mode"]
+                limit = None if mode == "restore" else 0.0 if mode == "disable" else parameters["limit"]
+                try:
+                    drive.set_drive_limit(index, limit)
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
             elif operation == "adcs.actuator.set":
                 if actuator_router is None:
                     raise ValueError("需同时装机反作用轮和 CMG，才能切换主用执行机构")
@@ -3716,9 +4064,36 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
                 apply_mission_mode(str(parameters["mode"]), {})
+            elif operation == "payload.sensor.sequence.set":
+                timing = whole_modules.get("payload_observation_timing")
+                if timing is None:
+                    raise CommandExecutionRejected("当前会话未装载按帧采集的载荷传感器")
+                action = parameters["action"]
+                if action == "start" and whole_modules["gate"].mission_mode_code == 3:
+                    raise CommandExecutionRejected("安全模式下无法启动载荷采集序列")
+                try:
+                    timing.set_sequence(action, parameters.get("frames"), current_time_s)
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation in {"payload.instrument.mode.set", "payload.sensor.exposure.set"}:
+                timing = whole_modules.get("payload_observation_timing")
+                if timing is None:
+                    raise CommandExecutionRejected("当前会话未配置载荷仪器时序或传感器采集模型")
+                try:
+                    if operation == "payload.instrument.mode.set":
+                        timing.set_control_mode(parameters["mode"])
+                        if parameters["mode"] != "inherit":
+                            timing.cancel_sequence(current_time_s)
+                    else:
+                        timing.set_exposure(parameters["frame_rate_hz"], parameters["integration_time_s"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
             elif operation == "payload.observation.set":
                 if cfg.adcs_only:
                     raise ValueError("载荷观测指令需要整星实时会话")
+                timing = whole_modules.get("payload_observation_timing")
+                if timing is not None and not parameters["enabled"]:
+                    timing.cancel_sequence(current_time_s)
                 permitted_mode = whole_modules["gate"].mission_mode_code != 3
                 whole_modules["pdu_requests"]["payload"].requested = permitted_mode and bool(parameters["enabled"])
             elif operation == "payload.data_rate.set":
@@ -3730,10 +4105,64 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
                 load_name = {"downlink": "comm"}.get(str(parameters["load_id"]), str(parameters["load_id"]))
+                if load_name == "payload" and not parameters["enabled"]:
+                    if (timing := whole_modules.get("payload_observation_timing")) is not None:
+                        timing.cancel_sequence(current_time_s)
                 safe = whole_modules["gate"].mission_mode_code == 3
                 whole_modules["pdu_requests"][load_name].requested = (
                     load_name in ("adcs", "heater") if safe else bool(parameters["enabled"])
                 )
+            elif operation == "eps.power_sink.set":
+                drive = whole_modules.get("installed_load_drive")
+                if drive is None:
+                    raise CommandExecutionRejected("当前会话未安装独立功率负载")
+                drive.requested = parameters["enabled"]
+            elif operation == "eps.pdu.shedding.set":
+                from components.pdu.recovery import BRANCHES
+
+                pdu_model = whole_modules.get("pdu")
+                if pdu_model is None:
+                    raise CommandExecutionRejected("配电卸载指令需要整星配电模型")
+                order = None
+                if parameters["action"] == "set":
+                    values_order = parameters.get("order")
+                    if not isinstance(values_order, list) or sorted(values_order) != [1, 2, 3, 4]:
+                        raise CommandExecutionRejected("请选择四条不同支路的卸载顺序")
+                    order = tuple(BRANCHES[index - 1] for index in values_order)
+                pdu_model.set_shedding_order(order)
+            elif operation == "eps.pdu.recovery.set":
+                from components.pdu.recovery import BRANCHES, recovery_policy
+
+                pdu = whole_modules.get("pdu")
+                if pdu is None:
+                    raise CommandExecutionRejected("当前会话未安装配电单元")
+                policy = pdu.config.recovery_policy
+                if parameters["action"] == "set":
+                    order = parameters["order"]
+                    if len(order) != len(BRANCHES) or set(order) != set(range(1, len(BRANCHES) + 1)):
+                        raise CommandExecutionRejected("恢复顺序须为四条支路的完整排列")
+                    try:
+                        policy = recovery_policy({
+                            "pdu_restore_order": [BRANCHES[i - 1] for i in order],
+                            "pdu_restore_delay_s": parameters["delay_s"],
+                        })
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                pdu.set_recovery_policy(policy)
+            elif operation == "eps.battery.power_limit.set":
+                battery = whole_modules.get("battery")
+                if battery is None or not isinstance(battery, ComponentBatteryStorage):
+                    raise CommandExecutionRejected("当前会话使用基础蓄电池模型。请先在蓄电池单机页配置充电或放电功率上限")
+                try:
+                    battery.set_power_limit(parameters["direction"],
+                                            parameters["limit_w"] if parameters["action"] == "set" else None)
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "eps.solar_array.tracking.set":
+                tracker = whole_modules.get("solar_tracker")
+                if tracker is None:
+                    raise CommandExecutionRejected("当前会话未启用太阳电池阵跟踪模型")
+                tracker.set_tracking(parameters["tracking"])
             elif operation == "eps.protection.set":
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
@@ -3752,43 +4181,72 @@ class UnifiedNativeRuntime:
                     raise CommandExecutionRejected(f"{branch} 支路未配置可遥控的功率限制器")
                 limiter.limit = limit_w
                 cfg.values.setdefault("pdu_branch_power_limits_w", {})[branch] = limit_w
-            elif operation == "thermal.heater.control.set":
-                if cfg.adcs_only:
-                    raise ValueError("热控加热器指令需要整星实时会话")
+            elif operation == "thermal.radiator.control.set":
                 thermal_graph = whole_modules.get("thermal_graph")
-                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
-                if heater is None:
-                    raise ValueError("当前整星模型未装载蓄电池加热器")
-                mode = str(parameters["mode"])
-                if mode not in {"auto", "on", "off"}:
-                    raise ValueError("热控加热器模式仅支持 auto、on、off")
-                heater.set_control_mode(mode)
-                cfg.values["battery_heater_control_mode"] = mode
-            elif operation == "thermal.heater.parameters.set":
-                if cfg.adcs_only:
-                    raise ValueError("热控加热器参数指令需要整星实时会话")
+                radiator = thermal_graph.radiators.get(parameters["radiator"]) if thermal_graph is not None else None
+                if radiator is None:
+                    raise CommandExecutionRejected("当前整星模型未装载所选散热器")
+                try:
+                    radiator.set_control_mode(parameters["mode"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation in {"thermal.heater.control.set", "thermal.heater.parameters.set", "thermal.heater.sensor.set"}:
                 thermal_graph = whole_modules.get("thermal_graph")
-                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
+                circuit = parameters.get("circuit", "battery")
+                heater = thermal_graph.heaters.get(circuit) if thermal_graph is not None else None
                 if heater is None:
-                    raise ValueError("当前整星模型未装载蓄电池加热器")
-                setpoint_k = float(parameters["setpoint_k"])
-                hysteresis_k = float(parameters["hysteresis_k"])
-                power_w = float(parameters["power_w"])
-                if (not all(math.isfinite(value) for value in (setpoint_k, hysteresis_k, power_w))
-                        or not 240.0 <= setpoint_k <= 310.0
-                        or not 0.0 <= hysteresis_k <= 20.0
-                        or not 0.0 <= power_w <= 100.0):
-                    raise ValueError("热控加热器参数超出允许范围")
-                heater.params = replace(
-                    heater.params,
-                    setpoint_k=setpoint_k,
-                    hysteresis_k=hysteresis_k,
-                    power_w=power_w,
-                )
-                cfg.values["battery_heater_setpoint_k"] = setpoint_k
-                cfg.values["battery_heater_hysteresis_k"] = hysteresis_k
-                cfg.values["heater_deadband_k"] = hysteresis_k / 2.0
-                cfg.values["battery_heater_power_w"] = power_w
+                    raise CommandExecutionRejected("当前整星模型未装载所选加热回路")
+                if operation == "thermal.heater.control.set":
+                    try:
+                        heater.set_control_mode(parameters["mode"])
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                    if circuit == "battery":
+                        cfg.values["battery_heater_control_mode"] = heater.control_mode
+                elif operation == "thermal.heater.sensor.set":
+                    sensor = parameters["sensor"]
+                    node = thermal_graph.nodes.get(sensor)
+                    if node is None:
+                        raise CommandExecutionRejected("当前整星模型未装载所选测点")
+                    heater.set_node(node)
+                else:
+                    setpoint_k = float(parameters["setpoint_k"])
+                    hysteresis_k = float(parameters["hysteresis_k"])
+                    power_w = float(parameters["power_w"])
+                    if (not 240.0 <= setpoint_k <= 310.0
+                            or not 0.0 <= hysteresis_k <= 20.0
+                            or not 0.0 <= power_w <= 100.0):
+                        raise CommandExecutionRejected("热控加热器参数超出允许范围")
+                    heater.params = replace(heater.params, setpoint_k=setpoint_k,
+                                            hysteresis_k=hysteresis_k, power_w=power_w)
+                    if circuit == "battery":
+                        cfg.values.update(battery_heater_setpoint_k=setpoint_k,
+                                          battery_heater_hysteresis_k=hysteresis_k,
+                                          heater_deadband_k=hysteresis_k / 2.0,
+                                          battery_heater_power_w=power_w)
+            elif operation == "propulsion.tank.feed.set":
+                feed = whole_modules.get("propulsion_feed")
+                if feed is None:
+                    raise CommandExecutionRejected("当前会话未装载可隔离的贮箱供给")
+                controller = whole_modules["propulsion_controller"]
+                open_feed = parameters["open"]
+                if not open_feed and feed.feed_open:
+                    valve = whole_modules.get("propulsion_thruster_valve")
+                    valve_pending = valve is not None and any(
+                        window.requested_until > current_time_s + 1e-10 or window.closes_at > current_time_s + 1e-10
+                        for window in valve.windows
+                    )
+                    if controller.burn_in_progress(current_time_s) or feed.pulse_in_progress(current_time_s) or valve_pending:
+                        raise CommandExecutionRejected("推进脉冲仍在执行或等待阀门动作，结束后可隔离贮箱")
+                feed.feed_open = controller.feed_open = open_feed
+            elif operation == "propulsion.thruster.authorization.set":
+                propulsion_controller = whole_modules.get("propulsion_controller")
+                if propulsion_controller is None:
+                    raise CommandExecutionRejected("当前整星模型未装载推进分系统")
+                try:
+                    propulsion_controller.set_thruster_authorized(parameters["thruster_index"], parameters["enabled"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
             elif operation == "propulsion.burn.set":
                 if cfg.adcs_only:
                     raise ValueError("推进点火遥控需要整星实时会话")
@@ -3799,8 +4257,15 @@ class UnifiedNativeRuntime:
                 if action == "stop":
                     propulsion_controller.cancel_burn()
                 elif action == "start":
+                    if not propulsion_controller.feed_open:
+                        raise CommandExecutionRejected("贮箱供给已隔离")
+                    index = parameters["thruster_index"]
+                    if not 0 <= index < len(propulsion_controller.thruster_authorized):
+                        raise CommandExecutionRejected("当前会话未装载此编号的推力器")
+                    if not propulsion_controller.thruster_authorized[index]:
+                        raise CommandExecutionRejected(f"{index + 1} 号推力器禁止点火，请先恢复授权")
                     propulsion_controller.request_manual_burn(
-                        thruster_index=parameters["thruster_index"],
+                        thruster_index=index,
                         duration_s=parameters["duration_s"],
                         execute_at_s=current_time_s + cfg.step_s,
                         current_time_s=current_time_s,
@@ -3813,6 +4278,137 @@ class UnifiedNativeRuntime:
                 setattr(instrument_rate_source, instrument_rate_attribute,
                         float(parameters["bits"]) / max(segment_duration_s, cfg.step_s))
                 interactive_one_shot["reset_instrument_rate"] = True
+            elif operation == "comm_data.storage.read_range.set":
+                from subsystems.comm_data.installed_storage import InstalledStoragePartitions
+
+                storage = whole_modules.get("storage")
+                if not isinstance(storage, InstalledStoragePartitions):
+                    raise CommandExecutionRejected("当前会话未配置支持下传范围的存储分区")
+                bits = parameters.get("bits") if parameters["action"] == "limit" else None
+                if parameters["action"] == "limit" and bits is None:
+                    raise CommandExecutionRejected("请填写下传范围的比特数")
+                try:
+                    storage.set_read_range(parameters["partition"], bits)
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "comm_data.storage.permission.set":
+                from subsystems.comm_data.installed_storage import InstalledStoragePartitions
+
+                storage = whole_modules.get("storage")
+                if not isinstance(storage, InstalledStoragePartitions):
+                    raise CommandExecutionRejected("当前会话未配置可遥控的存储分区")
+                try:
+                    storage.set_partition_permissions(
+                        parameters["partition"], read_enabled=parameters["read_enabled"],
+                        write_enabled=parameters["write_enabled"],
+                    )
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation in {"comm_data.queue.set", "comm_data.queue.routing.set"}:
+                from subsystems.comm_data.installed_queues import InstalledStorageQueues
+
+                storage = whole_modules.get("storage")
+                if not isinstance(storage, InstalledStorageQueues):
+                    raise CommandExecutionRejected("当前会话未配置下传队列")
+                try:
+                    if operation == "comm_data.queue.routing.set":
+                        storage.request_routing(
+                            priorities=parameters.get("priorities"), weights=parameters.get("weights"),
+                            restore=parameters["action"] == "restore",
+                        )
+                    else:
+                        storage.request_queue(parameters["queue"], scheduler=parameters.get("scheduler", "strict_priority"))
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "comm_data.link_budget.threshold.set":
+                from components.link_budget.margin import link_margin_settings
+
+                rf_gate = whole_modules.get("rf_gate")
+                if rf_gate is None:
+                    raise CommandExecutionRejected("当前会话未装载星地下行链路")
+                threshold = None
+                if parameters["action"] == "set":
+                    required = parameters.get("required_ebn0_db")
+                    minimum = parameters.get("minimum_margin_db")
+                    if required is None or minimum is None:
+                        raise CommandExecutionRejected("请同时填写所需 Eb/N₀ 和最低链路余量")
+                    try:
+                        threshold = link_margin_settings({
+                            "required_ebn0_db": required, "required_margin_db": minimum,
+                        })
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                rf_gate.set_link_margin(threshold)
+            elif operation == "comm_data.antenna.pointing.set":
+                antenna_mount = whole_modules.get("antenna_mount")
+                if antenna_mount is None:
+                    raise CommandExecutionRejected("当前会话未配置可转向天线")
+                antenna_mount.tracking = parameters["tracking"]
+            elif operation == "comm_data.transmitter.power.set":
+                chains = whole_modules.get("rf_access_chains")
+                if not chains:
+                    raise CommandExecutionRejected("当前会话未装载星地射频链路")
+                installed_power_w = whole_modules["comm_antenna_tx_power_w"]
+                power_w = installed_power_w
+                if parameters["action"] == "set":
+                    power_w = parameters.get("power_w")
+                    if power_w is None or not 0.001 <= power_w <= installed_power_w:
+                        raise CommandExecutionRejected(f"发射功率须至少为 0.001 W，且不超过装机值 {installed_power_w:g} W")
+                for chain in chains:
+                    chain.spacecraft_antenna.setAntennaP_Tx(power_w)
+                whole_modules["rf_gate"].remote_rf_power_ratio = power_w / installed_power_w
+                if (radio := whole_modules.get("installed_radio")) is not None:
+                    radio.remote_rf_power_ratio = power_w / installed_power_w
+            elif operation == "comm_data.transmitter.frequency.set":
+                chains = whole_modules.get("rf_access_chains")
+                if not chains:
+                    raise CommandExecutionRejected("当前会话未装载星地射频链路")
+                frequency_hz = downlink_frequency_hz
+                if parameters["action"] == "set":
+                    frequency_hz = float(parameters["frequency_hz"])
+                    if not 30e6 <= frequency_hz <= 60e9:
+                        raise CommandExecutionRejected("下行载波频率须在 0.03 至 60 GHz 之间")
+                for chain, follows in zip(chains, whole_modules["rf_receivers_follow_carrier"], strict=True):
+                    chain.spacecraft_antenna.setAntennaFrequency(frequency_hz)
+                    if follows:
+                        chain.ground_antenna.setAntennaFrequency(frequency_hz)
+                if (radio := whole_modules.get("installed_radio")) is not None:
+                    radio.link = replace(radio.link, freq_hz=frequency_hz)
+            elif operation == "comm_data.transmitter.mode.set":
+                rf_gate = whole_modules.get("rf_gate")
+                if rf_gate is None or rf_gate.startup is None:
+                    raise CommandExecutionRejected("当前会话未装载可遥控发射机")
+                try:
+                    rf_gate.set_transmitter_mode(parameters["mode"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "comm_data.modcod.set":
+                gate = whole_modules.get("rf_gate")
+                if gate is None or gate.modcod is None:
+                    raise CommandExecutionRejected("当前会话未启用调制编码模型")
+                try:
+                    gate.modcod.request_profile(parameters["profile"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "comm_data.station.reception.set":
+                selector = whole_modules.get("ground_station_selector")
+                if selector is None:
+                    raise CommandExecutionRejected("当前会话未配置地面站接收控制")
+                try:
+                    selector.set_reception(
+                        parameters["station"], parameters["mode"], now_s=current_time_s,
+                        start_s=parameters.get("start_s"), end_s=parameters.get("end_s"),
+                    )
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "comm_data.station.set":
+                selector = whole_modules.get("ground_station_selector")
+                if selector is None:
+                    raise CommandExecutionRejected("当前会话未配置多站选择")
+                try:
+                    selector.request_station(parameters["station"])
+                except ValueError as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
             elif operation == "comm_data.downlink.set":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
@@ -4072,6 +4668,7 @@ class UnifiedNativeRuntime:
                     live_cfg,
                     cfg.sample_s,
                     start_index=emitted_count,
+                    installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"),
                     altitude_reference_radius_m=altitude_radius,
                 )
                 if not cfg.adcs_only:
@@ -4105,7 +4702,10 @@ class UnifiedNativeRuntime:
         if interactive_events:
             cfg = replace(cfg, events=(*cfg.events, *interactive_events), execution_controller=None)
 
-        rows = _build_unified_rows(recorder_map, cfg, cfg.sample_s, altitude_reference_radius_m=altitude_radius)
+        rows = _build_unified_rows(
+            recorder_map, cfg, cfg.sample_s, altitude_reference_radius_m=altitude_radius,
+            installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"),
+        )
         if cfg.execution_controller is not None and not rows:
             # A final partial quantum may be shorter than the native recorder
             # cadence.  The preceding published row is still the correct
@@ -4118,7 +4718,8 @@ class UnifiedNativeRuntime:
         native_streams: list[dict[str, Any]] = []
         for group in recorder_groups.values():
             stream_rows = _build_unified_rows(group.recorders, cfg, group.spec.sample_s,
-                                              altitude_reference_radius_m=altitude_radius)
+                                              altitude_reference_radius_m=altitude_radius,
+                                              installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"))
             if not cfg.adcs_only:
                 _overlay_pdu_decisions(stream_rows, whole_modules["pdu"])
                 _overlay_exact_thermal_trace(
@@ -4752,7 +5353,10 @@ class _BaseUnifiedAdapter:
                 installed_surface(values)
             except ValueError as exc:
                 issues.append(ValidationIssue("error", "$.parameters.values.radiator_normal_b", str(exc), "geometry"))
-        if values.get("active_attitude_actuator") == "magnetic_bars":
+        if values.get("magnetic_unloading_installed") and values.get("active_attitude_actuator") == "magnetic_bars":
+            issues.append(ValidationIssue("error", "$.parameters.values.magnetic_unloading_installed",
+                                          "磁卸载装机需选择反作用轮或 CMG 主用", "configuration"))
+        if values.get("active_attitude_actuator") == "magnetic_bars" or values.get("magnetic_unloading_installed"):
             from components.mtb.builder import bar_alignment
 
             try:

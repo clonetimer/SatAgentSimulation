@@ -45,11 +45,11 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 20
+    assert len(catalog.operations()) == 54
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
-        "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
+        "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set", "comm_data.station.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
         "adcs.strategy.set", "eps.branch.limit.set", "mission.timeline.load", "mission.timeline.control.set",
     } <= set(catalog.operations())
@@ -119,7 +119,11 @@ def test_thermal_heater_commands_are_operator_scoped_and_range_checked() -> None
     control = catalog.validate(_command(
         "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"},
     ))
-    assert control.effect_fields == ("thermal.heater.heater_on", "thermal.heater.power_w")
+    assert {"thermal.heater.heater_on", "thermal.heater.power_w",
+            "thermal.heater_loop.electronics.power_w"}.issubset(control.effect_fields)
+    assert "circuit" not in control.parameter_schema["required"]
+    catalog.validate(_command("thermal.heater.sensor.set", "whole_spacecraft",
+                              {"circuit": "electronics", "sensor": "battery"}))
     parameters = catalog.validate(_command(
         "thermal.heater.parameters.set", "whole_spacecraft",
         {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 20.0},
@@ -213,3 +217,29 @@ def test_fault_operator_and_admin_can_use_registered_fault_contract() -> None:
             {"fault_id": "rw_jam", "severity": 0.5}, role,
         )
         assert catalog.validate(command).required_role.value == "fault_operator"
+
+
+def test_wheel_remote_override_preserves_other_wheels_and_restores_profile():
+    from types import SimpleNamespace
+
+    from sat_sim.interactive.wheel_runtime import WheelPersistentRuntime
+
+    runtime = WheelPersistentRuntime({}, {
+        "num_wheels": 3, "command_torque_nm": 0.005, "max_motor_torque_nm": 0.02,
+    }, 3, 0.25, False)
+    runtime.prepare()
+
+    def send(mode, torque):
+        runtime.apply_command(SimpleNamespace(
+            operation="wheel.torque.set", parameters={"wheel": 2, "mode": mode, "torque_nm": torque},
+        ))
+
+    key = "adcs.reaction_wheel.applied_torque_nm_1"
+    assert runtime.advance_to(0.5)[-1][key] == 0.005
+    send("manual", -0.03)
+    manual = runtime.advance_to(1)[-1]
+    assert manual[key] == -0.02
+    assert manual["adcs.reaction_wheel.applied_torque_nm_0"] == 0.005
+    send("profile", 0)
+    assert runtime.advance_to(1.5)[-1][key] == 0.005
+    runtime.finalize()

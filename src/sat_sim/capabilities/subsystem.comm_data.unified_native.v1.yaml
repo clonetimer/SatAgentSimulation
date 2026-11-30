@@ -310,6 +310,7 @@ outputs:
   - comm.link_budget.margin_ok
   - comm.link_budget.link_active
   - comm.transmitter.modcod_profile
+  - comm.transmitter.modcod_requested_profile
   - comm.waveform.ber
   - comm.waveform.packet_sequence
   - comm.waveform.attempt
@@ -404,18 +405,28 @@ outputs:
   - comm.transmitter.startup_ready
   - comm.transmitter.startup_elapsed_s
   - comm.radio.selected_station
+  - comm.radio.requested_station
+  - comm.radio.station_count
+  - comm.data_queue.selection_available
+  - comm.data_queue.requested_queue
+  - comm.data_queue.active_queue
+  - comm.data_queue.scheduler_policy
+  - comm.data_queue.stream_1.waiting_ack_packets
   - comm.data_queue.stream_1.queue_bits
   - comm.data_queue.stream_1.downlinked_bits
   - comm.data_queue.stream_1.rejected_bits
   - comm.data_queue.stream_1.evicted_bits
+  - comm.data_queue.stream_2.waiting_ack_packets
   - comm.data_queue.stream_2.queue_bits
   - comm.data_queue.stream_2.downlinked_bits
   - comm.data_queue.stream_2.rejected_bits
   - comm.data_queue.stream_2.evicted_bits
+  - comm.data_queue.stream_3.waiting_ack_packets
   - comm.data_queue.stream_3.queue_bits
   - comm.data_queue.stream_3.downlinked_bits
   - comm.data_queue.stream_3.rejected_bits
   - comm.data_queue.stream_3.evicted_bits
+  - comm.data_queue.stream_4.waiting_ack_packets
   - comm.data_queue.stream_4.queue_bits
   - comm.data_queue.stream_4.downlinked_bits
   - comm.data_queue.stream_4.rejected_bits

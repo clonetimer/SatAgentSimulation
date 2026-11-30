@@ -14,11 +14,23 @@ class TankFeedLimit(sysModel.SysModel):
         self.tank = tank
         self.effector = effector
         self.residual_kg = residual_kg
+        self.feed_open = True
         self.outputs = []
         for output in effector.thrusterOutMsgs:
             reader = messaging.THROutputMsgReader()
             reader.subscribeTo(output)
             self.outputs.append(reader)
+
+    def pulse_in_progress(self, now_s):
+        return (any(output.isWritten() and output().thrustFactor > 1e-10 for output in self.outputs)
+                or self._command_still_active(now_s))
+
+    def _command_still_active(self, now_s):
+        command = self.effector.cmdsInMsg
+        if not command.isWritten():
+            return False
+        start_s = command.timeWritten() * 1e-9
+        return any(width > 0 and start_s + width > now_s + 1e-10 for width in command().OnTimeRequest)
 
     def Reset(self, now):  # noqa: N802
         self.previous_ns = now
@@ -43,7 +55,7 @@ class TankFeedLimit(sysModel.SysModel):
                 potential_rate += thruster.MaxThrust / (G0 * thruster.steadyIsp)
         requested_kg = dt * potential_rate
         fraction = 1.
-        if usable_kg <= 1e-12:
+        if not self.feed_open or usable_kg <= 1e-12:
             fraction = 0.
         elif requested_kg > usable_kg:
             fraction = usable_kg / requested_kg

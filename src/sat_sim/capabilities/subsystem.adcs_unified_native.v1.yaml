@@ -489,6 +489,8 @@ parameters:
   cmg_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
   cmg_wheel_speed_rad_s: {type: number, default: 10.0, unit: rad/s}
   cmg_gimbal_rate_limit_rad_s: {type: number, default: 1.0, min: 0, unit: rad/s}
+  magnetic_unloading_installed: {type: boolean, default: false, label: 装载磁卸载磁力矩器}
+  magnetic_unloading_gain_per_s: {type: number, default: 0.05, min: 0.000001, max: 1, unit: "1/s", label: 磁卸载增益}
   magnetic_bar_lag_s: {type: number, min: 0, unit: s, default: 0}
   magnetic_bar_axis_1: {type: "array[number]", required: false, label: "1 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
   magnetic_bar_polarity_1: {type: string, required: false, label: "1 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
@@ -851,10 +853,22 @@ outputs:
   - adcs.cmg.body_torque_nm_*
   - adcs.cmg.gimbal_angle_rad_*
   - adcs.cmg.gimbal_rate_rad_s_*
+  - adcs.cmg.drive_limit_rad_s_*
+  - adcs.cmg.home_status_*
   - adcs.magnetic_bars.torque_nm_*
   - adcs.imu_2.gyro_rad_s_*
   - adcs.star_tracker_2.q*
   - adcs.magnetic_bars.dipole_am2_*
+  - adcs.magnetic_bars.drive_limit_am2_*
+  - adcs.magnetic_unloading.enabled
+  - adcs.sensor_route.imu.*
+  - adcs.sensor_timing.*
+  - adcs.sensor_calibration.*
+  - adcs.sensor_route.star.*
+  - adcs.sensor_route.mag.*
+  - adcs.sensor_route.css.*
+  - adcs.magnetic_unloading.active
+  - adcs.magnetic_unloading.momentum_norm_nms
   - adcs.fusion.source_mode
   - adcs.fusion.magnetometer_used
   - adcs.fusion.css_used_mask
@@ -895,6 +909,8 @@ outputs:
   - adcs.rw.effective_max_torque_nm_*
   - adcs.rw.effective_torque_ratio_*
   - adcs.rw.effective_max_speed_rad_s_*
+  - adcs.rw.operating_speed_limit_rad_s_*
+  - adcs.rw.axial_momentum_nms_*
   - label.fault_active
   - label.degradation_active
   - label.constraint_active

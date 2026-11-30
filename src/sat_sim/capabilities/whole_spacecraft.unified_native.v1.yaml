@@ -345,6 +345,8 @@ parameters:
   cmg_wheel_speed_limit_rad_s: {type: number, min: 0, unit: rad/s}
   cmg_wheel_speed_rad_s: {type: number, default: 10.0, unit: rad/s}
   cmg_gimbal_rate_limit_rad_s: {type: number, default: 1.0, min: 0, unit: rad/s}
+  magnetic_unloading_installed: {type: boolean, default: false, label: 装载磁卸载磁力矩器}
+  magnetic_unloading_gain_per_s: {type: number, default: 0.05, min: 0.000001, max: 1, unit: "1/s", label: 磁卸载增益}
   magnetic_bar_lag_s: {type: number, min: 0, unit: s, default: 0}
   magnetic_bar_axis_1: {type: "array[number]", required: false, label: "1 号磁棒安装方向", input_hint: "星体系中的三维单位向量 [X, Y, Z]，留空时沿用默认安装方向。"}
   magnetic_bar_polarity_1: {type: string, required: false, label: "1 号磁棒极性", enum: [normal, reversed], enum_labels: {normal: 正向, reversed: 反向}}
@@ -1620,6 +1622,9 @@ parameters:
     default: 20.0
     min: 0.0
     max: 180.0
+  spacecraft_antenna_mount_enabled: {type: boolean, default: false, required: false, label: 启用可转向天线}
+  spacecraft_antenna_mount_rate_deg_s: {type: number, unit: deg/s, default: 30.0, min: 0.1, max: 360.0, required: false, label: 天线最大转速}
+  spacecraft_antenna_mount_travel_deg: {type: number, unit: deg, default: 90.0, min: 1.0, max: 90.0, required: false, label: 天线最大转角}
   spacecraft_antenna_orientation_b:
     type: array[number]
     required: false
@@ -1655,6 +1660,26 @@ parameters:
     min: 0
 outputs:
   trace_metadata:
+    comm.data_queue.stream_1.priority: {label: 1 号队列下传优先级, dtype: integer}
+    comm.data_queue.stream_1.write_fraction: {label: 1 号队列载荷分流比例, dtype: number}
+    comm.data_queue.stream_2.priority: {label: 2 号队列下传优先级, dtype: integer}
+    comm.data_queue.stream_2.write_fraction: {label: 2 号队列载荷分流比例, dtype: number}
+    comm.data_queue.stream_3.priority: {label: 3 号队列下传优先级, dtype: integer}
+    comm.data_queue.stream_3.write_fraction: {label: 3 号队列载荷分流比例, dtype: number}
+    comm.data_queue.stream_4.priority: {label: 4 号队列下传优先级, dtype: integer}
+    comm.data_queue.stream_4.write_fraction: {label: 4 号队列载荷分流比例, dtype: number}
+    ground_station.station_1.reception_mode_code: {label: 1 号地面站接收方式, dtype: integer}
+    ground_station.station_1.reception_start_s: {label: 1 号地面站临时窗口开始, unit: s, dtype: number}
+    ground_station.station_1.reception_end_s: {label: 1 号地面站临时窗口结束, unit: s, dtype: number}
+    ground_station.station_2.reception_mode_code: {label: 2 号地面站接收方式, dtype: integer}
+    ground_station.station_2.reception_start_s: {label: 2 号地面站临时窗口开始, unit: s, dtype: number}
+    ground_station.station_2.reception_end_s: {label: 2 号地面站临时窗口结束, unit: s, dtype: number}
+    ground_station.station_3.reception_mode_code: {label: 3 号地面站接收方式, dtype: integer}
+    ground_station.station_3.reception_start_s: {label: 3 号地面站临时窗口开始, unit: s, dtype: number}
+    ground_station.station_3.reception_end_s: {label: 3 号地面站临时窗口结束, unit: s, dtype: number}
+    ground_station.station_4.reception_mode_code: {label: 4 号地面站接收方式, dtype: integer}
+    ground_station.station_4.reception_start_s: {label: 4 号地面站临时窗口开始, unit: s, dtype: number}
+    ground_station.station_4.reception_end_s: {label: 4 号地面站临时窗口结束, unit: s, dtype: number}
     comm.radio.selected_station_position_m_x: {unit: m, dtype: number}
     comm.radio.selected_station_position_m_y: {unit: m, dtype: number}
     comm.radio.selected_station_position_m_z: {unit: m, dtype: number}
@@ -1666,9 +1691,19 @@ outputs:
     comm.radio.ebn0_db: {label: 原始速率估算 Eb/N₀, unit: 'dB', dtype: number}
     comm.radio.effective_rate_bps: {label: 链路可用速率, unit: 'bit/s', dtype: number}
     comm.radio.has_access: {label: 地面站可见状态, unit: '', dtype: number}
+    comm.transmitter.configured_rf_power_w: {label: 发射功率设定值, unit: 'W', dtype: number}
+    comm.transmitter.actual_rf_power_w: {label: 实际射频发射功率, unit: 'W', dtype: number}
+    comm.transmitter.installed_rf_power_w: {label: 装机射频发射功率, unit: 'W', dtype: number}
+    comm.antenna.mount.tracking: {label: 星载天线跟踪, dtype: boolean}
+    comm.antenna.mount.off_boresight_deg: {label: 星载天线离轴角, unit: deg, dtype: number}
+    comm.antenna.mount.slew_rate_deg_s: {label: 星载天线转速, unit: deg/s, dtype: number}
+    comm.antenna.mount.travel_deg: {label: 星载天线转角, unit: deg, dtype: number}
     comm.link_budget.carrier_frequency_hz: {label: 载波频率, unit: 'Hz', dtype: number}
     comm.link_budget.free_space_path_loss_db: {label: 自由空间路径损耗, unit: 'dB', dtype: number}
     comm.link_budget.predicted_ebn0_db: {label: 下行估算 Eb/N₀, unit: 'dB', dtype: number}
+    comm.link_budget.required_ebn0_db: {label: 所需 Eb/N₀, unit: 'dB', dtype: number}
+    comm.link_budget.minimum_margin_db: {label: 最低链路余量, unit: 'dB', dtype: number}
+    comm.link_budget.threshold_override: {label: 链路门限遥控覆盖, dtype: boolean}
     comm.link_budget.margin_db: {label: 下行链路余量, unit: 'dB', dtype: number}
     comm.waveform.packet_sequence: {label: 波形记录包序号, unit: 'count', dtype: number}
     comm.waveform.attempt: {label: 波形记录发送次序, unit: 'count', dtype: number}
@@ -1774,24 +1809,44 @@ outputs:
     comm.data_queue.stream_3.downlinked_packets: {unit: count, dtype: number}
     comm.data_queue.stream_4.assembly_bits: {unit: bit, dtype: number}
     comm.data_queue.stream_4.downlinked_packets: {unit: count, dtype: number}
+    comm.storage.partition_1.range_limit_bits: {label: 1 号分区下传范围, unit: bit, dtype: number}
+    comm.storage.partition_1.range_remaining_bits: {label: 1 号分区下传范围剩余, unit: bit, dtype: number}
+    comm.storage.partition_1.read_enabled: {label: 1 号分区读取许可, dtype: boolean}
+    comm.storage.partition_1.write_enabled: {label: 1 号分区写入许可, dtype: boolean}
+    comm.storage.partition_1.write_denied_bits: {label: 1 号分区因许可拒绝的写入量, unit: bit, dtype: number}
     comm.storage.partition_1.written_bits: {unit: bit, dtype: number}
     comm.storage.partition_1.read_bits: {unit: bit, dtype: number}
     comm.storage.partition_1.rejected_bits: {unit: bit, dtype: number}
     comm.storage.partition_1.overwritten_bits: {unit: bit, dtype: number}
     comm.storage.partition_1.initial_remaining_bits: {unit: bit, dtype: number}
     comm.storage.partition_1.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_2.range_limit_bits: {label: 2 号分区下传范围, unit: bit, dtype: number}
+    comm.storage.partition_2.range_remaining_bits: {label: 2 号分区下传范围剩余, unit: bit, dtype: number}
+    comm.storage.partition_2.read_enabled: {label: 2 号分区读取许可, dtype: boolean}
+    comm.storage.partition_2.write_enabled: {label: 2 号分区写入许可, dtype: boolean}
+    comm.storage.partition_2.write_denied_bits: {label: 2 号分区因许可拒绝的写入量, unit: bit, dtype: number}
     comm.storage.partition_2.written_bits: {unit: bit, dtype: number}
     comm.storage.partition_2.read_bits: {unit: bit, dtype: number}
     comm.storage.partition_2.rejected_bits: {unit: bit, dtype: number}
     comm.storage.partition_2.overwritten_bits: {unit: bit, dtype: number}
     comm.storage.partition_2.initial_remaining_bits: {unit: bit, dtype: number}
     comm.storage.partition_2.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_3.range_limit_bits: {label: 3 号分区下传范围, unit: bit, dtype: number}
+    comm.storage.partition_3.range_remaining_bits: {label: 3 号分区下传范围剩余, unit: bit, dtype: number}
+    comm.storage.partition_3.read_enabled: {label: 3 号分区读取许可, dtype: boolean}
+    comm.storage.partition_3.write_enabled: {label: 3 号分区写入许可, dtype: boolean}
+    comm.storage.partition_3.write_denied_bits: {label: 3 号分区因许可拒绝的写入量, unit: bit, dtype: number}
     comm.storage.partition_3.written_bits: {unit: bit, dtype: number}
     comm.storage.partition_3.read_bits: {unit: bit, dtype: number}
     comm.storage.partition_3.rejected_bits: {unit: bit, dtype: number}
     comm.storage.partition_3.overwritten_bits: {unit: bit, dtype: number}
     comm.storage.partition_3.initial_remaining_bits: {unit: bit, dtype: number}
     comm.storage.partition_3.initial_downlinked_bits: {unit: bit, dtype: number}
+    comm.storage.partition_4.range_limit_bits: {label: 4 号分区下传范围, unit: bit, dtype: number}
+    comm.storage.partition_4.range_remaining_bits: {label: 4 号分区下传范围剩余, unit: bit, dtype: number}
+    comm.storage.partition_4.read_enabled: {label: 4 号分区读取许可, dtype: boolean}
+    comm.storage.partition_4.write_enabled: {label: 4 号分区写入许可, dtype: boolean}
+    comm.storage.partition_4.write_denied_bits: {label: 4 号分区因许可拒绝的写入量, unit: bit, dtype: number}
     comm.storage.partition_4.written_bits: {unit: bit, dtype: number}
     comm.storage.partition_4.read_bits: {unit: bit, dtype: number}
     comm.storage.partition_4.rejected_bits: {unit: bit, dtype: number}
@@ -1894,10 +1949,22 @@ outputs:
   - adcs.cmg.body_torque_nm_*
   - adcs.cmg.gimbal_angle_rad_*
   - adcs.cmg.gimbal_rate_rad_s_*
+  - adcs.cmg.drive_limit_rad_s_*
+  - adcs.cmg.home_status_*
   - adcs.magnetic_bars.torque_nm_*
   - adcs.imu_2.gyro_rad_s_*
   - adcs.star_tracker_2.q*
   - adcs.magnetic_bars.dipole_am2_*
+  - adcs.magnetic_bars.drive_limit_am2_*
+  - adcs.magnetic_unloading.enabled
+  - adcs.sensor_route.imu.*
+  - adcs.sensor_timing.*
+  - adcs.sensor_calibration.*
+  - adcs.sensor_route.star.*
+  - adcs.sensor_route.mag.*
+  - adcs.sensor_route.css.*
+  - adcs.magnetic_unloading.active
+  - adcs.magnetic_unloading.momentum_norm_nms
   - adcs.fusion.source_mode
   - adcs.fusion.css_used_mask
   - adcs.fusion.css_sun_direction_b_x
@@ -1911,6 +1978,7 @@ outputs:
   - adcs.body_rate_rad_s_*
   - adcs.rw.speed_rad_s_*
   - eps.solar_array_power_w
+  - eps.solar_tracker.*
   - eps.solar_array_efficiency_ratio
   - eps.battery_energy_j
   - eps.battery_soc
@@ -1939,9 +2007,20 @@ outputs:
   - eps.pdu.heater_delivered_power_w
   - eps.pdu.heater_limited_power_w
   - eps.battery.terminal_power_w
+  - eps.battery.charge_limit_w
+  - eps.battery.discharge_limit_w
   - eps.battery.rejected_charge_w
   - eps.battery.unserved_demand_w
   - eps.power_sink.demand_w
+  - eps.power_sink.requested
+  - eps.power_sink.enabled
+  - eps.pdu.recovery_*
+  - eps.pdu.shed_order_code
+  - eps.pdu.shed_order_override
+  - eps.pdu.adcs_min_soc
+  - eps.pdu.heater_min_soc
+  - eps.pdu.comm_min_soc
+  - eps.pdu.payload_min_soc
   - eps.pdu.comm_enabled
   - eps.pdu_charge_recovery_required
   - eps.loads.comm_power_w
@@ -1955,9 +2034,17 @@ outputs:
   - payload.active
   - payload.generated_bps
   - payload.observation_phase
+  - payload.instrument.control_mode_code
+  - payload.instrument.powered
+  - payload.sensor.frame_rate_hz
+  - payload.sensor.integration_time_s
   - payload.sensor.off_axis_deg
   - payload.sensor.target_in_fov
   - payload.sensor.cumulative_frames
+  - payload.sensor.sequence.status_code
+  - payload.sensor.sequence.target_frames
+  - payload.sensor.sequence.acquired_frames
+  - payload.sensor.sequence.stopped_s
   - payload.observation_duty
   - payload.cumulative_observation_data_bits
   - comm.active
@@ -2017,6 +2104,8 @@ outputs:
   - adcs.rw.effective_drag_nms_*
   - adcs.rw.effective_max_torque_nm_*
   - adcs.rw.effective_max_speed_rad_s_*
+  - adcs.rw.operating_speed_limit_rad_s_*
+  - adcs.rw.axial_momentum_nms_*
   - eps.battery_capacity_j
   - eps.effective_battery_capacity_wh
   - eps.battery_capacity_ratio
@@ -2039,6 +2128,7 @@ outputs:
   - propulsion.nominal_burn_command_on_time_s
   - propulsion.fuel_mass_kg
   - propulsion.fuel_tank.usable_mass_kg
+  - propulsion.fuel_tank.feed_open
   - propulsion.fuel_tank.pressure_pa
   - propulsion.initial_propellant_kg
   - propulsion.propellant_used_kg
@@ -2049,12 +2139,18 @@ outputs:
   - propulsion.electrical_power_w_*
   - propulsion.thrust_factor_*
   - propulsion.thrust_force_n_*
+  - propulsion.thruster_authorized_*
+  - propulsion.thruster_command_on_time_s_*
   - comm.geometric_access
   - comm.cumulative_delivered_bits
   - comm.radio.slant_range_m
   - comm.radio.elevation_deg
   - comm.radio.off_boresight_deg
   - comm.radio.gain_dbi
+  - comm.antenna.mount.tracking
+  - comm.antenna.mount.off_boresight_deg
+  - comm.antenna.mount.slew_rate_deg_s
+  - comm.antenna.mount.travel_deg
   - comm.antenna.in_band
   - comm.antenna.pattern_covered
   - comm.antenna.rf_usable
@@ -2066,10 +2162,14 @@ outputs:
   - comm.link_budget.carrier_frequency_hz
   - comm.link_budget.free_space_path_loss_db
   - comm.link_budget.predicted_ebn0_db
+  - comm.link_budget.required_ebn0_db
+  - comm.link_budget.minimum_margin_db
+  - comm.link_budget.threshold_override
   - comm.link_budget.margin_db
   - comm.link_budget.margin_ok
   - comm.link_budget.link_active
   - comm.transmitter.modcod_profile
+  - comm.transmitter.modcod_requested_profile
   - comm.waveform.ber
   - comm.waveform.packet_sequence
   - comm.waveform.attempt
@@ -2159,26 +2259,49 @@ outputs:
   - comm.waveform.constellation_i
   - comm.waveform.constellation_q
   - comm.transmitter.modcod_rate_bps
+  - comm.transmitter.mode_code
+  - comm.transmitter.configured_rf_power_w
+  - comm.transmitter.actual_rf_power_w
+  - comm.transmitter.installed_rf_power_w
   - comm.transmitter.startup_requested
   - comm.transmitter.startup_powered
   - comm.transmitter.startup_ready
   - comm.transmitter.startup_elapsed_s
   - comm.radio.selected_station
+  - comm.radio.requested_station
+  - comm.radio.station_count
   - comm.radio.selected_station_position_m_x
   - comm.radio.selected_station_position_m_y
   - comm.radio.selected_station_position_m_z
+  - comm.data_queue.selection_available
+  - comm.data_queue.requested_queue
+  - comm.data_queue.active_queue
+  - comm.data_queue.scheduler_policy
+  - comm.data_queue.routing_override
+  - comm.data_queue.stream_1.waiting_ack_packets
+  - comm.data_queue.stream_1.priority
+  - comm.data_queue.stream_1.write_fraction
   - comm.data_queue.stream_1.queue_bits
   - comm.data_queue.stream_1.downlinked_bits
   - comm.data_queue.stream_1.rejected_bits
   - comm.data_queue.stream_1.evicted_bits
+  - comm.data_queue.stream_2.waiting_ack_packets
+  - comm.data_queue.stream_2.priority
+  - comm.data_queue.stream_2.write_fraction
   - comm.data_queue.stream_2.queue_bits
   - comm.data_queue.stream_2.downlinked_bits
   - comm.data_queue.stream_2.rejected_bits
   - comm.data_queue.stream_2.evicted_bits
+  - comm.data_queue.stream_3.waiting_ack_packets
+  - comm.data_queue.stream_3.priority
+  - comm.data_queue.stream_3.write_fraction
   - comm.data_queue.stream_3.queue_bits
   - comm.data_queue.stream_3.downlinked_bits
   - comm.data_queue.stream_3.rejected_bits
   - comm.data_queue.stream_3.evicted_bits
+  - comm.data_queue.stream_4.waiting_ack_packets
+  - comm.data_queue.stream_4.priority
+  - comm.data_queue.stream_4.write_fraction
   - comm.data_queue.stream_4.queue_bits
   - comm.data_queue.stream_4.downlinked_bits
   - comm.data_queue.stream_4.rejected_bits
@@ -2200,24 +2323,44 @@ outputs:
   - comm.storage.partition_2.stored_bits
   - comm.storage.partition_3.stored_bits
   - comm.storage.partition_4.stored_bits
+  - comm.storage.partition_1.range_limit_bits
+  - comm.storage.partition_1.range_remaining_bits
+  - comm.storage.partition_1.read_enabled
+  - comm.storage.partition_1.write_enabled
+  - comm.storage.partition_1.write_denied_bits
   - comm.storage.partition_1.written_bits
   - comm.storage.partition_1.read_bits
   - comm.storage.partition_1.rejected_bits
   - comm.storage.partition_1.overwritten_bits
   - comm.storage.partition_1.initial_remaining_bits
   - comm.storage.partition_1.initial_downlinked_bits
+  - comm.storage.partition_2.range_limit_bits
+  - comm.storage.partition_2.range_remaining_bits
+  - comm.storage.partition_2.read_enabled
+  - comm.storage.partition_2.write_enabled
+  - comm.storage.partition_2.write_denied_bits
   - comm.storage.partition_2.written_bits
   - comm.storage.partition_2.read_bits
   - comm.storage.partition_2.rejected_bits
   - comm.storage.partition_2.overwritten_bits
   - comm.storage.partition_2.initial_remaining_bits
   - comm.storage.partition_2.initial_downlinked_bits
+  - comm.storage.partition_3.range_limit_bits
+  - comm.storage.partition_3.range_remaining_bits
+  - comm.storage.partition_3.read_enabled
+  - comm.storage.partition_3.write_enabled
+  - comm.storage.partition_3.write_denied_bits
   - comm.storage.partition_3.written_bits
   - comm.storage.partition_3.read_bits
   - comm.storage.partition_3.rejected_bits
   - comm.storage.partition_3.overwritten_bits
   - comm.storage.partition_3.initial_remaining_bits
   - comm.storage.partition_3.initial_downlinked_bits
+  - comm.storage.partition_4.range_limit_bits
+  - comm.storage.partition_4.range_remaining_bits
+  - comm.storage.partition_4.read_enabled
+  - comm.storage.partition_4.write_enabled
+  - comm.storage.partition_4.write_denied_bits
   - comm.storage.partition_4.written_bits
   - comm.storage.partition_4.read_bits
   - comm.storage.partition_4.rejected_bits
@@ -2228,12 +2371,24 @@ outputs:
   - comm.radio.eligible_station_count
   - ground_station.station_1.available
   - ground_station.station_1.has_access
+  - ground_station.station_1.reception_mode_code
+  - ground_station.station_1.reception_start_s
+  - ground_station.station_1.reception_end_s
   - ground_station.station_2.available
   - ground_station.station_2.has_access
+  - ground_station.station_2.reception_mode_code
+  - ground_station.station_2.reception_start_s
+  - ground_station.station_2.reception_end_s
   - ground_station.station_3.available
   - ground_station.station_3.has_access
+  - ground_station.station_3.reception_mode_code
+  - ground_station.station_3.reception_start_s
+  - ground_station.station_3.reception_end_s
   - ground_station.station_4.available
   - ground_station.station_4.has_access
+  - ground_station.station_4.reception_mode_code
+  - ground_station.station_4.reception_start_s
+  - ground_station.station_4.reception_end_s
   - comm.native_cnr
   - comm.gated_cnr
   - comm.ber
@@ -2248,6 +2403,13 @@ outputs:
   - thermal.heater.heater_on
   - thermal.heater.node_temp_k
   - thermal.heater.setpoint_k
+  - thermal.heater.mode_code
+  - thermal.heater.sensor_code
+  - thermal.heater.target_code
+  - thermal.heater_loop.*
+  - thermal.radiator.*
+  - thermal.*_radiator_on
+  - thermal.*_radiator_rejected_w
   - thermal.heater.hysteresis_k
   - thermal.heater.max_power_w
   - thermal.*_safe

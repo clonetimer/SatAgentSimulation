@@ -53,7 +53,7 @@ class CommandCatalog:
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
                     "type": "object",
                     "additionalProperties": False,
-                    "required": sorted(properties),
+                    "required": sorted(properties.keys() - set(raw.get("optional_parameters", ()))),
                     "properties": properties,
                 }
                 Draft202012Validator.check_schema(schema)

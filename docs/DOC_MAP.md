@@ -58,11 +58,11 @@
 
 ## 已归档
 
-下面的历史快照此前已存于各自 `history/` 目录；新的统一归档区尚未迁入文件，归档候选与实际迁移记录分开列。
+历史快照可从原有 `history/` 目录查找。已迁移的 P9 阶段计划可从统一归档索引进入。
 
 | 入口文件 | 这是什么 |
 |---|---|
-| [归档索引与候选清单](ARCHIVE_INDEX.md) | 待审的“原路径 → 拟归档路径 → 理由”，以及暂缓和保留项；本轮没有执行目录迁移。 |
+| [归档索引与候选清单](ARCHIVE_INDEX.md) | 查找已归档的 P9 阶段计划、原路径和收尾依据，以及其他候选、暂缓和保留项。 |
 | [R46 之前的 README 快照](../reports/progress_checkpoint/r46-interaction-ownership/history/root-README.pre-current-r46.md) | 当时的项目首页，供追溯旧结论。 |
 | [R46 之前的需求状态快照](../reports/progress_checkpoint/r46-interaction-ownership/history/current_requirements_status.pre-current-r46.md) | 当时的验收状态，不能替代当前模型与发布声明。 |
 | [R45 之前的进度快照](../reports/progress_checkpoint/r43-integration/history/progress_checkpoint_README.pre-r45.md) | 早期进度记录，供复核阶段变化。 |

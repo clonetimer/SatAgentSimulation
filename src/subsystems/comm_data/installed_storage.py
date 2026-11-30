@@ -12,7 +12,8 @@ from .configuration import installed_storage_settings, partition_settings, stora
 
 
 STORAGE_COUNTERS = ("written_bits", "read_bits", "rejected_bits", "overwritten_bits",
-                    "initial_remaining_bits", "initial_downlinked_bits")
+                    "initial_remaining_bits", "initial_downlinked_bits",
+                    "read_enabled", "write_enabled", "write_denied_bits", "range_limit_bits", "range_remaining_bits")
 STORAGE_TOTAL_FIELDS = (("comm.storage.total_written_bits", "admitted_bits"),
                         ("comm.storage.total_read_bits", "withdrawn_bits"),
                         ("comm.storage.total_write_limited_bits", "write_limited_bits"))
@@ -51,6 +52,49 @@ class InstalledStoragePartitions(sysModel.SysModel):
     def partition_read_limit_bps(self):
         return self.rows[self.read_partition][3]
 
+    def set_partition_permissions(self, partition, *, read_enabled, write_enabled):
+        if type(partition) is not int or not 1 <= partition <= len(self.rows):
+            raise ValueError(f"当前会话仅配置了 {len(self.rows)} 个存储分区")
+        if type(read_enabled) is not bool or type(write_enabled) is not bool:
+            raise ValueError("请选择有效的读写许可")
+        self.read_permissions[partition - 1] = read_enabled
+        self.write_permissions[partition - 1] = write_enabled
+
+    def set_read_range(self, partition, bits):
+        if type(partition) is not int or not 1 <= partition <= len(self.rows):
+            raise ValueError(f"当前会话仅配置了 {len(self.rows)} 个存储分区")
+        index = partition - 1
+        quantum = self.acknowledged_packet_bits or getattr(getattr(self, "routing", None), "packet_bits", None)
+        if bits is not None:
+            if type(bits) is not int or not 1 <= bits <= self.rows[index][0]:
+                raise ValueError("下传范围须为不超过分区容量的正整数比特数")
+            if quantum and bits % quantum:
+                raise ValueError(f"下传范围须为整包长度 {quantum} bit 的整数倍")
+        # Native non-ACK drain first settles the preceding offer. ACK-mode
+        # admissions see the new limit immediately; existing packets retain theirs.
+        if self.acknowledged_packet_bits:
+            self._apply_read_range(index, bits)
+        else:
+            self.pending_read_ranges[index] = bits
+
+    def _apply_read_range(self, index, bits):
+        self.read_range_limit[index] = bits
+        self.read_range_remaining[index] = bits
+
+    def read_allowance(self, index, offered):
+        remaining = self.read_range_remaining[index]
+        return offered if remaining is None else min(offered, remaining)
+
+    def consume_read_range(self, index, bits):
+        remaining = self.read_range_remaining[index]
+        if remaining is not None:
+            self.read_range_remaining[index] = max(0.0, remaining - bits)
+
+    @property
+    def allows_new_packets(self):
+        index = self.read_partition
+        return self.read_permissions[index] and self.read_allowance(index, math.inf) >= (self.acknowledged_packet_bits or 1)
+
     def addDataNodeToModel(self, message):
         self.drain_msg = message
 
@@ -61,6 +105,12 @@ class InstalledStoragePartitions(sysModel.SysModel):
     def _reset_state(self, now):
         self.previous_time = now
         self.packet_read_credit = {}
+        self.read_permissions = [True] * len(self.rows)
+        self.read_range_limit = [None] * len(self.rows)
+        self.read_range_remaining = [None] * len(self.rows)
+        self.pending_read_ranges = {}
+        self.write_permissions = [True] * len(self.rows)
+        self.write_denied_bits = [0.0] * len(self.rows)
         self.last_credit_tick = None
         self.acknowledged_readable_bits = 0.0
         self.states = [OnboardStorageState(stored_bits=row[1]) for row in self.rows]
@@ -79,7 +129,11 @@ class InstalledStoragePartitions(sysModel.SysModel):
         net = 0.0
         if dt > 0:
             offered = max(0.0, self.offered_msg.read().baudRate) * dt
-            partition_write = min(offered, self.rows[self.write_partition][2] * dt)
+            if self.write_permissions[self.write_partition]:
+                partition_write = min(offered, self.rows[self.write_partition][2] * dt)
+            else:
+                self.write_denied_bits[self.write_partition] += offered
+                partition_write = 0.0
             admitted_request = min(partition_write, self.max_write_bps * dt)
             self.write_limited_bits += partition_write - admitted_request
             requested_read = max(0.0, -self.drain_msg.read().baudRate) * dt if self.drain_msg is not None else 0.0
@@ -106,6 +160,8 @@ class InstalledStoragePartitions(sysModel.SysModel):
                 if index == self.write_partition:
                     self.admitted_bits += write - (state.overflow_bits - previous.overflow_bits) + evicted
                 self.evicted_bits += evicted
+                if not self.acknowledged_packet_bits and drain:
+                    self.consume_read_range(index, drain)
                 self.withdrawn_bits += drain
                 net += state.stored_bits - previous.stored_bits
             self.offered_bits += offered
@@ -116,6 +172,9 @@ class InstalledStoragePartitions(sysModel.SysModel):
         self._publish(now, net / dt if dt else 0.0)
 
     def _publish(self, now, net):
+        for index, bits in self.pending_read_ranges.items():
+            self._apply_read_range(index, bits)
+        self.pending_read_ranges.clear()
         self._publish_partition_counters()
         balances = [state.stored_bits for state in self.states]
         total = messaging.DataStorageStatusMsgPayload(
@@ -138,9 +197,13 @@ class InstalledStoragePartitions(sysModel.SysModel):
 
     def _readable(self, balances):
         if self.acknowledged_packet_bits:
+            # The radio gates new admissions separately. Keep offering the budget
+            # for packets that already hold a sequence and await acknowledgement.
             return self._packet_read_offer(balances[self.read_partition], self.read_limit_bps,
                                            self.read_partition), self.rows[self.read_partition][0]
-        return min(balances[self.read_partition], self.max_read_bps * self.step_s), self.rows[self.read_partition][0]
+        index = self.read_partition
+        readable = self.read_allowance(index, min(balances[index], self.max_read_bps * self.step_s))
+        return (readable if self.read_permissions[index] else 0.0), self.rows[index][0]
 
     def _packet_read_offer(self, bits, max_rate, key):
         """Carry the sub-packet read allowance across integration steps."""
@@ -172,6 +235,12 @@ class InstalledStoragePartitions(sysModel.SysModel):
         for index, state in enumerate(self.states, 1):
             initial = self.rows[index - 1][1]
             written = (state.stored_bits - initial) + state.downlinked_bits + state.overwritten_bits
+            setattr(self, f"partition_{index}_read_enabled", self.read_permissions[index - 1])
+            setattr(self, f"partition_{index}_write_enabled", self.write_permissions[index - 1])
+            setattr(self, f"partition_{index}_write_denied_bits", self.write_denied_bits[index - 1])
+            for name, values in (("limit", self.read_range_limit), ("remaining", self.read_range_remaining)):
+                bits = values[index - 1]
+                setattr(self, f"partition_{index}_range_{name}_bits", -1.0 if bits is None else bits)
             setattr(self, f"partition_{index}_written_bits", max(0.0, written))
             setattr(self, f"partition_{index}_read_bits", state.downlinked_bits)
             setattr(self, f"partition_{index}_rejected_bits", state.overflow_bits - state.overwritten_bits)

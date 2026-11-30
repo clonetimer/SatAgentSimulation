@@ -88,6 +88,8 @@ def unified_power_inventory(sim, modules, recorders) -> dict[str, Any]:
         (modules["comm_power_node"], "nodePowerOutMsg", "comm_load", ("downlink_power",)),
         (modules["comm_base_power_node"], "nodePowerOutMsg", "comm_load", ("comm_base_power",)),
     ]
+    if (installed_load := modules.get("installed_power_load")) is not None:
+        declarations.append((installed_load, "nodePowerOutMsg", "installed_load", ("installed_power_load",)))
     for index, model in enumerate(modules["adcs_power_nodes"]):
         declarations.append((model, "nodePowerOutMsg", "adcs_load", (f"adcs_power_{index}",)))
     for index, model in enumerate(modules.get("propulsion_power_nodes", ())):

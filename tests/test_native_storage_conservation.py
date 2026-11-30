@@ -192,3 +192,104 @@ def test_installed_queue_evicts_an_entire_inflight_packet_and_restarts_transmiss
     assert storage.queue_1_queue_bits == 60
     assert storage.partition_1_written_bits == storage.admitted_bits == 60
     assert storage.max_error_bits == 0
+
+
+def test_queue_selection_preserves_the_previous_offer_and_restores_strict_priority():
+    from Basilisk.architecture import messaging
+    from Basilisk.utilities import macros
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((300, 300, 0, 100), (100, 100, 0, 100)), 0, 0)
+    routing = queue_routing({
+        "storage_queue_routes": [[1, 300, 1], [2, 100, 1]],
+        "storage_queue_scheduler": "round_robin",
+    }, partitions)
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    drain = messaging.DataNodeUsageMsg()
+    storage = InstalledStorageQueues(partitions, routing, "payload", offered, 1)
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+
+    def tick(second):
+        amount = min(storage.readStorageOutMsg.read().storageLevel, 100)
+        drain.write(messaging.DataNodeUsageMsgPayload(baudRate=-amount))
+        storage.UpdateState(macros.sec2nano(second))
+        return storage.queue_1_downlinked_bits, storage.queue_2_downlinked_bits
+
+    assert storage.scheduler_policy == 1
+    storage.request_queue(2)
+    assert tick(1) == (50, 50)
+    assert storage.scheduler_policy == 2
+    assert tick(2) == (50, 100)
+    assert tick(3) == (50, 100)
+    assert storage.queue_1_queue_bits == 250
+    storage.request_queue(0)
+    assert tick(4) == (50, 100)
+    assert storage.scheduler_policy == 0
+    assert tick(5) == (150, 100)
+    assert storage.valid and storage.max_error_bits == 0
+
+
+def test_installed_queue_routing_changes_future_writes_and_service_without_moving_data():
+    from Basilisk.architecture import messaging
+    from subsystems.comm_data.installed_queues import InstalledStorageQueues, queue_routing
+
+    partitions = (((2000, 500, 100, 100), (2000, 500, 100, 100)), 0, 0)
+    routing = queue_routing({"storage_queue_routes": [[1, 2000, 1], [2, 2000, 1]]}, partitions)
+    payload = messaging.DataNodeUsageMsgPayload
+    offered = messaging.DataNodeUsageMsg()
+    drain = messaging.DataNodeUsageMsg()
+    storage = InstalledStorageQueues(partitions, routing, "payload", offered, 1)
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+
+    def tick(second, generated, downlink):
+        offered.write(payload(baudRate=generated))
+        drain.write(payload(baudRate=-downlink))
+        storage.UpdateState(second * 1_000_000_000)
+        assert storage.valid and storage.max_error_bits == 0
+        return [state.stored_bits for state in storage.states], [state.downlinked_bits for state in storage.states]
+
+    assert tick(1, 100, 100) == ([450, 550], [100, 0])
+    storage.request_routing(priorities=[2, 1], weights=[0, 100])
+    assert tick(2, 100, 100) == ([350, 650], [200, 0])  # Settle the pre-command offer.
+    assert storage.queue_1_priority == 2 and storage.queue_2_write_fraction == 1
+    assert tick(3, 100, 100) == ([350, 650], [200, 100])
+    with pytest.raises(ValueError, match="分流权重须大于"):
+        storage.request_routing(priorities=[1, 2], weights=[0, 0])
+    assert tick(4, 100, 0) == ([350, 750], [200, 100])
+    storage.request_routing(restore=True)
+    assert tick(5, 100, 100) == ([400, 700], [200, 200])
+    assert tick(6, 100, 100) == ([350, 750], [300, 200])
+    assert not storage.routing_override
+
+
+def test_partition_fifo_range_applies_after_the_previous_offer_is_settled():
+    from Basilisk.architecture import messaging
+    from subsystems.comm_data.installed_storage import InstalledStoragePartitions
+
+    payload = messaging.DataNodeUsageMsgPayload
+    offered = messaging.DataNodeUsageMsg().write(payload())
+    drain = messaging.DataNodeUsageMsg()
+    storage = InstalledStoragePartitions((((1024, 512, 0, 128),), 0, 0), "payload", offered,
+                                         rate_limits=(0, 128))
+    storage.addDataNodeToModel(drain)
+    storage.Reset(0)
+
+    def tick(second):
+        readable = storage.readStorageOutMsg.read().storageLevel
+        drain.write(payload(baudRate=-readable))
+        storage.UpdateState(second * 1_000_000_000)
+        assert storage.valid and storage.max_error_bits == 0
+        return storage.partition_1_read_bits
+
+    storage.set_read_range(1, 190)
+    assert tick(1) == 128  # Already published before the command.
+    assert storage.partition_1_range_remaining_bits == 190
+    assert tick(2) == 256
+    assert tick(3) == tick(4) == 318
+    assert storage.partition_1_range_remaining_bits == 0
+    assert storage.states[0].stored_bits == 194
+    storage.set_read_range(1, None)
+    assert tick(5) == 318
+    assert tick(6) == 446

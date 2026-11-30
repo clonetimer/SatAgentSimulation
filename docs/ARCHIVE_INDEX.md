@@ -1,10 +1,26 @@
 # 归档索引与待审清单（2026-11）
 
-**状态：仅提出建议，尚未执行文件迁移。** 核查基线为 `3bdb3b96ce63f5c5bd197ee3f9a03869f87846cb`。本轮实际改动只涉及 README、新文档地图、本清单和新增验收历史；既有文件均在原路径。
+**状态：已迁移下列 P9 历史计划。** 候选范围和数量以原核查基线 `3bdb3b96ce63f5c5bd197ee3f9a03869f87846cb` 为准。
 
 ## 已执行的目录迁移
 
-暂无。下表所有目标均为**拟定位置**，不能当作已存在的新入口；历史文档与证据继续从原路径访问。
+迁移前后逐文件核对 SHA-256。下表列出归档入口，各候选表保留其余原位项目。
+
+| 原路径 | 归档文件 | 归档理由 |
+|---|---|---|
+| `docs/superpowers/plans/2026-11-13-p9a-independent-evaluation.md` | [2026-11-13-p9a-independent-evaluation.md](archive/2026-11/docs/superpowers/plans/2026-11-13-p9a-independent-evaluation.md) | P9-A 只读后处理与评估设计；后继 P9-B 已交付，主干 068d41bb／28e13252 留有接续。 |
+| `docs/superpowers/plans/2026-11-13-p9a-object-tree-quantity-dictionary.md` | [2026-11-13-p9a-object-tree-quantity-dictionary.md](archive/2026-11/docs/superpowers/plans/2026-11-13-p9a-object-tree-quantity-dictionary.md) | 对象树和参量字典实施计划已交付；现行单机命名指南保留原位。 |
+| `docs/superpowers/plans/2026-11-14-p9h-physical-acceptance-review.md` | [2026-11-14-p9h-physical-acceptance-review.md](archive/2026-11/docs/superpowers/plans/2026-11-14-p9h-physical-acceptance-review.md) | P9-H 早期方向纠错与完成度估算；后续阶段已接续，避免旧缺口估算被当成当前状态。 |
+| `docs/superpowers/plans/2026-11-16-p9l-digital-scene-task-creation.md` | [2026-11-16-p9l-digital-scene-task-creation.md](archive/2026-11/docs/superpowers/plans/2026-11-16-p9l-digital-scene-task-creation.md) | L1—L4 已分别集成；旧页首实施中属于阶段快照，不能据其否定现有任务创建和真实回放。 |
+| `docs/superpowers/plans/2026-11-17-p9-n1-reaction-wheel-workbench.md` | [2026-11-17-p9-n1-reaction-wheel-workbench.md](archive/2026-11/docs/superpowers/plans/2026-11-17-p9-n1-reaction-wheel-workbench.md) | RW 首批单机入口计划，后续 N4-A—D 已完成并覆盖其历史重开和结果导出。 |
+| `docs/superpowers/plans/2026-11-18-p9-n3-native-thruster.md` | [2026-11-18-p9-n3-native-thruster.md](archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n3-native-thruster.md) | 已交付 PR #172／合并 2cd59c2f 的推进器阶段计划，保留原生与工程范围。 |
+| `docs/superpowers/plans/2026-11-18-p9-n3-native-fuel-tank.md` | [2026-11-18-p9-n3-native-fuel-tank.md](archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n3-native-fuel-tank.md) | 已交付 PR #173／合并 440b7ebb 的贮箱阶段计划，正文已有阶段收尾记录。 |
+| `docs/superpowers/plans/2026-11-18-p9-n4-single-component-workbench.md` | [2026-11-18-p9-n4-single-component-workbench.md](archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n4-single-component-workbench.md) | 正文已记录 A/B/C1/C2/C3/D 完成，九类单机执行、历史与完整包导出由 PR #181／#182 收尾。 |
+| `docs/superpowers/plans/2026-11-19-p9-n5-adcs-subsystem-closed-loop.md` | [2026-11-19-p9-n5-adcs-subsystem-closed-loop.md](archive/2026-11/docs/superpowers/plans/2026-11-19-p9-n5-adcs-subsystem-closed-loop.md) | 正文已记录 N5-A—E 完成，PR #183／#184／#185 接续；能力边界在现行清单中保留。 |
+| `docs/superpowers/plans/2026-11-19-p9-n5-e-guided-adcs-faults.md` | [2026-11-19-p9-n5-e-guided-adcs-faults.md](archive/2026-11/docs/superpowers/plans/2026-11-19-p9-n5-e-guided-adcs-faults.md) | PR #185 已交付受控 ADCS 事件旅程，归档阶段计划不扩大故障白名单。 |
+| `docs/superpowers/plans/2026-11-19-p9-o1-native-subsystem-workbench.md` | [2026-11-19-p9-o1-native-subsystem-workbench.md](archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o1-native-subsystem-workbench.md) | 主干 5f61e73a 已合入，后续 O2 收尾包括 EPS／通信正常运行；旧实施中状态保持原样。 |
+| `docs/superpowers/plans/2026-11-19-p9-o2-eps-comm-data-effects-ab.md` | [2026-11-19-p9-o2-eps-comm-data-effects-ab.md](archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o2-eps-comm-data-effects-ab.md) | 正文正式收尾与 PR #187／合并 7207244a 已记录事件对照和用户旅程。 |
+| `docs/superpowers/plans/2026-11-19-p9-o3-whole-spacecraft-event-evidence.md` | [2026-11-19-p9-o3-whole-spacecraft-event-evidence.md](archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o3-whole-spacecraft-event-evidence.md) | 旧计划仍待验；开发经验的“O3-B/C/D 最终同头验收与 Artifact 独立复核”已记录 PR #190／合并 5ae1a700 的后继收口。 |
 
 ## 范围与口径
 
@@ -88,25 +104,12 @@ R84 的冻结配置、实现、脚本与测试仍是活动复验入口，不属�
 
 ## 三、P9：建议归档
 
-以下二十个文件包括十五份已交付子阶段计划、三份配套设计和两份单次报告。旧计划中的未勾选项保持原样，收口依据在理由栏给出；可继续核对[单机能力清单](engineering/p9-n-component-capability-inventory.md)、[O2 收尾](development-experience/p9-o2-a-eps-comm-data-event-semantics.md)和[O3 最终收尾节](development-experience/p9-o3-whole-spacecraft-event-evidence.md)。
+原核查范围包括十五份已交付子阶段计划、三份配套设计和两份单次报告。已迁移的计划见本页首表，其余候选列在下方。旧计划中的未勾选项保持原样，收口依据在理由栏给出；可继续核对[单机能力清单](engineering/p9-n-component-capability-inventory.md)、[O2 收尾](development-experience/p9-o2-a-eps-comm-data-event-semantics.md)和[O3 最终收尾节](development-experience/p9-o3-whole-spacecraft-event-evidence.md)。
 
 | 原路径 | 拟归档路径 | 这是什么／为什么建议归档 |
 |---|---|---|
-| [docs/superpowers/plans/2026-11-13-p9a-independent-evaluation.md](superpowers/plans/2026-11-13-p9a-independent-evaluation.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-13-p9a-independent-evaluation.md` | P9-A 只读后处理与评估设计；后继 P9-B 已交付，主干 068d41bb／28e13252 留有接续。 |
-| [docs/superpowers/plans/2026-11-13-p9a-object-tree-quantity-dictionary.md](superpowers/plans/2026-11-13-p9a-object-tree-quantity-dictionary.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-13-p9a-object-tree-quantity-dictionary.md` | 对象树和参量字典实施计划已交付；现行单机命名指南保留原位。 |
 | [docs/superpowers/plans/2026-11-14-p9h-native-attitude-globe.md](superpowers/plans/2026-11-14-p9h-native-attitude-globe.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-14-p9h-native-attitude-globe.md` | 姿态真值、旋转及浏览器阶段计划；主干 6bf0ff7f 已集成，后续真实场景测试继续核对。 |
-| [docs/superpowers/plans/2026-11-14-p9h-physical-acceptance-review.md](superpowers/plans/2026-11-14-p9h-physical-acceptance-review.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-14-p9h-physical-acceptance-review.md` | P9-H 早期方向纠错与完成度估算；后续阶段已接续，避免旧缺口估算被当成当前状态。 |
-| [docs/superpowers/plans/2026-11-16-p9l-digital-scene-task-creation.md](superpowers/plans/2026-11-16-p9l-digital-scene-task-creation.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-16-p9l-digital-scene-task-creation.md` | L1—L4 已分别集成；旧页首实施中属于阶段快照，不能据其否定现有任务创建和真实回放。 |
-| [docs/superpowers/plans/2026-11-17-p9-n1-reaction-wheel-workbench.md](superpowers/plans/2026-11-17-p9-n1-reaction-wheel-workbench.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-17-p9-n1-reaction-wheel-workbench.md` | RW 首批单机入口计划，后续 N4-A—D 已完成并覆盖其历史重开和结果导出。 |
-| [docs/superpowers/plans/2026-11-18-p9-n3-native-thruster.md](superpowers/plans/2026-11-18-p9-n3-native-thruster.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n3-native-thruster.md` | 已交付 PR #172／合并 2cd59c2f 的推进器阶段计划，保留原生与工程范围。 |
-| [docs/superpowers/plans/2026-11-18-p9-n3-native-fuel-tank.md](superpowers/plans/2026-11-18-p9-n3-native-fuel-tank.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n3-native-fuel-tank.md` | 已交付 PR #173／合并 440b7ebb 的贮箱阶段计划，正文已有阶段收尾记录。 |
 | [docs/superpowers/plans/2026-11-18-p9-n3-native-thermal-node.md](superpowers/plans/2026-11-18-p9-n3-native-thermal-node.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n3-native-thermal-node.md` | 已交付 PR #174／合并 40c34ce5；旧末尾待验勾选由后续 N4-C3 正式热节点旅程接续。 |
-| [docs/superpowers/plans/2026-11-18-p9-n4-single-component-workbench.md](superpowers/plans/2026-11-18-p9-n4-single-component-workbench.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-18-p9-n4-single-component-workbench.md` | 正文已记录 A/B/C1/C2/C3/D 完成，九类单机执行、历史与完整包导出由 PR #181／#182 收尾。 |
-| [docs/superpowers/plans/2026-11-19-p9-n5-adcs-subsystem-closed-loop.md](superpowers/plans/2026-11-19-p9-n5-adcs-subsystem-closed-loop.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-19-p9-n5-adcs-subsystem-closed-loop.md` | 正文已记录 N5-A—E 完成，PR #183／#184／#185 接续；能力边界在现行清单中保留。 |
-| [docs/superpowers/plans/2026-11-19-p9-n5-e-guided-adcs-faults.md](superpowers/plans/2026-11-19-p9-n5-e-guided-adcs-faults.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-19-p9-n5-e-guided-adcs-faults.md` | PR #185 已交付受控 ADCS 事件旅程，归档阶段计划不扩大故障白名单。 |
-| [docs/superpowers/plans/2026-11-19-p9-o1-native-subsystem-workbench.md](superpowers/plans/2026-11-19-p9-o1-native-subsystem-workbench.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o1-native-subsystem-workbench.md` | 主干 5f61e73a 已合入，后续 O2 收尾包括 EPS／通信正常运行；旧实施中状态保持原样。 |
-| [docs/superpowers/plans/2026-11-19-p9-o2-eps-comm-data-effects-ab.md](superpowers/plans/2026-11-19-p9-o2-eps-comm-data-effects-ab.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o2-eps-comm-data-effects-ab.md` | 正文正式收尾与 PR #187／合并 7207244a 已记录事件对照和用户旅程。 |
-| [docs/superpowers/plans/2026-11-19-p9-o3-whole-spacecraft-event-evidence.md](superpowers/plans/2026-11-19-p9-o3-whole-spacecraft-event-evidence.md) | `docs/archive/2026-11/docs/superpowers/plans/2026-11-19-p9-o3-whole-spacecraft-event-evidence.md` | 旧计划仍待验；开发经验的“O3-B/C/D 最终同头验收与 Artifact 独立复核”已记录 PR #190／合并 5ae1a700 的后继收口。 |
 | [docs/superpowers/specs/2026-11-18-p9-n3-native-thruster-design.md](superpowers/specs/2026-11-18-p9-n3-native-thruster-design.md) | `docs/archive/2026-11/docs/superpowers/specs/2026-11-18-p9-n3-native-thruster-design.md` | PR #172 的一次性阶段设计，与对应计划共同归档。 |
 | [docs/superpowers/specs/2026-11-18-p9-n3-native-fuel-tank-design.md](superpowers/specs/2026-11-18-p9-n3-native-fuel-tank-design.md) | `docs/archive/2026-11/docs/superpowers/specs/2026-11-18-p9-n3-native-fuel-tank-design.md` | PR #173 的一次性阶段设计，与对应计划共同归档。 |
 | [docs/superpowers/specs/2026-11-18-p9-n3-native-thermal-node-design.md](superpowers/specs/2026-11-18-p9-n3-native-thermal-node-design.md) | `docs/archive/2026-11/docs/superpowers/specs/2026-11-18-p9-n3-native-thermal-node-design.md` | PR #174 的一次性阶段设计；热模型可行性文档仍引用，实际迁移前须接续该链接。 |

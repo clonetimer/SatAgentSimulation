@@ -1119,6 +1119,40 @@
     'payload.observation.set': '请求或停止载荷观测',
     'payload.data_rate.set': '设置载荷数据生成率',
     'comm_data.downlink.set': '通信数传 · 下行设置',
+    'comm_data.station.set': '通信数传 · 选择下传地面站',
+    'adcs.wheel.operating_limit.set': '设置反作用轮轮速或动量上限',
+    'adcs.wheel.drive.set': '设置反作用轮驱动',
+    'adcs.sensor.timing.set': '设置敏感器输出周期或复位',
+    'adcs.sensor.calibration.set': '设置敏感器标定修正',
+    'propulsion.thruster.authorization.set': '设置推力器点火授权',
+    'eps.solar_array.tracking.set': '设置太阳电池阵跟踪',
+    'eps.battery.power_limit.set': '设置蓄电池充放电功率上限',
+    'eps.power_sink.set': '控制独立功率负载',
+    'eps.pdu.recovery.set': '设置配电恢复策略',
+    'eps.pdu.shedding.set': '设置低电量卸载顺序',
+    'thermal.heater.sensor.set': '选择加热器控温测点',
+    'thermal.radiator.control.set': '设置散热器展开模式',
+    'payload.instrument.mode.set': '设置载荷仪器模式',
+    'payload.sensor.sequence.set': '执行载荷采集序列',
+    'comm_data.transmitter.mode.set': '设置发射机开关',
+    'comm_data.station.reception.set': '设置地面站接收计划',
+    'comm_data.link_budget.threshold.set': '设置下行链路门限',
+    'comm_data.antenna.pointing.set': '设置天线跟踪与停驻',
+    'comm_data.transmitter.power.set': '设置发射功率',
+    'comm_data.transmitter.frequency.set': '设置下行载波频率',
+    'payload.sensor.exposure.set': '设置载荷传感器采集参数',
+    'adcs.sensor.route.set': '设置姿控敏感器主备',
+    'adcs.magnetic_unloading.set': '启停磁卸载',
+    'adcs.magnetic_bar.drive.set': '设置磁棒驱动',
+    'adcs.cmg.home.set': 'CMG 框架归位',
+    'adcs.cmg.drive.set': '设置 CMG 框架驱动',
+    'wheel.torque.set': '设置反作用轮力矩',
+    'comm_data.queue.set': '通信数传 · 设置下传队列调度',
+    'comm_data.queue.routing.set': '设置队列优先级与分流',
+    'comm_data.storage.permission.set': '设置存储分区读写许可',
+    'comm_data.storage.read_range.set': '设置分区下传范围',
+    'propulsion.tank.feed.set': '设置贮箱供给',
+    'comm_data.modcod.set': '通信数传 · 切换调制编码档位',
     'comm_data.fault.inject': '通信数传 · 注入故障',
   };
   const legacyCommands = new Set([
@@ -1184,14 +1218,54 @@
     if (dynamic) {
       Object.entries(contract.parameter_schema?.properties || {}).forEach(([name, schema]) => {
         const label = document.createElement('label');
+        const temperature = name === 'setpoint_k';
         label.textContent = name + (contract.units?.[name] ? ' / ' + contract.units[name] : '');
+        if (temperature) label.textContent = '目标温度（°C）';
+        if (name === 'queue') label.textContent = '队列编号（0 为恢复优先级调度）';
+        if (name === 'thruster_index') label.textContent = '推力器编号（从 0 开始）';
+        if (name === 'tracking') label.textContent = '跟踪太阳（取消勾选为停驻）';
+        if (name === 'circuit') label.textContent = '加热回路';
+        if (name === 'sensor' && contract.operation === 'thermal.heater.sensor.set') label.textContent = '控温测点';
+        if (contract.operation === 'thermal.radiator.control.set') label.textContent = name === 'radiator' ? '散热器' : '散热器模式';
+        if (contract.operation === 'payload.instrument.mode.set') label.textContent = '仪器模式';
+        if (contract.operation === 'comm_data.transmitter.mode.set') label.textContent = '发射机模式';
+        if (name === 'frequency_hz') label.textContent = '下行载波频率（GHz）';
+        if (contract.operation === 'eps.pdu.shedding.set') label.textContent = name === 'action' ? '卸载策略操作' : '支路卸载顺序（逗号分隔）';
+        if (contract.operation === 'propulsion.tank.feed.set') label.textContent = '接通贮箱供给';
+        if (contract.operation === 'payload.sensor.sequence.set') label.textContent = name === 'action' ? '序列操作' : '采集帧数';
+        if (contract.operation === 'comm_data.storage.read_range.set') label.textContent = ({partition:'存储分区编号',action:'范围操作',bits:'队首读取量（bit）'})[name];
+        if (contract.operation === 'comm_data.storage.permission.set') label.textContent = ({partition:'存储分区编号',read_enabled:'允许读取',write_enabled:'允许写入'})[name];
+        if (contract.operation === 'comm_data.queue.routing.set') label.textContent = ({action:'队列配置操作',priorities:'各队列优先级（逗号分隔）',weights:'各队列分流权重（逗号分隔）'})[name];
+        if (contract.operation === 'comm_data.queue.set') label.textContent = name === 'queue' ? '下传队列（0 表示自动）' : '自动调度方式';
+        if (contract.operation === 'comm_data.station.reception.set') label.textContent = ({station:'地面站编号',mode:'接收方式',start_s:'窗口开始（s）',end_s:'窗口结束（s）'})[name];
+        if (contract.operation === 'comm_data.link_budget.threshold.set') label.textContent = linkThresholdParameterLabels[name];
+        if (contract.operation === 'comm_data.antenna.pointing.set') label.textContent = '跟踪当前地面站';
+        if (contract.operation === 'comm_data.transmitter.power.set') label.textContent = name === 'action' ? '功率操作' : '射频发射功率（W）';
+        if (contract.operation === 'comm_data.transmitter.frequency.set' && name === 'action') label.textContent = '载波操作';
+        if (contract.operation === 'payload.sensor.exposure.set') label.textContent = name === 'frame_rate_hz' ? '帧率（帧/s）' : '积分时间（s）';
+        if (contract.operation === 'eps.pdu.recovery.set') label.textContent = {action:'恢复策略操作',order:'恢复顺序（1 姿控、2 加热器、3 数传、4 载荷）',delay_s:'逐支路恢复延时（s）'}[name];
+        if (contract.operation === 'eps.battery.power_limit.set') label.textContent = {direction:'充放电方向',action:'功率限值操作',limit_w:'功率上限（W）'}[name];
+      if (contract.operation === 'adcs.sensor.calibration.set') label.textContent = sensorCalibrationFieldLabels[name];
         let field;
         if (Array.isArray(schema.enum)) {
           field = document.createElement('select');
           schema.enum.forEach((value) => {
             const option = document.createElement('option');
             option.value = String(value);
-            option.textContent = String(value);
+            option.textContent = contract.operation === 'adcs.sensor.calibration.set' ? sensorCalibrationOptionLabel(value) : contract.operation === 'eps.battery.power_limit.set' ? batteryLimitOptionLabel(value) : String(value);
+            if (name === 'circuit' || name === 'sensor' && contract.operation === 'thermal.heater.sensor.set') option.textContent = heaterLabel(value);
+            if (contract.operation === 'thermal.radiator.control.set') option.textContent = name === 'radiator' ? heaterLabel(value) : radiatorModeLabels[radiatorModes.indexOf(value)];
+            if (contract.operation === 'payload.instrument.mode.set') option.textContent = payloadInstrumentLabels[payloadInstrumentModes.indexOf(value)];
+            if (contract.operation === 'comm_data.transmitter.mode.set') option.textContent = transmitterModeLabels[transmitterModes.indexOf(value)];
+            if (contract.operation === 'comm_data.transmitter.frequency.set') option.textContent = transmitterFrequencyActions[value];
+            if (contract.operation === 'comm_data.transmitter.power.set') option.textContent = transmitterPowerActions[value];
+            if (contract.operation === 'comm_data.link_budget.threshold.set') option.textContent = linkThresholdActions[value];
+            if (contract.operation === 'comm_data.station.reception.set') option.textContent = stationReceptionLabels[stationReceptionModes.indexOf(value)];
+            if (contract.operation === 'comm_data.queue.set') option.textContent = value === 'round_robin' ? '轮询调度' : '优先级调度';
+            if (contract.operation === 'comm_data.queue.routing.set') option.textContent = queueRoutingActions[value];
+            if (contract.operation === 'comm_data.storage.read_range.set') option.textContent = storageRangeActions[value];
+            if (contract.operation === 'eps.pdu.shedding.set') option.textContent = pduSheddingActions[value];
+            if (contract.operation === 'payload.sensor.sequence.set') option.textContent = payloadSequenceActions[value];
             field.append(option);
           });
         } else {
@@ -1203,10 +1277,16 @@
             if (schema.maximum !== undefined) field.max = String(schema.maximum);
             field.step = schema.type === 'integer' ? '1' : 'any';
             field.value = String(schema.minimum != null && schema.minimum > 0 ? schema.minimum : 0);
+            if (temperature) {
+              field.min = (schema.minimum - 273.15).toFixed(2);
+              field.max = (schema.maximum - 273.15).toFixed(2);
+              field.value = '12.85';
+            }
           } else if (schema.type === 'array') {
-            field.value = Array(schema.minItems || 3).fill('0').join(', ');
+            field.value = contract.operation === 'eps.pdu.recovery.set' ? '1, 2, 3, 4' : Array(schema.minItems || 3).fill('0').join(', ');
           }
         }
+        if (name === 'frequency_hz') { field.min = '0.03'; field.max = '60'; field.value = '2.2'; }
         field.dataset.commandField = name;
         field.dataset.schemaType = schema.type || 'string';
         if (field.type !== 'checkbox') field.required = true;
@@ -1253,7 +1333,14 @@
         const name = field.dataset.commandField, schema = fields[name];
         if (schema.type === 'boolean') values[name] = field.checked;
         else if (schema.type === 'number' || schema.type === 'integer') {
-          values[name] = numericCommandValue(field, schema, name);
+          if (name === 'frequency_hz') {
+            const frequency = numericCommandValue(field, {type: 'number', minimum: .03, maximum: 60}, '载波频率');
+            values[name] = Math.round(frequency * 1e9);
+          } else if (name === 'setpoint_k') {
+            const celsius = numericCommandValue(field, {type: 'number', minimum: Number(field.min),
+              maximum: Number(field.max)}, '目标温度');
+            values[name] = Number((celsius + 273.15).toFixed(10));
+          } else values[name] = numericCommandValue(field, schema, name);
         } else if (schema.type === 'array') {
           const raw = field.value.trim().split(',').map((v) => v.trim());
           if (raw.some((v) => !v)) throw new Error(name + ' 的数组元素不能为空');

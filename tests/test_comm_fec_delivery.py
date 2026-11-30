@@ -351,3 +351,178 @@ def test_probe_reply_lost_outside_contact_is_retried(monkeypatch):
     assert downlink.window_probe_count == 2 and downlink.window_probe_reply_count == 1
     assert downlink.last_window_probe_time_s == pytest.approx(2.5)
     assert downlink.first_flow_resume_time_s == pytest.approx(3)
+
+
+def test_queue_switch_keeps_the_original_queue_until_ack(monkeypatch):
+    mock_packet_decoder(monkeypatch)
+    rows = [(1024, 1024, 0, 1024)] * 2
+    routing = QueueRouting((1, 2), (1024, 1024), (0.5, 0.5), "strict_priority", "drop_newest")
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    queue = InstalledStorageQueues((rows, 0, 0), routing, "payload", offered, 1)
+    downlink = fec_delivery.FecPacketDownlink(
+        queue, "payload", 256, (64, 1, 2.25, 3, 8, 0, 0, 256, 0, 0, False, 0, False),
+        lambda: (2, 10, True),
+    )
+    queue.addDataNodeToModel(downlink.nodeDataOutMsg)
+    queue.Reset(0)
+
+    def tick(second):
+        now = second * 1_000_000_000
+        downlink.UpdateState(now)
+        queue.UpdateState(now)
+        sent = [state.downlinked_bits for state in queue.states]
+        assert sum(sent) == downlink.delivered_bits == downlink.removed_bits
+        assert [state.stored_bits for state in queue.states] == [1024 - bits for bits in sent]
+        assert queue.valid and queue.max_error_bits == 0
+        return sent
+
+    assert tick(1) == [0, 0]
+    assert queue.waiting_acks == [2, 0]
+    queue.request_queue(2)
+    assert tick(2) == [0, 0]
+    assert queue.waiting_acks == [2, 2]
+    assert tick(3) == [64, 0]
+    assert queue.waiting_acks == [1, 4]
+    queue.request_queue(0)
+    assert tick(4) == [128, 64]
+    assert queue.waiting_acks == [2, 3]
+    assert tick(5) == [128, 192]
+    assert tick(6) == [192, 256]
+    assert downlink.retransmitted_packets == downlink.dropped_packets == 0
+
+
+def test_round_robin_schedules_new_packets_without_moving_pending_acknowledgements(monkeypatch):
+    mock_packet_decoder(monkeypatch)
+    rows = [(1024, 1024, 0, 1024)] * 2
+    routing = QueueRouting((1, 2), (1024, 1024), (0.5, 0.5), "strict_priority", "drop_newest")
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    queue = InstalledStorageQueues((rows, 0, 0), routing, "payload", offered, 1)
+    downlink = fec_delivery.FecPacketDownlink(
+        queue, "payload", 256, (64, 1, 2.25, 3, 8, 0, 0, 256, 0, 0, False, 0, False),
+        lambda: (2, 10, True),
+    )
+    queue.addDataNodeToModel(downlink.nodeDataOutMsg)
+    queue.Reset(0)
+
+    def tick(second):
+        now = second * 1_000_000_000
+        downlink.UpdateState(now)
+        queue.UpdateState(now)
+        sent = [state.downlinked_bits for state in queue.states]
+        assert sent[0] + sent[1] == downlink.delivered_bits
+        assert [state.stored_bits for state in queue.states] == [1024 - bits for bits in sent]
+        assert queue.valid and queue.max_error_bits == 0
+        return sent
+
+    assert tick(1) == [0, 0]
+    assert queue.waiting_acks == [2, 0]
+    queue.request_queue(0, scheduler="round_robin")
+    assert tick(2) == [0, 0]
+    assert queue.scheduler_policy == 1 and queue.waiting_acks == [3, 1]
+    assert tick(3) == [64, 0]
+    assert tick(4) == [192, 0]
+    first_round_robin = tick(5)
+    assert first_round_robin[0] > 192 and first_round_robin[1] > 0
+    assert queue.waiting_acks[1] > 0
+
+    queue.request_queue(0)
+    assert queue.scheduler_policy == 0
+    tick(6)
+    tick(7)
+    settled = tick(8)
+    assert settled[1] > first_round_robin[1]
+    assert queue.waiting_acks[1] == 0
+    assert tick(9)[1] == settled[1]
+    assert downlink.retransmitted_packets == downlink.dropped_packets == 0
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_storage_read_permission_preserves_existing_packet_acknowledgements(monkeypatch, queued):
+    from subsystems.comm_data.installed_storage import InstalledStoragePartitions
+
+    mock_packet_decoder(monkeypatch)
+    rows = ((4096, 2048, 256, 256), (4096, 2048, 256, 256))
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    if queued:
+        routing = QueueRouting((1, 2), (4096, 4096), (0.5, 0.5), "strict_priority", "drop_newest")
+        storage = InstalledStorageQueues((rows, 0, 0), routing, "payload", offered, 1)
+    else:
+        storage = InstalledStoragePartitions((rows, 0, 0), "payload", offered)
+    downlink = fec_delivery.FecPacketDownlink(
+        storage, "payload", 256, (64, 1, 2.25, 3, 8, 0, 0, 256, 0, 0, False, 0, False),
+        lambda: (2, 10, True),
+    )
+    storage.addDataNodeToModel(downlink.nodeDataOutMsg)
+    storage.Reset(0)
+
+    def tick(t):
+        downlink.UpdateState(t * 1_000_000_000)
+        storage.UpdateState(t * 1_000_000_000)
+        assert storage.valid and storage.max_error_bits == 0
+        assert storage.withdrawn_bits == downlink.delivered_bits
+        return storage.partition_1_read_bits
+
+    assert tick(1) == 0
+    first_sequence = downlink.next_sequence
+    assert first_sequence > 1
+    storage.set_partition_permissions(1, read_enabled=False, write_enabled=False)
+    offered.write(messaging.DataNodeUsageMsgPayload(baudRate=100))
+    for t in range(2, 6):
+        tick(t)
+    assert storage.partition_1_read_bits > 0
+    assert storage.partition_1_write_denied_bits == (200 if queued else 400)
+    assert storage.partition_1_written_bits == 0
+    assert storage.partition_2_written_bits == (200 if queued else 0)
+    assert downlink.next_sequence > first_sequence if queued else downlink.next_sequence == first_sequence
+    closed_read = storage.partition_1_read_bits
+    tick(6)
+    assert storage.partition_1_read_bits == closed_read
+    storage.set_partition_permissions(1, read_enabled=True, write_enabled=True)
+    for t in range(7, 12):
+        tick(t)
+    assert storage.partition_1_read_bits > closed_read
+    assert storage.partition_1_written_bits > 0
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_storage_fifo_range_caps_new_packet_admission_and_preserves_existing_acknowledgements(monkeypatch, queued):
+    from subsystems.comm_data.installed_storage import InstalledStoragePartitions
+
+    mock_packet_decoder(monkeypatch)
+    rows = ((4096, 2048, 0, 256), (4096, 2048, 0, 256))
+    offered = messaging.DataNodeUsageMsg().write(messaging.DataNodeUsageMsgPayload())
+    if queued:
+        routing = QueueRouting((1, 2), (4096, 4096), (0.5, 0.5), "strict_priority", "drop_newest")
+        storage = InstalledStorageQueues((rows, 0, 0), routing, "payload", offered, 1)
+    else:
+        storage = InstalledStoragePartitions((rows, 0, 0), "payload", offered)
+    downlink = fec_delivery.FecPacketDownlink(
+        storage, "payload", 256, (64, 1, 2.25, 3, 8, 0, 0, 256, 0, 0, False, 0, False),
+        lambda: (2, 10, True),
+    )
+    storage.addDataNodeToModel(downlink.nodeDataOutMsg)
+    storage.Reset(0)
+
+    def tick(t):
+        downlink.UpdateState(t * 1_000_000_000)
+        storage.UpdateState(t * 1_000_000_000)
+        assert storage.valid and storage.max_error_bits == 0
+        assert storage.withdrawn_bits == downlink.delivered_bits
+
+    tick(1)
+    assert downlink.next_sequence == 3  # Two older packets await confirmation.
+    with pytest.raises(ValueError, match="整包长度"):
+        storage.set_read_range(1, 65)
+    storage.set_read_range(1, 128)
+    for t in range(2, 9):
+        tick(t)
+    assert storage.partition_1_range_limit_bits == 128
+    assert storage.partition_1_range_remaining_bits == 0
+    assert storage.partition_1_read_bits == 2 * 64 + 128
+    assert storage.partition_1_read_bits + storage.states[0].stored_bits == 2048
+    if queued:
+        assert storage.partition_2_read_bits > 0
+    storage.set_read_range(1, None)
+    for t in range(9, 14):
+        tick(t)
+    assert storage.partition_1_read_bits > 256

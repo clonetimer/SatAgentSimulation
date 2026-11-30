@@ -9,7 +9,7 @@ MODCOD_KEYS = frozenset("rf_modcod_" + name for name in (
 ))
 WAVEFORM_KEY = "rf_waveform_enabled"
 FEC_DELIVERY_KEY = "rf_fec_delivery_enabled"
-MODCOD_QUANTITIES = ("modcod_profile", "modcod_rate_bps")
+MODCOD_QUANTITIES = ("modcod_profile", "modcod_rate_bps", "modcod_requested_profile")
 
 
 @dataclass(frozen=True)
@@ -59,14 +59,23 @@ class ModcodController:
         self.settings = settings
         self.link_threshold = link_threshold
         self.current = 0
+        self.requested_profile = settings.profile if settings.mode == "fixed" else 0
+
+    def request_profile(self, profile):
+        if (not isinstance(profile, (int, float)) or isinstance(profile, bool)
+                or not 0 <= profile <= len(PROFILES) or int(profile) != profile):
+            raise ValueError("请选择有效的调制编码档位")
+        self.requested_profile = int(profile)
 
     def evaluate(self, rate_ceiling, estimate_ebn0):
         config = self.settings
         minimum = self.link_threshold.minimum_margin_db
         required = self.link_threshold.required_ebn0_db
         options = {}
-        for profile, efficiency in PROFILES[:config.profile]:
-            if config.mode == "fixed" and profile != config.profile:
+        fixed = self.requested_profile
+        ceiling = fixed or config.profile
+        for profile, efficiency in PROFILES[:ceiling]:
+            if fixed and profile != fixed:
                 continue
             rate = min(rate_ceiling, config.symbols_per_second * efficiency)
             ebn0 = estimate_ebn0(rate) if rate > 0.0 else None
@@ -82,7 +91,7 @@ class ModcodController:
             self.current = 0
             diagnostic = options[min(options)]
             return ModcodDecision(0, 0.0, diagnostic.ebn0_db, diagnostic.margin_db)
-        if config.mode == "fixed":
+        if fixed:
             chosen = available[0]
         else:
             viable = {item.profile: item for item in available}
@@ -104,4 +113,5 @@ def modcod_trace(log, index):
     return {
         "comm.transmitter.modcod_profile": int(log.modcod_profile[index]),
         "comm.transmitter.modcod_rate_bps": float(log.modcod_rate_bps[index]),
+        "comm.transmitter.modcod_requested_profile": int(log.modcod_requested_profile[index]),
     }

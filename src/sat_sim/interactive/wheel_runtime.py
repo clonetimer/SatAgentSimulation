@@ -30,9 +30,15 @@ class WheelPersistentRuntime:
         self.next_sample = 0.0
         self.samples = None
         self.pending = ()
+        self.torque_overrides = {}
 
     def prepare(self):
-        self.samples = self.adapter.reference_samples(self.spec, continuous=self.continuous)
+        self.samples = self.adapter.reference_samples(
+            self.spec, continuous=self.continuous, command_override=self._torque_command,
+        )
+
+    def _torque_command(self, profile):
+        return tuple(self.torque_overrides.get(index, torque) for index, torque in enumerate(profile, 1))
 
     def advance_to(self, stop_time_s):
         if self.samples is None or stop_time_s <= self.current_time_s:
@@ -56,7 +62,15 @@ class WheelPersistentRuntime:
         return rows
 
     def apply_command(self, command):
-        raise ValueError("wheel runtime does not accept telecommands")
+        if command.operation != "wheel.torque.set":
+            raise ValueError("反作用轮单机仅接受力矩指令")
+        index = command.parameters["wheel"]
+        if not 1 <= index <= int(self.spec["parameters"].get("num_wheels", 1)):
+            raise ValueError("轮号超出本次仿真的装机数量")
+        if command.parameters["mode"] == "profile":
+            self.torque_overrides.pop(index, None)
+        else:
+            self.torque_overrides[index] = float(command.parameters["torque_nm"])
 
     def abort(self):
         if self.samples is not None:

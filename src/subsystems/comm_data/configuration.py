@@ -94,6 +94,16 @@ class QueueRouting:
     packet_bits: int | None = None
 
 
+def normalize_queue_weights(weights):
+    if any(type(weight) not in (int, float) or not math.isfinite(weight) or not 0 <= weight <= 100
+           for weight in weights):
+        raise ValueError("载荷分流权重须为 0 至 100 的有限数")
+    total = sum(weights)
+    if total <= 0:
+        raise ValueError("至少一条队列的载荷分流权重须大于 0")
+    return tuple(weight / total for weight in weights)
+
+
 def queue_routing(values, partitions):
     streams = values.get("storage_queue_routes")
     packet_bits = values.get("storage_queue_packet_size_bits")
@@ -115,14 +125,12 @@ def queue_routing(values, partitions):
         priorities.append(row[0])
         capacities.append(row[1])
         weights.append(row[2])
-    total = sum(weights)
-    if total <= 0:
-        raise ValueError("至少一条队列的载荷分流权重须大于 0")
+    normalized_weights = normalize_queue_weights(weights)
     scheduler = values.get("storage_queue_scheduler", "strict_priority")
     overflow = values.get("storage_queue_overflow_policy", "drop_newest")
     if scheduler not in SCHEDULERS or overflow not in OVERFLOW_POLICIES:
         raise ValueError("未知的下传调度或溢出策略")
-    return QueueRouting(tuple(priorities), tuple(capacities), tuple(weight / total for weight in weights),
+    return QueueRouting(tuple(priorities), tuple(capacities), normalized_weights,
                         scheduler, overflow, packet_bits)
 
 

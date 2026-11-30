@@ -62,7 +62,7 @@ def test_native_and_continuous_gaps_are_exposed_not_misreported_as_passed_physic
     assert whole["continuous_initial_field_count"] == 183
     assert len(whole["continuous_groups"]["propulsion"]) == 22
     assert len(whole["continuous_groups"]["thermal"]) == 17
-    assert whole["registered_parameter_count"] == 499
+    assert whole["registered_parameter_count"] == 504
     for key in ("imu_gyro_bias_random_walk_std_rad_s_sqrt_s",
                 "imu_accel_bias_random_walk_std_m_s2_sqrt_s"):
         assert key in whole["continuous_groups"]["adcs"]
@@ -86,6 +86,12 @@ def test_native_and_continuous_gaps_are_exposed_not_misreported_as_passed_physic
         assert key not in whole["native_source_keys_missing_whole_registry"]
     assert "solar_panel_structure_conductance_w_k" in whole["continuous_groups"]["thermal"]
     integrated = next(c for c in report["capabilities"] if c["capability_id"] == "whole_spacecraft.unified_native.v1")
+    parameters = {p["key"] for p in integrated["parameters"]}
+    assert {
+        "magnetic_unloading_installed", "magnetic_unloading_gain_per_s",
+        "spacecraft_antenna_mount_enabled", "spacecraft_antenna_mount_rate_deg_s",
+        "spacecraft_antenna_mount_travel_deg",
+    } <= parameters
     link = next(p for p in integrated["parameters"] if p["key"] == "solar_panel_structure_conductance_w_k")
     assert link["continuous_initial_exposed"] is True
     assert link["registry_unit"] == link["form_unit"] == "W/K"

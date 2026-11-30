@@ -637,11 +637,14 @@ function playback(points,source,identity,back,runtimeSettings={},runId=null,obse
   byId('spread').value=20;
   origin=back;
   byId('source').textContent=source; byId('identity').textContent=identity;
-  const frequency=runtimeSettings['downlink_configuration.carrier_frequency_hz'] ??
-    rows.find(row=>Number.isFinite(row['comm.link_budget.carrier_frequency_hz']))?.['comm.link_budget.carrier_frequency_hz'];
+  const frequencies=rows.map(row=>row['comm.link_budget.carrier_frequency_hz']).filter(value=>Number.isFinite(value)&&value>0);
+  const installed=runtimeSettings['downlink_configuration.carrier_frequency_hz'];
+  const frequency=frequencies[0]??installed;
+  const changed=frequencies.some(value=>value!==frequency);
   const carrier=byId('replayCarrier');
   carrier.hidden=!Number.isFinite(frequency);
-  carrier.textContent=carrier.hidden?'':'本次载波频率 '+frequency/1e9+' GHz';
+  carrier.textContent=carrier.hidden?'':changed?'初始载波 '+frequency/1e9+' GHz · 运行中有频点切换':
+    '本次载波频率 '+frequency/1e9+' GHz';
   const reference=available.filter(isReplayBoundary);
   const channels=available.filter(k=>!isReplayBoundary(k));
   const panel=byId('referenceFields'),list=panel.querySelector('dl');
@@ -773,7 +776,7 @@ byId('study').onclick=()=>{
 };
 byId('spread').oninput=drawCapacityScan;
 byId('backToCurve').onclick=()=>{show('replay');draw()};
-const attitudeModes=['无效','双矢量定姿','星敏定姿','星敏与双矢量融合','纯 IMU 递推','IMU 接替','姿态保持（等待有效 IMU）','姿态保持（等待有效星敏）'];
+const attitudeModes=['无效','双矢量定姿','星敏定姿','星敏与双矢量融合','纯 IMU 递推','IMU 接替','姿态保持（等待有效 IMU）','姿态保持（等待有效星敏）','姿态保持（等待有效定姿输入）'];
 const modcodModes=['无选档','BPSK 1/2','QPSK 1/2','QPSK 3/4'];
 const modcodProfileKey='comm.transmitter.modcod_profile';
 const payloadPhaseKey='payload.observation_phase';

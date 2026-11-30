@@ -20,13 +20,35 @@ class StarTrackerExposure(sysModel.SysModel):
         self.boresight_b = boresight_b
         self.obstructed = obstructed
         self.output = messaging.STSensorMsg()
+        self.reset_count = 0
+        self.alignment_deg = np.zeros(3)
+        self.alignment_dcm = np.eye(3)
         self.Reset(0)
+
+    def set_alignment(self, correction_deg):
+        correction = np.asarray(correction_deg, dtype=float)
+        if correction.shape != (3,) or not np.isfinite(correction).all() or np.linalg.norm(correction) > 180.0:
+            raise ValueError("星敏感器安装偏差须为有限旋转向量，合成转角不得超过 180°")
+        self.alignment_deg = correction
+        self.alignment_dcm = RigidBodyKinematics.PRV2C(np.radians(correction))
+
+    def set_output_period(self, period_s, now):
+        if period_s < self.exposure:
+            raise ValueError("星敏感器输出周期不能短于曝光时间")
+        self.period = period_s
+        self.next_start = min(self.next_start, now * 1e-9)
+
+    def reset_readout(self, now):
+        self.Reset(now)
+        self.reset_count += 1
 
     def Reset(self, now):
         self.pending = deque()
+        self.last_output_s = -1.0
         self.next_start = now / 1e9
         self.end = None
         self.frame_blocked = False
+        self.applied_alignment_deg = np.zeros(3)
         self.valid = self.sun_excluded = False
         self.sample_time_s = self.sample_age_s = self.sun_separation_deg = -1.
         self.output.write(messaging.STSensorMsgPayload(), now, self.moduleID)
@@ -37,6 +59,24 @@ class StarTrackerExposure(sysModel.SysModel):
             start = self.next_start + skipped * self.period
             self.next_start = start + self.period
             self.end, self.frame_blocked = start + self.exposure, blocked
+            self.exposure_alignment_deg = self.alignment_deg
+            self.exposure_alignment_dcm = self.alignment_dcm
+
+    def _capture(self):
+        payload = messaging.STSensorMsgPayload()
+        if self.frame_blocked or not self.source.isWritten():
+            return payload, False
+        source = self.source()
+        quaternion = source.qInrtl2Case
+        if not any(quaternion):
+            return payload, False
+        if self.exposure_alignment_deg.any():
+            # Compose N→case with the reported-case→corrected-case rotation in tracker axes.
+            quaternion = RigidBodyKinematics.C2EP(
+                self.exposure_alignment_dcm @ RigidBodyKinematics.EP2C(quaternion)).tolist()
+        payload.qInrtl2Case = quaternion
+        payload.timeTag = source.timeTag
+        return payload, True
 
     def UpdateState(self, now):
         t = now / 1e9
@@ -58,17 +98,19 @@ class StarTrackerExposure(sysModel.SysModel):
         if self.end is not None:
             self.frame_blocked |= blocked
             if t + 1e-10 >= self.end:
-                payload = self.source() if self.source.isWritten() else messaging.STSensorMsgPayload()
-                usable = not self.frame_blocked and any(payload.qInrtl2Case)
-                self.pending.append((t, payload, usable))
+                payload, usable = self._capture()
+                self.pending.append((t, payload, usable, self.exposure_alignment_deg))
                 self.end = None
                 if self.exposure:
                     self._begin_exposure(t, blocked)
         while self.pending and self.pending[0][0] + self.delay <= t + 1e-10:
-            self.sample_time_s, payload, self.valid = self.pending.popleft()
-            self.output.write(payload if self.valid else messaging.STSensorMsgPayload(), now, self.moduleID)
+            self.sample_time_s, payload, self.valid, alignment_deg = self.pending.popleft()
+            self.applied_alignment_deg = alignment_deg if self.valid else np.zeros(3)
+            self.output.write(payload, now, self.moduleID)
+            self.last_output_s = t
         if self.sample_time_s >= 0:
             self.sample_age_s = max(0., t - self.sample_time_s)
 
     def recorder(self, period):
-        return self.logger(("sample_time_s", "sample_age_s", "valid", "sun_excluded", "sun_separation_deg"), period)
+        return self.logger(("sample_time_s", "sample_age_s", "valid", "sun_excluded", "sun_separation_deg",
+                            "last_output_s", "period", "reset_count", "applied_alignment_deg"), period)

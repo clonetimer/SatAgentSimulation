@@ -199,6 +199,25 @@ class CommDataPersistentRuntime:
         params = command.parameters
         if command.operation == "comm_data.generate":
             self._pending_generate_bits = float(params["bits"])
+        elif command.operation == "comm_data.queue.set":
+            from subsystems.comm_data.installed_queues import InstalledStorageQueues
+
+            storage = self._ctx.modules.get("storage")
+            if not isinstance(storage, InstalledStorageQueues):
+                raise ValueError("当前会话未配置下传队列")
+            storage.request_queue(params["queue"])
+        elif command.operation == "comm_data.modcod.set":
+            radio = self._ctx.modules.get("installed_radio")
+            if radio is None or radio.modcod is None:
+                raise ValueError("当前会话未启用调制编码模型")
+            radio.modcod.request_profile(params["profile"])
+        elif command.operation == "comm_data.station.set":
+            from subsystems.comm_data.installed_radio import GroundStationSelector
+
+            selector = self._ctx.modules.get("ground_station")
+            if not isinstance(selector, GroundStationSelector):
+                raise ValueError("当前会话未配置多站选择")
+            selector.request_station(params["station"])
         elif command.operation == "comm_data.downlink.set":
             enabled = bool(params["enabled"])
             rate = abs(float(params["rate_bps"]))

@@ -130,6 +130,7 @@ class ComponentBatteryStorage(_sysModel.SysModel if _sysModel else object):
         self.ModelTag = tag
         # Installed storage accepts power bounds directly at the battery terminals.
         self.config = replace(config, max_charge_current_a=math.inf)
+        self.installed_power_limits = (config.max_charge_power_w, config.max_discharge_power_w)
         self.storageCapacity = config.capacity_wh * 3600
         self.state = initialize_battery(config)
         self.storedCharge_Init = self.state.storage_wh * 3600
@@ -140,7 +141,25 @@ class ComponentBatteryStorage(_sysModel.SysModel if _sysModel else object):
         self.terminal_power_w = self.rejected_charge_w = self.unserved_demand_w = 0.
 
     def recorder(self, period):
-        return self.logger(("terminal_power_w", "rejected_charge_w", "unserved_demand_w"), period)
+        return self.logger(("terminal_power_w", "rejected_charge_w", "unserved_demand_w",
+                            "charge_limit_w", "discharge_limit_w"), period)
+
+    @property
+    def charge_limit_w(self):
+        return self.config.max_charge_power_w
+
+    @property
+    def discharge_limit_w(self):
+        return self.config.max_discharge_power_w
+
+    def set_power_limit(self, direction, limit_w):
+        if direction not in ("charge", "discharge"):
+            raise ValueError("请选择充电或放电")
+        if limit_w is not None and (not math.isfinite(limit_w) or limit_w < 0):
+            raise ValueError("功率上限须为非负有限数")
+        if limit_w is None:
+            limit_w = self.installed_power_limits[int(direction == "discharge")]
+        self.config = replace(self.config, **{f"max_{direction}_power_w": limit_w})
 
     def addPowerNodeToModel(self, msg):
         self.nodes.append(msg)

@@ -262,8 +262,8 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：20 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 20
+            page.get_by_text("已连接服务器遥控目录：54 类指令", exact=False).wait_for(timeout=15000)
+            assert page.locator("#continuousOperation option").count() == 54
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.
@@ -564,6 +564,7 @@ def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time
             dialog = page.locator("dialog.live-command-dialog")
             dialog.locator('select[name="operation"]').select_option("session.mode.set")
             dialog.locator('[name="mode"]').select_option("downlink")
+            dialog.get_by_text("定时执行", exact=True).click()
             dialog.locator('[name="execute_at_sim_time_s"]').fill("5.5")
             dialog.locator('button[type="submit"]').click()
             page.wait_for_function("window.__timedCommands.length === 1")
@@ -738,7 +739,7 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
 
             page.locator("button.live-open-command").click()
             operation.select_option("thermal.heater.parameters.set")
-            dialog.locator('[name="setpoint_k"]').fill("300")
+            dialog.locator('[name="setpoint_k"]').fill("26.85")
             dialog.locator('[name="hysteresis_k"]').fill("4")
             dialog.locator('[name="power_w"]').fill("6")
             dialog.locator('button[type="submit"]').click()
@@ -763,7 +764,7 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
                 },
             })""")
             effect = page.locator("[data-command-effect]").inner_text()
-            assert "设定 300.0 K" in effect
+            assert "设定 26.85 °C" in effect
             assert "回差 4.0 K" in effect
             assert "功率上限 6.0 W" in effect
 
@@ -876,6 +877,7 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
                     'propulsion.burn_permitted': 1,
                     'propulsion.burn_request_status': 2,
                     'propulsion.burn_active': 1,
+                    'propulsion.thruster_count': 2,
                     'propulsion.total_thrust_n': 0.08,
                     'propulsion.fuel_mass_kg': 0.999,
                 },
@@ -1144,7 +1146,8 @@ def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_pa
             for entry in catalogue.json()["commands"]
             if entry["required_role"] == "operator"
         }
-        assert len(operator) == 17
+        assert len(operator) == 51
+        operator.pop("wheel.torque.set")
         browser = p.chromium.launch(
             headless=True,
             executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
@@ -1172,6 +1175,33 @@ def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_pa
                     'eps.pdu.adcs_limit_w': 50,
                     'mission.timeline.status': 0,
                     'adcs.actuator.primary_code': 1,
+                    'comm.radio.station_count': 2,
+                    'comm.radio.requested_station': 0,
+                        'comm.data_queue.selection_available': 2,
+                        'comm.data_queue.routing_override': 0,
+                        'comm.storage.partition_1.read_enabled': 1,
+                        'eps.pdu.shed_order_code': 4321,
+                        'payload.sensor.sequence.status_code': 0,
+                        'comm.storage.partition_1.range_limit_bits': null,
+                        'comm.antenna.mount.tracking': false,
+                        'propulsion.fuel_tank.feed_open': 1,
+                    'adcs.sensor_timing.imu.1.period_s': 0.1,
+                    'adcs.sensor_calibration.imu_gyro.1.x': 0,
+                    'propulsion.thruster_authorized_0': 1,
+                    'eps.solar_tracker.tracking': 1,
+                    'eps.battery.terminal_power_w': 0,
+                    'eps.power_sink.requested': 1,
+                    'eps.pdu.recovery_order_code': 0,
+                    'thermal.radiator.electronics.deployable': 1,
+                    'payload.instrument.control_mode_code': 0,
+                    'payload.sensor.frame_rate_hz': 2,
+                    'comm.transmitter.mode_code': 0,
+                    'comm.link_budget.carrier_frequency_hz': 2200000000,
+                    'comm.transmitter.configured_rf_power_w': 5,
+                    'comm.transmitter.installed_rf_power_w': 5,
+                    'comm.link_budget.minimum_margin_db': 0,
+                    'ground_station.station_1.reception_mode_code': 0,
+                    'comm.transmitter.modcod_requested_profile': 0,
                 };
                 window.__r1BaselineUi = mountLiveCommands(
                     document.querySelector('#r1-baseline-scene'),
@@ -1189,7 +1219,7 @@ def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_pa
                 window.__r1BaselineUi.observe({
                     state: 'RUNNING',
                     payload_telecommands_supported: true,
-                    telemetry_catalog: [{fields: [...actuatorFields, cmgInstallField]}],
+                    telemetry_catalog: [{fields: [...actuatorFields, cmgInstallField, "adcs.cmg.drive_limit_rad_s_0", "adcs.cmg.home_status_0", "adcs.magnetic_bars.drive_limit_am2_0", "adcs.magnetic_unloading.enabled"]}],
                 });
                 document.body.append(window.__r1BaselineUi.openButton);
                 window.__r1BaselineUi.publishFrame({t: 0.5, values: window.__r1BaselineValues});
@@ -1224,6 +1254,31 @@ def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_pa
                  {"data.storage_bits": 1000, "payload.generated_bps": 2000}, "当前星上存储 1000 bit"),
                 ("comm_data.downlink.set", {"enabled": "off"}, {"enabled": False, "rate_bps": 0},
                  {"comm.downlink_rate_bps": 0, "mission.downlink_requested": 0}, "未请求下传"),
+                ("comm_data.station.set", {"station": "2"}, {"station": 2},
+                 {"comm.radio.requested_station": 2, "comm.radio.selected_station": 2,
+                  "comm.downlink_rate_bps": 1000, "comm.cumulative_delivered_bits": 500},
+                 "指定 2 号站 · 当前 2 号站 · 下传中"),
+                ("comm_data.station.set", {"station": "0"}, {"station": 0},
+                 {"comm.radio.requested_station": 0, "comm.radio.selected_station": 1,
+                  "comm.downlink_rate_bps": 1000, "comm.cumulative_delivered_bits": 1000},
+                 "自动选站 · 当前 1 号站 · 下传中"),
+                ("comm_data.queue.set", {"queue": "2"}, {"queue": 2},
+                 {"comm.data_queue.requested_queue": 2, "comm.data_queue.active_queue": 2,
+                  "comm.data_queue.scheduler_policy": 2}, "当前下传 2 号队列"),
+                ("comm_data.queue.set", {"queue": "round_robin"}, {"queue": 0, "scheduler": "round_robin"},
+                 {"comm.data_queue.requested_queue": 0, "comm.data_queue.active_queue": 0,
+                  "comm.data_queue.scheduler_policy": 1}, "已切换为轮询调度"),
+                ("comm_data.queue.set", {"queue": "0"}, {"queue": 0},
+                 {"comm.data_queue.requested_queue": 0, "comm.data_queue.active_queue": 0,
+                  "comm.data_queue.scheduler_policy": 0}, "已恢复优先级调度"),
+                ("comm_data.modcod.set", {"profile": "2"}, {"profile": 2},
+                 {"comm.transmitter.modcod_requested_profile": 2, "comm.transmitter.modcod_profile": 2,
+                  "comm.downlink_rate_bps": 100000},
+                 "固定 QPSK 1/2 · 当前 QPSK 1/2 · 下传中"),
+                ("comm_data.modcod.set", {"profile": "0"}, {"profile": 0},
+                 {"comm.transmitter.modcod_requested_profile": 0, "comm.transmitter.modcod_profile": 3,
+                  "comm.downlink_rate_bps": 150000},
+                 "自适应 · 当前 QPSK 3/4 · 下传中"),
                 ("payload.observation.set", {"enabled": "on"}, {"enabled": True},
                  {"mission.payload_requested": 1, "payload.active": 1, "payload.generated_bps": 350000},
                  "正在观测 · 实际 350.0 kbit/s"),
