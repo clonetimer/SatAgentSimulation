@@ -70,6 +70,9 @@ def test_unified_whole_spacecraft_segmented_execution_matches_single_segment() -
     assert [row['time_s'] for row in single.trace_rows] == pytest.approx([0., .5, 1., 1.5, 2.])
     assert [row["time_s"] for row in segmented.trace_rows] == [row["time_s"] for row in single.trace_rows]
     for left, right in zip(segmented.trace_rows, single.trace_rows, strict=True):
+        assert left.keys() == right.keys()
+        for field in ("status", "completed_steps", "remaining_steps", "total_steps"):
+            assert left[f"mission.timeline.{field}"] == right[f"mission.timeline.{field}"] == 0
         for key in left:
             if isinstance(left[key], float):
                 assert left[key] == pytest.approx(right[key], rel=1e-10, abs=1e-10)
@@ -102,6 +105,9 @@ def test_default_whole_spacecraft_context_remains_persistent_between_external_ad
     single = UnifiedNativeRuntime(config).run()
     assert [row["time_s"] for row in rows] == [row["time_s"] for row in single.trace_rows]
     for left, right in zip(rows, single.trace_rows, strict=True):
+        assert left.keys() == right.keys()
+        for field in ("status", "completed_steps", "remaining_steps", "total_steps"):
+            assert left[f"mission.timeline.{field}"] == right[f"mission.timeline.{field}"] == 0
         for key in left:
             if isinstance(left[key], float):
                 assert left[key] == pytest.approx(right[key], rel=1e-10, abs=1e-10)

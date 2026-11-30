@@ -19,6 +19,7 @@ from Basilisk.architecture import messaging, sysModel  # type: ignore
 from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
 
 from components.magnetometer.readout import condition_magnetic_field
+from sat_sim.interactive.runtime import CommandExecutionRejected
 
 from .types import BSKEventSpec
 
@@ -266,21 +267,110 @@ class PyramidCmgController(sysModel.SysModel):
 
 
 class MissionTimeline(sysModel.SysModel):
+    """Native mission-mode timeline with pause/resume/load/cancel control."""
+
+    EMPTY = 0
+    LOADED = 1
+    RUNNING = 2
+    PAUSED = 3
+    COMPLETED = 4
+    CANCELLED = 5
+
     def __init__(self, rows, switch):
         super().__init__()
-        self.rows = rows
+        self.rows = tuple((float(row[0]), int(row[1])) for row in rows)
         self.switch = switch
         self.index = 0
+        self.total_steps = len(self.rows)
+        self.status = self.RUNNING if self.rows else self.EMPTY
+        self.paused_at_ns = None
+        self.statusOutMsg = messaging.DeviceStatusMsg()
+        self.completedOutMsg = messaging.DeviceStatusMsg()
+        self.remainingOutMsg = messaging.DeviceStatusMsg()
+        self.totalOutMsg = messaging.DeviceStatusMsg()
+
+    def _publish(self, nanos):
+        _write_status(self.statusOutMsg, self.status, nanos, self.moduleID)
+        _write_status(self.completedOutMsg, self.index, nanos, self.moduleID)
+        remaining = 0 if self.status in {self.COMPLETED, self.CANCELLED} else max(0, self.total_steps - self.index)
+        _write_status(self.remainingOutMsg, remaining, nanos, self.moduleID)
+        _write_status(self.totalOutMsg, self.total_steps, nanos, self.moduleID)
 
     def Reset(self, nanos):
         self.index = 0
+        self.total_steps = len(self.rows)
+        self.paused_at_ns = None
+        self.status = self.RUNNING if self.rows else self.EMPTY
+        self._publish(nanos)
+
+    def load(self, rows, current_time_s):
+        """Replace a stopped/paused timeline with rows relative to now."""
+        if self.status == self.RUNNING:
+            raise CommandExecutionRejected("请先暂停或取消正在运行的任务时间线，再装载新计划")
+        if not rows:
+            raise CommandExecutionRejected("任务时间线至少需要一条任务")
+        now = float(current_time_s)
+        self.rows = tuple((now + float(row[0]), int(row[1])) for row in rows)
+        self.index = 0
+        self.total_steps = len(self.rows)
+        self.paused_at_ns = None
+        self.status = self.LOADED
+        self._publish(round(now * 1.0e9))
+
+    def control(self, action, current_time_s):
+        action = str(action)
+        now_ns = round(float(current_time_s) * 1.0e9)
+        if action == "start":
+            if self.status == self.LOADED:
+                self.status = self.RUNNING
+            elif self.status == self.PAUSED:
+                pause_ns = now_ns if self.paused_at_ns is None else int(self.paused_at_ns)
+                delta = max(0, now_ns - pause_ns)
+                shift_s = delta / 1.0e9
+                self.rows = tuple(
+                    (time_s + shift_s, mode) if index >= self.index else (time_s, mode)
+                    for index, (time_s, mode) in enumerate(self.rows)
+                )
+                self.paused_at_ns = None
+                self.status = self.RUNNING
+            elif self.status != self.RUNNING:
+                raise CommandExecutionRejected("当前任务时间线没有可启动的已装载计划")
+        elif action == "pause":
+            if self.status != self.RUNNING:
+                raise CommandExecutionRejected("只有运行中的任务时间线可以暂停")
+            self.paused_at_ns = now_ns
+            self.status = self.PAUSED
+        elif action == "resume":
+            if self.status != self.PAUSED:
+                raise CommandExecutionRejected("当前任务时间线未暂停，无法继续")
+            pause_ns = now_ns if self.paused_at_ns is None else int(self.paused_at_ns)
+            delta = max(0, now_ns - pause_ns)
+            shift_s = delta / 1.0e9
+            self.rows = tuple(
+                (time_s + shift_s, mode) if index >= self.index else (time_s, mode)
+                for index, (time_s, mode) in enumerate(self.rows)
+            )
+            self.paused_at_ns = None
+            self.status = self.RUNNING
+        elif action == "cancel":
+            if self.status in {self.EMPTY, self.COMPLETED, self.CANCELLED}:
+                raise CommandExecutionRejected("当前没有可取消的任务时间线")
+            self.paused_at_ns = None
+            self.status = self.CANCELLED
+        else:
+            raise CommandExecutionRejected("任务时间线操作仅支持 start、pause、resume、cancel")
+        self._publish(now_ns)
 
     def UpdateState(self, nanos):
-        if self.index < len(self.rows) and _seconds(nanos) + 1e-10 >= self.rows[self.index][0]:
-            mode = int(self.rows[self.index][1])
-            self.switch(("standby", "observation", "downlink", "safe")[mode], {})
-            self.index += 1
-
+        if self.status == self.RUNNING:
+            now_s = _seconds(nanos)
+            while self.index < len(self.rows) and now_s + 1e-10 >= self.rows[self.index][0]:
+                mode = self.rows[self.index][1]
+                self.switch(("standby", "observation", "downlink", "safe")[mode], {})
+                self.index += 1
+            if self.index >= len(self.rows):
+                self.status = self.COMPLETED
+        self._publish(nanos)
 
 class MagneticBarController(sysModel.SysModel):
     """Allocate the field-perpendicular torque across the installed bars."""

@@ -1518,6 +1518,13 @@ def _build_unified_rows(
                     row[f"adcs.star_tracker_{unit}.{metric}"] = value if value >= 0 else None
                 for metric in ("valid", "sun_excluded"):
                     row[f"adcs.star_tracker_{unit}.{metric}"] = bool(getattr(exposure, metric)[index])
+        if "mission_timeline_status" in recorder_map:
+            row.update({
+                "mission.timeline.status": int(recorder_map["mission_timeline_status"].deviceStatus[index]),
+                "mission.timeline.completed_steps": int(recorder_map["mission_timeline_completed"].deviceStatus[index]),
+                "mission.timeline.remaining_steps": int(recorder_map["mission_timeline_remaining"].deviceStatus[index]),
+                "mission.timeline.total_steps": int(recorder_map["mission_timeline_total"].deviceStatus[index]),
+            })
         rows.append(row)
 
     return rows
@@ -3371,6 +3378,38 @@ class UnifiedNativeRuntime:
             })
 
 
+        # Install the mission timeline before constructing native message recorders.
+        def apply_mission_mode(mode, overrides):
+            # Old tasks and the historical inertialPoint command requested both services.
+            profiles = {"standby": (0, False, False), "observation": (1, True, False),
+                        "downlink": (2, False, True), "safe": (3, False, False),
+                        "inertialPoint": (4, True, True)}
+            code, payload, downlink = profiles[mode]
+            safe = mode == "safe"
+            whole_modules["gate"].mission_mode_code = code
+            controller_burn = whole_modules.get("propulsion_controller")
+            if controller_burn is not None:
+                controller_burn.mission_inhibit = safe
+            requests = whole_modules["pdu_requests"]
+            for channel, default, key in (("payload", payload, "mission_payload_request"),
+                                          ("comm", downlink, "mission_downlink_request")):
+                policy = overrides.get(key, "auto")
+                requests[channel].requested = not safe and (default if policy == "auto" else policy == "on_request")
+            requests["adcs"].requested = True
+            requests["heater"].requested = True
+
+        if not cfg.adcs_only:
+            apply_mission_mode(values.get("mission_mode", "inertialPoint"), values)
+            from sat_sim.nominal_schedule import schedule_rows
+            from .project_native_modules import MissionTimeline
+            timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
+            # An empty timeline is a real native state, not missing telemetry.
+            # Keep whole-spacecraft trace schemas identical for single, segmented
+            # and persistent execution, even when no mission rows are configured.
+            timeline_controller = MissionTimeline(timeline, apply_mission_mode)
+            add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
+            whole_modules["mission_timeline"] = timeline_controller
+
         messages = {
             "state": sc.scStateOutMsg,
             "guid": tracking.attGuidOutMsg,
@@ -3525,6 +3564,14 @@ class UnifiedNativeRuntime:
         if actuator == "magnetic_bars":
             messages["bar_torque"] = bars.effector.mtbOutMsg
             messages["bar_command"] = bar_drive.command
+        if "mission_timeline" in whole_modules:
+            timeline_controller = whole_modules["mission_timeline"]
+            messages.update({
+                "mission_timeline_status": timeline_controller.statusOutMsg,
+                "mission_timeline_completed": timeline_controller.completedOutMsg,
+                "mission_timeline_remaining": timeline_controller.remainingOutMsg,
+                "mission_timeline_total": timeline_controller.totalOutMsg,
+            })
         for name, message in messages.items():
             recorder = message.recorder(macros.sec2nano(cfg.sample_s))
             sim.AddModelToTask(task_name, recorder, None, power_recorder_priorities.get(name, 1))
@@ -3595,33 +3642,6 @@ class UnifiedNativeRuntime:
             connected("spacecraft.scStateOutMsg", "native_vizard_vizInterface")
             connected("reaction_wheels", "native_vizard_vizInterface")
 
-        def apply_mission_mode(mode, overrides):
-            # Old tasks and the historical inertialPoint command requested both services.
-            profiles = {"standby": (0, False, False), "observation": (1, True, False),
-                        "downlink": (2, False, True), "safe": (3, False, False),
-                        "inertialPoint": (4, True, True)}
-            code, payload, downlink = profiles[mode]
-            safe = mode == "safe"
-            whole_modules["gate"].mission_mode_code = code
-            controller_burn = whole_modules.get("propulsion_controller")
-            if controller_burn is not None:
-                controller_burn.mission_inhibit = safe
-            requests = whole_modules["pdu_requests"]
-            for channel, default, key in (("payload", payload, "mission_payload_request"),
-                                          ("comm", downlink, "mission_downlink_request")):
-                policy = overrides.get(key, "auto")
-                requests[channel].requested = not safe and (default if policy == "auto" else policy == "on_request")
-            requests["adcs"].requested = True
-            requests["heater"].requested = True
-
-        if not cfg.adcs_only:
-            apply_mission_mode(values.get("mission_mode", "inertialPoint"), values)
-            from sat_sim.nominal_schedule import schedule_rows
-            from .project_native_modules import MissionTimeline
-            timeline = schedule_rows(values, "mission_schedule", cfg.duration_s, cfg.step_s)
-            if timeline:
-                add(MissionTimeline(timeline, apply_mission_mode), "mission_timeline", "basilisk_project_native", 130)
-
         nominal_control = {
             "K": float(controller.K),
             "P": float(controller.P),
@@ -3672,6 +3692,26 @@ class UnifiedNativeRuntime:
                     raise ValueError("姿控策略仅支持 inertial_pointing 或 coast")
                 cfg.values["adcs_control_mode"] = strategy
                 apply_adcs_control_strategy()
+            elif operation in {"mission.timeline.load", "mission.timeline.control.set"}:
+                timeline_controller = whole_modules.get("mission_timeline")
+                if timeline_controller is None:
+                    raise CommandExecutionRejected("当前会话未装载任务时间线控制器")
+                if operation == "mission.timeline.control.set":
+                    timeline_controller.control(str(parameters["action"]), current_time_s)
+                else:
+                    horizon_s = (
+                        math.inf if cfg.interactive_unbounded
+                        else max(cfg.duration_s - current_time_s, cfg.step_s)
+                    )
+                    from sat_sim.nominal_schedule import schedule_rows
+                    try:
+                        rows = schedule_rows(
+                            {"mission_schedule": parameters["schedule"]},
+                            "mission_schedule", horizon_s, cfg.step_s,
+                        )
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                    timeline_controller.load(rows, current_time_s)
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")

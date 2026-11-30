@@ -262,8 +262,8 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：18 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 18
+            page.get_by_text("已连接服务器遥控目录：20 类指令", exact=False).wait_for(timeout=15000)
+            assert page.locator("#continuousOperation option").count() == 20
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.
@@ -1009,6 +1009,261 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
             })""")
             effect = page.locator("[data-command-effect]").inner_text()
             assert "闭环已停用" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
+
+
+def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='timeline-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'mission-timeline-test-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__timelineCommands = [];
+                window.__timelineUi = mountLiveCommands(
+                    document.querySelector('#timeline-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__timelineCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__timelineCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-mission-timeline'
+                );
+                window.__timelineUi.observe({state: 'RUNNING'});
+                document.body.append(window.__timelineUi.openButton);
+                window.__timelineUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'mission.timeline.status': 0,
+                        'mission.timeline.completed_steps': 0,
+                        'mission.timeline.remaining_steps': 0,
+                        'mission.timeline.total_steps': 0,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("mission.timeline.load")
+            dialog.locator('[name="schedule"]').fill(
+                "5,observation\n30,downlink\n45,safe"
+            )
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__timelineCommands.length === 1")
+            loaded = page.evaluate("window.__timelineCommands[0]")
+            assert loaded["operation"] == "mission.timeline.load"
+            assert loaded["target"] == "whole_spacecraft"
+            assert loaded["parameters"] == {"schedule": [[5, 1], [30, 2], [45, 3]]}
+            page.evaluate("""() => window.__timelineUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.timeline.status': 1,
+                    'mission.timeline.completed_steps': 0,
+                    'mission.timeline.remaining_steps': 3,
+                    'mission.timeline.total_steps': 3,
+                },
+            })""")
+            assert "时间线已装载" in page.locator("[data-command-effect]").inner_text()
+
+            for expected_count, (action, status, label) in enumerate([
+                ("start", 2, "时间线运行中"),
+                ("pause", 3, "时间线已暂停"),
+                ("resume", 2, "时间线运行中"),
+                ("cancel", 5, "时间线已取消"),
+            ], start=2):
+                page.locator("button.live-open-command").click()
+                operation.select_option("mission.timeline.control.set")
+                dialog.locator('[name="action"]').select_option(action)
+                dialog.locator('button[type="submit"]').click()
+                page.wait_for_function(f"window.__timelineCommands.length === {expected_count}")
+                sent = page.evaluate("window.__timelineCommands[window.__timelineCommands.length - 1]")
+                assert sent["operation"] == "mission.timeline.control.set"
+                assert sent["parameters"] == {"action": action}
+                page.evaluate("""(status) => window.__timelineUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'mission.timeline.status': status,
+                        'mission.timeline.completed_steps': 1,
+                        'mission.timeline.remaining_steps': status === 5 ? 0 : 2,
+                        'mission.timeline.total_steps': 3,
+                    },
+                })""", status)
+                assert label in page.locator("[data-command-effect]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
+def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_path, monkeypatch):
+    """Chromium protocol/UI coverage, not a substitute for native physics."""
+    import math
+
+    monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        catalogue = client.get("/interactive/commands/catalog")
+        assert catalogue.status_code == 200
+        operator = {
+            entry["operation"]: entry
+            for entry in catalogue.json()["commands"]
+            if entry["required_role"] == "operator"
+        }
+        assert len(operator) == 17
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='r1-baseline-scene'></main>")
+            for path in ("/assets/live-scenes.js", "/assets/live-object-view.js"):
+                script = client.get(path)
+                assert script.status_code == 200
+                page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__r1BaselineCommands = [];
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'r1-baseline-' + (window.__r1BaselineCommands.length + 1),
+                    configurable: true,
+                });
+                window.__r1BaselineValues = {
+                    'mission.mode_code': 0,
+                    'propulsion.enabled': 1,
+                    'eps.pdu.adcs_limit_w': 50,
+                    'mission.timeline.status': 0,
+                    'adcs.actuator.primary_code': 1,
+                };
+                window.__r1BaselineUi = mountLiveCommands(
+                    document.querySelector('#r1-baseline-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters, execute_at_sim_time_s) => {
+                        window.__r1BaselineCommands.push({
+                            command_id, operation, target, parameters, execute_at_sim_time_s,
+                        });
+                        return {command_id, sequence: window.__r1BaselineCommands.length,
+                            state: 'ACKED', sim_time_s: execute_at_sim_time_s};
+                    },
+                    async () => ({acks: []}),
+                    'r1-baseline-operator-coverage'
+                );
+                window.__r1BaselineUi.observe({
+                    state: 'RUNNING',
+                    payload_telecommands_supported: true,
+                    telemetry_catalog: [{fields: [...actuatorFields, cmgInstallField]}],
+                });
+                document.body.append(window.__r1BaselineUi.openButton);
+                window.__r1BaselineUi.publishFrame({t: 0.5, values: window.__r1BaselineValues});
+            }""")
+            open_button = page.locator("button.live-open-command")
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            open_button.click()
+            available = operation.locator("option").evaluate_all(
+                "(nodes) => nodes.filter(n => !n.hidden && !n.disabled).map(n => n.value)"
+            )
+            assert set(available) == set(operator)
+            assert len(available) == len(operator)
+            dialog.locator("[data-close-command]").click()
+
+            cases = [
+                ("adcs.target.set", {"attitude_0": "20", "attitude_1": "0", "attitude_2": "0"},
+                 {"sigma_rn": [math.tan(math.radians(5)), 0, 0]},
+                 {"attitude.truth.quaternion_BN_q0": math.cos(math.radians(10)),
+                  "attitude.truth.quaternion_BN_q1": math.sin(math.radians(10)),
+                  "attitude.truth.quaternion_BN_q2": 0, "attitude.truth.quaternion_BN_q3": 0},
+                 "姿态已到位"),
+                ("adcs.actuator.set", {"actuator": "cmg_pyramid"},
+                 {"actuator": "cmg_pyramid"}, {"adcs.actuator.primary_code": 2}, "当前主用 · CMG 组"),
+                ("eps.load.set", {"load_id": "adcs", "enabled": "off"},
+                 {"load_id": "adcs", "enabled": False},
+                 {"eps.pdu.adcs_enabled": 0, "eps.loads.adcs_power_w": 0}, "支路未获供电"),
+                ("eps.protection.set", {"enabled": "off"},
+                 {"enabled": False}, {"label.power_safe_mode_engaged": False, "eps.battery_soc": 0.1},
+                 "当前安全保护未触发 · 荷电 10.0%"),
+                ("comm_data.generate", {"bits": "1000"}, {"bits": 1000},
+                 {"data.storage_bits": 1000, "payload.generated_bps": 2000}, "当前星上存储 1000 bit"),
+                ("comm_data.downlink.set", {"enabled": "off"}, {"enabled": False, "rate_bps": 0},
+                 {"comm.downlink_rate_bps": 0, "mission.downlink_requested": 0}, "未请求下传"),
+                ("payload.observation.set", {"enabled": "on"}, {"enabled": True},
+                 {"mission.payload_requested": 1, "payload.active": 1, "payload.generated_bps": 350000},
+                 "正在观测 · 实际 350.0 kbit/s"),
+                ("payload.data_rate.set", {"rate_bps": "500000"}, {"rate_bps": 500000},
+                 {"mission.payload_requested": 1, "payload.active": 1, "payload.generated_bps": 500000},
+                 "实际 500.0 kbit/s · 设定 500.0 kbit/s"),
+            ]
+            for index, (op, inputs, expected, values, effect) in enumerate(cases, 1):
+                open_button.click()
+                operation.select_option(op)
+                for name, value in inputs.items():
+                    control = dialog.locator(f'[name="{name}"]')
+                    if control.evaluate("(node) => node.tagName") == "SELECT":
+                        control.select_option(value)
+                    else:
+                        control.fill(value)
+                dialog.locator('button[type="submit"]').click()
+                page.wait_for_function("(count) => window.__r1BaselineCommands.length === count", arg=index)
+                dialog.wait_for(state="hidden")
+                sent = page.evaluate("window.__r1BaselineCommands.at(-1)")
+                assert sent["operation"] == op
+                assert sent["target"] == operator[op]["target"]
+                assert sent["execute_at_sim_time_s"] == pytest.approx(0.5)
+                if op == "adcs.target.set":
+                    assert sent["parameters"]["sigma_rn"] == pytest.approx(expected["sigma_rn"], abs=1e-12)
+                else:
+                    assert sent["parameters"] == expected
+                assert "已执行" in page.locator("[data-command-ack]").inner_text()
+                if op in ("eps.protection.set", "comm_data.generate"):
+                    waiting = (
+                        "等待电源保护与荷电遥测" if op == "eps.protection.set" else "等待星上存储遥测"
+                    )
+                    page.evaluate("""() => window.__r1BaselineUi.publishFrame({
+                        t: 0.5, values: window.__r1BaselineValues,
+                    })""")
+                    assert waiting in page.locator("[data-command-effect]").inner_text()
+                page.evaluate("""(values) => window.__r1BaselineUi.publishFrame({
+                    t: 0.5, values: {...window.__r1BaselineValues, ...values},
+                })""", values)
+                assert effect in page.locator("[data-command-effect]").inner_text(), op
             assert failures == []
         finally:
             browser.close()

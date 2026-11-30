@@ -1102,8 +1102,15 @@
   }
   const commandLabels = {
     'session.mode.set': '整星 · 切换运行模式',
+    'mission.timeline.load': '整星 · 装载任务时间线',
+    'mission.timeline.control.set': '整星 · 时间线启停与取消',
     'adcs.target.set': 'ADCS · 设置姿态目标',
+    'adcs.strategy.set': 'ADCS · 切换姿控策略',
     'adcs.control.set': 'ADCS · 控制使能',
+    'adcs.actuator.set': 'ADCS · 切换主用执行机构',
+    'thermal.heater.control.set': '热控 · 加热器启停',
+    'thermal.heater.parameters.set': '热控 · 加热器参数',
+    'propulsion.burn.set': '推进 · 点火与停止',
     'adcs.fault.inject': 'ADCS · 注入故障',
     'eps.load.set': 'EPS · 负载开关',
     'eps.protection.set': 'EPS · 保护开关',

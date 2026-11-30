@@ -32,9 +32,10 @@ function readLiveGroundLink(values){
 const liveMissionModes=['待机','观测','数传','安全','观测与数传（兼容）'];
 const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPoint'];
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
+  'mission.timeline.status','mission.timeline.completed_steps','mission.timeline.remaining_steps','mission.timeline.total_steps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
-  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
+  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w','eps.battery_soc','label.power_safe_mode_engaged',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
     'eps.pdu.'+branch+'_limit_w','eps.pdu.'+branch+'_requested_power_w',
@@ -769,6 +770,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const pendingStates=['RECEIVED','VALIDATED','QUEUED','EXECUTING'];
   const targets={
     'session.mode.set':['切换任务模式','whole_spacecraft'],
+    'mission.timeline.load':['装载任务时间线','whole_spacecraft'],
+    'mission.timeline.control.set':['启停或取消任务时间线','whole_spacecraft'],
     'adcs.target.set':['设置目标姿态','subsystem.adcs'],
     'adcs.strategy.set':['切换姿控策略','subsystem.adcs'],
     'adcs.actuator.set':['切换主用执行机构','subsystem.adcs'],
@@ -826,7 +829,38 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   function render(){
     fields.replaceChildren();form.removeAttribute('data-attitude');error.textContent='';hint.textContent='';
     const operation=picker.value;
-    if(operation==='session.mode.set'){
+    if(operation==='mission.timeline.load'){
+      const schedule=addField('schedule','任务时间线（每行：相对秒数,模式）',document.createElement('textarea'));
+      schedule.rows=6;
+      schedule.value=last?.operation===operation&&last.parameters?.schedule
+        ?last.parameters.schedule.map(row=>row.join(',')).join('\n')
+        :'5,observation\n30,downlink\n45,safe';
+      hint.textContent='时间相对装载时刻，须严格递增并落在仿真积分步上。模式可用 standby、observation、downlink、safe。装载后需单独启动。';
+      readParameters=()=>{
+        const modes={standby:0,observation:1,downlink:2,safe:3};
+        const rows=schedule.value.split(/\r?\n/).map((line,index)=>{
+          const value=line.trim();
+          if(!value)return null;
+          const parts=value.split(/[，,\s]+/).filter(Boolean);
+          if(parts.length!==2)throw new Error('第 '+(index+1)+' 行格式应为：秒数,模式');
+          const time=Number(parts[0]);
+          const mode=Object.prototype.hasOwnProperty.call(modes,parts[1])?modes[parts[1]]:Number(parts[1]);
+          if(!Number.isFinite(time)||!Number.isInteger(mode)||mode<0||mode>3)
+            throw new Error('第 '+(index+1)+' 行时间或模式无效');
+          return [time,mode];
+        }).filter(Boolean);
+        if(!rows.length)throw new Error('至少需要一条任务时间线记录');
+        return {schedule:rows};
+      };
+    }else if(operation==='mission.timeline.control.set'){
+      const action=select('action','时间线操作',[
+        ['start','启动'],['pause','暂停'],['resume','继续'],['cancel','取消剩余任务'],
+      ]);
+      const status=frame?.values?.['mission.timeline.status'];
+      hint.textContent='当前状态：'+({0:'未装载',1:'已装载',2:'运行中',3:'已暂停',4:'已完成',5:'已取消'}[status]??'等待遥测')+
+        '。暂停会冻结后续任务时间；继续时自动顺延剩余任务。取消会清除未执行任务。';
+      readParameters=()=>({action:action.value});
+    }else if(operation==='session.mode.set'){
       const mode=select('mode','目标任务模式',liveMissionModeKeys.map((key,i)=>[key,liveMissionModes[i]]));
       mode.value=liveMissionModeKeys[frame?.values?.['mission.mode_code']]??'standby';
       readParameters=()=>({mode:mode.value});
@@ -966,6 +1000,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       Number.isFinite(frame?.values?.['eps.pdu.'+branch+'_limit_w']));
     option.disabled=option.hidden=!available;
   }
+  function updateMissionTimelineAvailability(){
+    const available=Number.isFinite(frame?.values?.['mission.timeline.status']);
+    for(const operation of ['mission.timeline.load','mission.timeline.control.set']){
+      const option=[...picker.options].find(item=>item.value===operation);
+      if(option)option.disabled=option.hidden=!available;
+    }
+  }
   function updateAck(command,ack){
     if(command!==last||ack.command_id!==command.command_id||ack.sequence<(command.sequence??-1))return;
     Object.assign(command,ack);
@@ -1005,6 +1046,18 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const state=allowed?'配电已许可':'支路未获供电';
       return names[p.load_id]+' · '+state+(Number.isFinite(watts)?' · 实耗 '+watts.toFixed(1)+' W':'');
     }
+    if(command.operation==='eps.protection.set'){
+      const safe=values['label.power_safe_mode_engaged'],soc=values['eps.battery_soc'];
+      if(![0,1,false,true].includes(safe)||!Number.isFinite(soc))return '等待电源保护与荷电遥测';
+      return '低荷电保护请求 · '+(p.enabled?'启用':'停用')+
+        ' · 当前安全保护'+(safe?'已触发':'未触发')+' · 荷电 '+(100*soc).toFixed(1)+'%';
+    }
+    if(command.operation==='comm_data.generate'){
+      const stored=values['data.storage_bits'],rate=values['payload.generated_bps'];
+      if(!Number.isFinite(stored))return '等待星上存储遥测';
+      return '测试数据请求 '+p.bits+' bit · 当前星上存储 '+stored.toFixed(0)+' bit'+
+        (Number.isFinite(rate)?' · 当前生成率 '+rate.toFixed(0)+' bit/s':'');
+    }
     if(command.operation==='comm_data.downlink.set'&&values['comm.downlink_rate_bps']!=null){
       return '实际下传 · '+liveDownlinkStatus(values)+' · '+(values['comm.downlink_rate_bps']/1000).toFixed(1)+' kbit/s';
     }
@@ -1021,6 +1074,14 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       if(![strategy,loop,active].every(Number.isFinite))return '等待姿控状态遥测';
       return '当前策略 · '+(strategy===1?'关闭姿态反馈':'惯性指向')+
         ' · 闭环'+(loop?'已启用':'已停用')+(active?'':' · 控制输出关闭');
+    }
+    if(['mission.timeline.load','mission.timeline.control.set'].includes(command.operation)){
+      const status=values['mission.timeline.status'];
+      const completed=values['mission.timeline.completed_steps'],remaining=values['mission.timeline.remaining_steps'];
+      const total=values['mission.timeline.total_steps'];
+      if(![status,completed,remaining,total].every(Number.isFinite))return '等待任务时间线遥测';
+      const labels={0:'未装载',1:'已装载',2:'运行中',3:'已暂停',4:'已完成',5:'已取消'};
+      return '时间线'+(labels[status]??'状态未知')+' · 已完成 '+completed+'/'+total+' · 剩余 '+remaining+' 项';
     }
     if(command.operation==='propulsion.burn.set'){
       if(values['propulsion.enabled']!==1)return '推进分系统未装载';
@@ -1077,12 +1138,21 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   form.onsubmit=async event=>{
     event.preventDefault();
     if(submit.disabled)return;
-    const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
+    const operation=picker.value, [label,target]=targets[operation];
+    let angles,q,parameters;
+    try{
+      const parsed=readParameters();
+      ({angles,q}=parsed);
+      parameters={...parsed};
+      delete parameters.angles;delete parameters.q;
+    }catch(e){error.textContent=e.message;return}
     const executeAt=readExecuteAt(),now=Number.isFinite(frame?.t)?frame.t:Number(snapshot?.sim_time_s??0);
     if(!Number.isFinite(executeAt)||executeAt<now-1e-8||executeAt>86400){
       error.textContent='执行时刻必须是当前仿真时刻或未来的 0～86400 秒范围内数值。';return;
     }
-    const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
+    const title=operation==='mission.timeline.load'?'装载任务时间线 · '+parameters.schedule.length+' 项':
+      operation==='mission.timeline.control.set'?'任务时间线 · '+({start:'启动',pause:'暂停',resume:'继续',cancel:'取消'}[parameters.action]):
+      operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
       operation==='eps.branch.limit.set'?({bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'}[parameters.branch]+'支路功率上限 '+parameters.limit_w.toFixed(1)+' W'):
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
@@ -1114,9 +1184,10 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       }
       updatePropulsionAvailability();
       updatePduLimitAvailability();
+      updateMissionTimelineAvailability();
       paint();
     },
-    publishFrame(next){frame=next;updatePropulsionAvailability();updatePduLimitAvailability();paint()},
+    publishFrame(next){frame=next;updatePropulsionAvailability();updatePduLimitAvailability();updateMissionTimelineAvailability();paint()},
     async poll(){
       if(sending||!last||(!pendingStates.includes(last.state)&&last.state!=='UNKNOWN'))return;
       const command=last;

@@ -17,6 +17,21 @@ def _spec(name: str = "whole_spacecraft_unified_native_propulsion.yaml") -> dict
     return yaml.safe_load(Path("examples", name).read_text(encoding="utf-8"))
 
 
+def _assert_empty_native_mission_timeline(result) -> None:
+    """The additional project module must be real, scheduled and recorded."""
+    manifest = result.metadata["runtime_manifest"]
+    assert {"tag": "mission_timeline", "source": "basilisk_project_native"} in manifest["instantiated_modules"]
+    assert "mission_timeline" in result.metadata["model_source_boundary"]["basilisk_project_native"]
+    assert {
+        "mission_timeline_status", "mission_timeline_completed",
+        "mission_timeline_remaining", "mission_timeline_total",
+    } <= set(manifest["recorded_sources"])
+    assert result.trace_rows
+    for row in result.trace_rows:
+        for field in ("status", "completed_steps", "remaining_steps", "total_steps"):
+            assert row[f"mission.timeline.{field}"] == 0
+
+
 def test_propulsion_is_physically_coupled_into_recommended_whole_runtime() -> None:
     spec = _spec()
     contract = get_capability(WHOLE)
@@ -26,7 +41,9 @@ def test_propulsion_is_physically_coupled_into_recommended_whole_runtime() -> No
     assert result.summary["runtime_truth_status"] == "instantiated_connected_recorded_unified"
     assert result.summary["propulsion_enabled"] is True
     assert result.summary["official_module_count"] == 32
-    assert result.summary["project_native_module_count"] == 32
+    # R1 adds one always-instantiated project-native mission timeline.
+    assert result.summary["project_native_module_count"] == 33
+    _assert_empty_native_mission_timeline(result)
     assert {"tag": "project_storage_balance_observer", "source": "basilisk_project_native"} in (
         result.metadata["runtime_manifest"]["instantiated_modules"])
     assert result.summary["external_or_proxy_module_count"] == 0
@@ -64,7 +81,9 @@ def test_propulsion_burn_changes_orbit_relative_to_same_no_burn_baseline() -> No
     assert abs(radius_delta) > 0.1
     assert base_result.summary["propulsion_enabled"] is False
     assert base_result.summary["official_module_count"] == 28
-    assert base_result.summary["project_native_module_count"] == 29
+    assert base_result.summary["project_native_module_count"] == 30
+    _assert_empty_native_mission_timeline(base_result)
+    _assert_empty_native_mission_timeline(burn_result)
     assert {"tag": "project_storage_balance_observer", "source": "basilisk_project_native"} in (
         base_result.metadata["runtime_manifest"]["instantiated_modules"])
 

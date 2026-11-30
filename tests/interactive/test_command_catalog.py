@@ -45,14 +45,40 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 18
+    assert len(catalog.operations()) == 20
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
-        "adcs.strategy.set", "eps.branch.limit.set",
+        "adcs.strategy.set", "eps.branch.limit.set", "mission.timeline.load", "mission.timeline.control.set",
     } <= set(catalog.operations())
+
+
+def test_mission_timeline_commands_are_operator_scoped_and_validate_schedule_shape() -> None:
+    catalog = CommandCatalog.default()
+    load = catalog.validate(_command(
+        "mission.timeline.load", "whole_spacecraft",
+        {"schedule": [[1.0, 1], [5.0, 2], [9.0, 3]]},
+    ))
+    assert load.required_role.value == "operator"
+    assert load.units == {"schedule": "s,mode_code"}
+    assert {"mission.timeline.status", "mission.timeline.total_steps"} <= set(load.effect_fields)
+    control = catalog.validate(_command(
+        "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"},
+    ))
+    assert control.effect_fields == (
+        "mission.timeline.status", "mission.timeline.completed_steps", "mission.timeline.remaining_steps",
+    )
+    for parameters in ({"schedule": [[1.0]]}, {"schedule": []}):
+        with pytest.raises(CommandValidationError) as captured:
+            catalog.validate(_command("mission.timeline.load", "whole_spacecraft", parameters))
+        assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
+    with pytest.raises(CommandValidationError) as captured:
+        catalog.validate(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "hold"},
+        ))
+    assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
 
 
 def test_eps_load_command_accepts_the_native_adcs_power_branch() -> None:
