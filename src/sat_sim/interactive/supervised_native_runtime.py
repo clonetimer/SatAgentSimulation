@@ -84,7 +84,10 @@ def _native_process_main(
                 elif runtime is None:
                     raise RuntimeError("SUPERVISED_NATIVE_PREPARE_REQUIRED")
                 elif op == "advance_to":
-                    value = runtime.advance_to(float(payload))
+                    value = {
+                        "rows": runtime.advance_to(float(payload)),
+                        "command_rejections": runtime.take_command_rejections(),
+                    }
                 elif op == "apply_command":
                     runtime.apply_command(Telecommand.model_validate(payload))
                     value = None
@@ -144,6 +147,7 @@ class SupervisedContinuousNativeRuntime:
         self._seq = 0
         self._current_time_s = 0.
         self._closed = False
+        self._command_rejections: dict[str, str] = {}
         self._faulted = False
         self._last_reap: dict[str, Any] | None = None
         self._parent_death_fence: dict[str, object] | None = None
@@ -334,7 +338,13 @@ class SupervisedContinuousNativeRuntime:
         return self._recv(seq=self._seq)
 
     def advance_to(self, stop_time_s: float) -> tuple[dict[str, Any], ...]:
-        return tuple(self._rpc("advance_to", float(stop_time_s)))
+        value = self._rpc("advance_to", float(stop_time_s))
+        self._command_rejections = value["command_rejections"]
+        return tuple(value["rows"])
+
+    def take_command_rejections(self) -> dict[str, str]:
+        rejected, self._command_rejections = self._command_rejections, {}
+        return rejected
 
     def apply_command(self, command: Telecommand) -> None:
         self._rpc("apply_command", command.model_dump(mode="json"))

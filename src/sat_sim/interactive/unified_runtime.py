@@ -21,6 +21,7 @@ class _UnifiedExecutionController:
         self._delta: tuple[dict[str, Any], ...] = ()
         self._completed_stop: float | None = None
         self._commands: list[Any] = []
+        self._command_rejections: dict[str, str] = {}
         self._audit_pending = False
         self._audit_report: dict[str, Any] | None = None
 
@@ -109,6 +110,15 @@ class _UnifiedExecutionController:
             commands = tuple(self._commands)
             self._commands.clear()
             return commands
+
+    def record_command_rejection(self, command_id: str, detail: str) -> None:
+        with self._condition:
+            self._command_rejections[command_id] = detail
+
+    def take_command_rejections(self) -> dict[str, str]:
+        with self._condition:
+            rejected, self._command_rejections = self._command_rejections, {}
+            return rejected
 
 
 class UnifiedPersistentRuntime:
@@ -226,6 +236,9 @@ class UnifiedPersistentRuntime:
                     f"任务时间线当前状态 {self._timeline_status} 不允许执行操作 {action}"
                 )
         self._controller.queue_command(command)
+
+    def take_command_rejections(self) -> dict[str, str]:
+        return self._controller.take_command_rejections()
 
     def finalize(self) -> dict[str, Any]:
         if self._thread is None or self._current_time_s <= 0.0:

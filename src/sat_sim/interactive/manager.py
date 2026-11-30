@@ -368,6 +368,8 @@ class InteractiveSession:
                 )
                 self._emit_ack(command, CommandState.FAILED, "COMMAND_APPLY_FAILED", f"{type(exc).__name__}: {exc}", self.current_time_s)
         rows = self.runtime.advance_to(target)
+        take_command_rejections = getattr(self.runtime, "take_command_rejections", None)
+        rejected = take_command_rejections() if take_command_rejections is not None else {}
         for row in rows:
             sim_time_s = float(row.get("time_s", target))
             frame = self.telemetry.publish("runtime.trace", sim_time_s, dict(row))
@@ -403,6 +405,10 @@ class InteractiveSession:
                 if self._workspace is not None:
                     self._workspace.append_telemetry(frame)
         for command in executing:
+            if command.command_id in rejected:
+                self._command_mailbox.mark_failed_after_receipt(command, sim_time_s=target)
+                self._emit_ack(command, CommandState.FAILED, "COMMAND_APPLY_FAILED", rejected[command.command_id], target)
+                continue
             # ACK denotes the runtime advance returned; it is NOT a
             # cryptographic proof that the native effect is irreversible.
             # Commit the authoritative SQLite ACKED+outbox first; then
