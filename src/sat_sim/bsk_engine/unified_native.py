@@ -15,6 +15,7 @@ from typing import Any, Mapping
 import numpy as np
 
 from sat_sim.adapter_base import SimulationResult
+from sat_sim.interactive.runtime import CommandExecutionRejected
 from sat_sim.task_validator import ValidationIssue
 from sat_sim.fault_environment import BSKRLStyleFaultAdapter
 from integration.resource_feedback import (
@@ -941,6 +942,12 @@ def _build_unified_rows(
             "orbit.phase_rad": math.atan2(float(position[1]), float(position[0])),
             "orbit.eclipse_factor": float(recorder_map["eclipse"].shadowFactor[index]),
             "adcs.pointing_error_deg": _pointing_error_deg(guide.sigma_BR[index]),
+            "adcs.control.strategy_code": int(str(cfg.values.get("adcs_control_mode", "inertial_pointing")) == "coast"),
+            "adcs.control.loop_enabled": int(bool(cfg.values.get("adcs_control_loop_enabled", True))),
+            "adcs.control.active": int(
+                bool(cfg.values.get("adcs_control_loop_enabled", True))
+                and str(cfg.values.get("adcs_control_mode", "inertial_pointing")) == "inertial_pointing"
+            ),
             # This is the actual Basilisk spacecraft attitude relative to the
             # inertial reference, independent of the sensor-fused estimate.
             "attitude.truth.pointing_error_deg": _pointing_error_deg(RigidBodyKinematics.subMRP(
@@ -1426,6 +1433,11 @@ def _build_unified_rows(
                 row["thermal.heater.heater_on"] = bool(recorder_map["thermal_installed_heater_on"].deviceStatus[index])
                 row["thermal.heater.power_w"] = max(0., -float(recorder_map["thermal_heater_electrical_battery"].netPower[index]))
                 row["thermal.heater.delivered_heat_w"] = max(0., -float(recorder_map["thermal_installed_heater_heat"].netPower[index]))
+                row["thermal.heater.setpoint_k"] = float(cfg.values.get("battery_heater_setpoint_k", 286.0))
+                row["thermal.heater.hysteresis_k"] = float(
+                    cfg.values.get("battery_heater_hysteresis_k", 2.0 * cfg.values.get("heater_deadband_k", 2.5))
+                )
+                row["thermal.heater.max_power_w"] = float(cfg.values.get("battery_heater_power_w", 12.0))
             battery_flow = recorder_map["thermal_flow_battery"]
             battery_heat_bridge = recorder_map.get("thermal_flow_battery_bridge")
             heater_heat = float(battery_heat_bridge.last_heater_heat_w[index]) if battery_heat_bridge is not None else 0.0
@@ -1455,6 +1467,9 @@ def _build_unified_rows(
                     "propulsion.enabled": 1,
                     "propulsion.burn_active": int(recorder_map["propulsion_burn_status"].deviceStatus[index]),
                     "propulsion.burn_permitted": int(recorder_map["propulsion_permission"].deviceStatus[index]),
+                    "propulsion.burn_request_status": int(recorder_map["propulsion_manual_request_status"].deviceStatus[index]),
+                    "propulsion.thruster_count": int(cfg.values.get("propulsion_thruster_count", 2)),
+                    "propulsion.min_pulse_s": float(cfg.values.get("propulsion_min_pulse_s", 0.05)),
                     "propulsion.burn_command_on_time_s": max(
                         (float(value) for value in list(recorder_map["propulsion_burn_command"].OnTimeRequest[index])),
                         default=0.0,
@@ -1485,6 +1500,9 @@ def _build_unified_rows(
                     )
             else:
                 row["propulsion.enabled"] = 0
+                row["propulsion.burn_request_status"] = 0
+                row["propulsion.thruster_count"] = 0
+                row["propulsion.min_pulse_s"] = float(cfg.values.get("propulsion_min_pulse_s", 0.05))
         for unit in (1, 2):
             timing_key = f"imu_timing_{unit}"
             if timing_key in recorder_map:
@@ -3109,6 +3127,7 @@ class UnifiedNativeRuntime:
                     burn_start_s=burn_start_s,
                     on_time_s=tuple(burn_on_time_s for _ in range(thruster_count)),
                     min_soc=min_burn_soc,
+                    min_pulse_s=min_pulse_s,
                     events=cfg.events,
                 )
                 from sat_sim.nominal_schedule import schedule_rows
@@ -3467,6 +3486,7 @@ class UnifiedNativeRuntime:
                     "propulsion_burn_status": whole_modules["propulsion_controller"].burnStatusOutMsg,
                     "propulsion_permission": whole_modules["propulsion_controller"].permissionStatusOutMsg,
                     "propulsion_burn_command": whole_modules["propulsion_controller"].commandOutMsg,
+                    "propulsion_manual_request_status": whole_modules["propulsion_controller"].manualRequestStatusOutMsg,
                 })
                 for thruster_index, power_node in enumerate(whole_modules["propulsion_power_nodes"]):
                     messages[f"propulsion_power_{thruster_index}"] = power_node.nodePowerOutMsg
@@ -3608,8 +3628,17 @@ class UnifiedNativeRuntime:
             "Ki": float(controller.Ki),
         }
         nominal_min_soc = float(whole_modules["gate"].min_soc) if not cfg.adcs_only else 0.0
-        if values.get("adcs_control_mode") == "coast":
-            controller.K = controller.P = 0.0
+        # Read operational defaults without mutating the caller-owned initial
+        # runtime configuration. Explicit telecommands update the live values.
+        def apply_adcs_control_strategy() -> None:
+            strategy = str(cfg.values.get("adcs_control_mode", "inertial_pointing"))
+            loop_enabled = bool(cfg.values.get("adcs_control_loop_enabled", True))
+            active = loop_enabled and strategy == "inertial_pointing"
+            controller.K = nominal_control["K"] if active else 0.0
+            controller.P = nominal_control["P"] if active else 0.0
+            controller.Ki = nominal_control["Ki"] if active else -1.0
+
+        apply_adcs_control_strategy()
         instrument_rate_source = whole_modules.get("payload_observation_timing")
         instrument_rate_attribute = "rate_bps"
         if instrument_rate_source is None:
@@ -3635,10 +3664,14 @@ class UnifiedNativeRuntime:
                     raise ValueError("主用执行机构仅可切换至装机的反作用轮或 CMG")
                 actuator_router.pending_selection = primary
             elif operation == "adcs.control.set":
-                enabled = bool(parameters["enabled"])
-                controller.K = nominal_control["K"] if enabled else 0.0
-                controller.P = nominal_control["P"] if enabled else 0.0
-                controller.Ki = nominal_control["Ki"] if enabled else -1.0
+                cfg.values["adcs_control_loop_enabled"] = bool(parameters["enabled"])
+                apply_adcs_control_strategy()
+            elif operation == "adcs.strategy.set":
+                strategy = str(parameters["strategy"])
+                if strategy not in {"inertial_pointing", "coast"}:
+                    raise ValueError("姿控策略仅支持 inertial_pointing 或 coast")
+                cfg.values["adcs_control_mode"] = strategy
+                apply_adcs_control_strategy()
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")
@@ -3665,6 +3698,75 @@ class UnifiedNativeRuntime:
                 if cfg.adcs_only:
                     raise ValueError("EPS command requires whole-spacecraft runtime")
                 whole_modules["gate"].min_soc = nominal_min_soc if bool(parameters["enabled"]) else 0.0
+            elif operation == "eps.branch.limit.set":
+                if cfg.adcs_only:
+                    raise CommandExecutionRejected("支路功率限值指令需要整星实时会话")
+                branch = str(parameters["branch"])
+                limit_w = float(parameters["limit_w"])
+                if branch not in {"bus", "adcs", "payload", "comm", "heater"}:
+                    raise CommandExecutionRejected("未知的配电支路")
+                if not math.isfinite(limit_w) or not 0.0 <= limit_w <= 500.0:
+                    raise CommandExecutionRejected("支路功率限值须在 0～500 W 范围内")
+                limiter = whole_modules.get("branch_limiters", {}).get(branch)
+                if limiter is None:
+                    raise CommandExecutionRejected(f"{branch} 支路未配置可遥控的功率限制器")
+                limiter.limit = limit_w
+                cfg.values.setdefault("pdu_branch_power_limits_w", {})[branch] = limit_w
+            elif operation == "thermal.heater.control.set":
+                if cfg.adcs_only:
+                    raise ValueError("热控加热器指令需要整星实时会话")
+                thermal_graph = whole_modules.get("thermal_graph")
+                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
+                if heater is None:
+                    raise ValueError("当前整星模型未装载蓄电池加热器")
+                mode = str(parameters["mode"])
+                if mode not in {"auto", "on", "off"}:
+                    raise ValueError("热控加热器模式仅支持 auto、on、off")
+                heater.set_control_mode(mode)
+                cfg.values["battery_heater_control_mode"] = mode
+            elif operation == "thermal.heater.parameters.set":
+                if cfg.adcs_only:
+                    raise ValueError("热控加热器参数指令需要整星实时会话")
+                thermal_graph = whole_modules.get("thermal_graph")
+                heater = thermal_graph.heaters.get("battery") if thermal_graph is not None else None
+                if heater is None:
+                    raise ValueError("当前整星模型未装载蓄电池加热器")
+                setpoint_k = float(parameters["setpoint_k"])
+                hysteresis_k = float(parameters["hysteresis_k"])
+                power_w = float(parameters["power_w"])
+                if (not all(math.isfinite(value) for value in (setpoint_k, hysteresis_k, power_w))
+                        or not 240.0 <= setpoint_k <= 310.0
+                        or not 0.0 <= hysteresis_k <= 20.0
+                        or not 0.0 <= power_w <= 100.0):
+                    raise ValueError("热控加热器参数超出允许范围")
+                heater.params = replace(
+                    heater.params,
+                    setpoint_k=setpoint_k,
+                    hysteresis_k=hysteresis_k,
+                    power_w=power_w,
+                )
+                cfg.values["battery_heater_setpoint_k"] = setpoint_k
+                cfg.values["battery_heater_hysteresis_k"] = hysteresis_k
+                cfg.values["heater_deadband_k"] = hysteresis_k / 2.0
+                cfg.values["battery_heater_power_w"] = power_w
+            elif operation == "propulsion.burn.set":
+                if cfg.adcs_only:
+                    raise ValueError("推进点火遥控需要整星实时会话")
+                propulsion_controller = whole_modules.get("propulsion_controller")
+                if propulsion_controller is None:
+                    raise ValueError("当前整星模型未装载推进分系统")
+                action = str(parameters["action"])
+                if action == "stop":
+                    propulsion_controller.cancel_burn()
+                elif action == "start":
+                    propulsion_controller.request_manual_burn(
+                        thruster_index=parameters["thruster_index"],
+                        duration_s=parameters["duration_s"],
+                        execute_at_s=current_time_s + cfg.step_s,
+                        current_time_s=current_time_s,
+                    )
+                else:
+                    raise ValueError("推进点火操作仅支持 start 或 stop")
             elif operation == "comm_data.generate":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
@@ -3911,7 +4013,10 @@ class UnifiedNativeRuntime:
                 if stop_time_s <= previous_stop_s or (not cfg.interactive_unbounded and stop_time_s > cfg.duration_s):
                     raise ValueError("controlled execution stop must increase and remain within duration_s")
                 for command in cfg.execution_controller.take_commands():
-                    apply_interactive_command(command, previous_stop_s, stop_time_s - previous_stop_s)
+                    try:
+                        apply_interactive_command(command, previous_stop_s, stop_time_s - previous_stop_s)
+                    except CommandExecutionRejected as exc:
+                        cfg.execution_controller.record_command_rejection(command.command_id, str(exc))
                 sim.ConfigureStopTime(macros.sec2nano(stop_time_s))
                 sim.ExecuteSimulation()
                 if interactive_one_shot["reset_instrument_rate"]:

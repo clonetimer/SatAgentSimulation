@@ -840,6 +840,9 @@ outputs:
   - orbit.drag_direction_b_*
   - orbit.drag_acceleration_m_s2
   - adcs.pointing_error_deg
+  - adcs.control.strategy_code
+  - adcs.control.loop_enabled
+  - adcs.control.active
   - adcs.body_rate_rad_s_*
   - adcs.fusion.estimated_mrp_BN_*
   - adcs.fusion.estimated_omega_BN_B_*

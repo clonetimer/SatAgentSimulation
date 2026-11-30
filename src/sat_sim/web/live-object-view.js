@@ -33,8 +33,18 @@ const liveMissionModes=['待机','观测','数传','安全','观测与数传（�
 const liveMissionModeKeys=['standby','observation','downlink','safe','inertialPoint'];
 const commandMonitorFields=['mission.mode_code','mission.downlink_requested','comm.active','comm.downlink_rate_bps',
   'mission.payload_requested','payload.active','payload.generated_bps',
-  'adcs.actuator.primary_code',
-  'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled','thermal.heater.heater_on',
+  'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
+  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
+  'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
+  ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
+    'eps.pdu.'+branch+'_limit_w','eps.pdu.'+branch+'_requested_power_w',
+    'eps.pdu.'+branch+'_delivered_power_w','eps.pdu.'+branch+'_limited_power_w',
+  ]),
+  'thermal.heater.heater_on','thermal.heater.power_w','thermal.heater.delivered_heat_w',
+  'thermal.heater.node_temp_k','thermal.heater.setpoint_k','thermal.heater.hysteresis_k','thermal.heater.max_power_w',
+  'propulsion.enabled','propulsion.burn_active','propulsion.burn_permitted','propulsion.burn_request_status',
+  'propulsion.thruster_count','propulsion.min_pulse_s','propulsion.burn_command_on_time_s',
+  'propulsion.total_thrust_n','propulsion.fuel_mass_kg',
   ...wholePowerBranches.map(([key])=>key)];
 
 function liveBatteryState(energy,capacity,previousEnergy,previousCapacity){
@@ -760,16 +770,21 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const targets={
     'session.mode.set':['切换任务模式','whole_spacecraft'],
     'adcs.target.set':['设置目标姿态','subsystem.adcs'],
+    'adcs.strategy.set':['切换姿控策略','subsystem.adcs'],
     'adcs.actuator.set':['切换主用执行机构','subsystem.adcs'],
     'adcs.control.set':['启停姿态闭环','subsystem.adcs'],
     'eps.load.set':['接通或断开支路','subsystem.eps'],
     'eps.protection.set':['启停低荷电任务保护','subsystem.eps'],
+    'eps.branch.limit.set':['调整配电支路功率上限','whole_spacecraft'],
     'comm_data.generate':['生成测试数据','subsystem.comm_data'],
     'comm_data.downlink.set':['开始或停止下传','subsystem.comm_data'],
     'payload.observation.set':['请求或停止载荷观测','whole_spacecraft'],
     'payload.data_rate.set':['设置载荷数据生成率','whole_spacecraft'],
+    'thermal.heater.control.set':['热控加热器启停与模式','whole_spacecraft'],
+    'thermal.heater.parameters.set':['调整热控加热器参数','whole_spacecraft'],
+    'propulsion.burn.set':['推进点火与停止','whole_spacecraft'],
   };
-  const loadOptions=[['payload','载荷'],['downlink','数传'],['heater','加热器']];
+  const loadOptions=[['adcs','姿控'],['payload','载荷'],['downlink','数传'],['heater','加热器']];
   const names=Object.fromEntries(loadOptions);
   const dialog=document.createElement('dialog'),openButton=document.createElement('button');
   const strip=document.createElement('section');
@@ -788,7 +803,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
   const fields=dialog.querySelector('.live-command-fields'),hint=form.querySelector('[data-command-hint]');
   const error=form.querySelector('[data-command-error]'),modeLine=strip.querySelector('[data-current-mode]');
   const receipt=strip.querySelector('[data-command-ack]'),effect=strip.querySelector('[data-command-effect]');
-  let snapshot,frame,last,sending=false,readParameters;
+  let snapshot,frame,last,sending=false,readParameters,readExecuteAt;
   try{last=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
   for(const [key,[label]] of Object.entries(targets))picker.add(new Option(label,key));
   const accepting=()=>['READY','RUNNING','PAUSED'].includes(snapshot?.state);
@@ -815,6 +830,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const mode=select('mode','目标任务模式',liveMissionModeKeys.map((key,i)=>[key,liveMissionModes[i]]));
       mode.value=liveMissionModeKeys[frame?.values?.['mission.mode_code']]??'standby';
       readParameters=()=>({mode:mode.value});
+    }else if(operation==='adcs.strategy.set'){
+      const strategy=select('strategy','姿控策略',[
+        ['inertial_pointing','惯性指向'],['coast','关闭姿态反馈'],
+      ]);
+      strategy.value=frame?.values?.['adcs.control.strategy_code']===1?'coast':'inertial_pointing';
+      hint.textContent='惯性指向使用当前参考姿态与姿控闭环；自由漂浮关闭姿态反馈但保留刚体动力学。';
+      readParameters=()=>({strategy:strategy.value});
     }else if(operation==='adcs.actuator.set'){
       const options=[['wheels',actuatorNames[1]],['cmg_pyramid',actuatorNames[2]]];
       if(snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes(actuatorAutomaticField)))
@@ -837,6 +859,21 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const action=select('enabled','供电请求',[['on','接通'],['off','断开']]);
       hint.textContent='实际供电和功耗由配电许可及设备状态决定。';
       readParameters=()=>({load_id:load.value,enabled:action.value==='on'});
+    }else if(operation==='eps.branch.limit.set'){
+      const labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+      const available=Object.keys(labels).filter(branch=>
+        Number.isFinite(frame?.values?.['eps.pdu.'+branch+'_limit_w']));
+      const branch=select('branch','可调功率限制器',available.map(key=>[key,labels[key]]));
+      const current=frame?.values?.['eps.pdu.'+branch.value+'_limit_w']??0;
+      const initial=last?.operation===operation&&available.includes(last.parameters.branch)
+        ?last.parameters.limit_w:current;
+      const limit=number('limit_w','支路功率上限（W）',initial,0,500,0.1);
+      branch.onchange=()=>{
+        const value=frame?.values?.['eps.pdu.'+branch.value+'_limit_w'];
+        if(Number.isFinite(value))limit.value=String(value);
+      };
+      hint.textContent='只调整当前会话已装载的动态支路限制器；不改变设备额定功率。调低后实际供电按比例受限，调高后仍受设备本身和电池能力约束。';
+      readParameters=()=>({branch:branch.value,limit_w:limit.valueAsNumber});
     }else if(operation==='comm_data.downlink.set'){
       const action=select('enabled','下传操作',[['on','开始下传'],['off','停止下传']]);
       const rate=number('rate_bps','请求速率（bit/s）',1500000,1,1000000000);
@@ -857,12 +894,77 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const bits=number('bits','测试数据量（bit）',1000000,0,1000000000,'1');
       hint.textContent='测试数据在载荷获准生成数据时写入。';
       readParameters=()=>({bits:bits.valueAsNumber});
+    }else if(operation==='propulsion.burn.set'){
+      const current=frame?.values??{};
+      const action=select('action','推进操作',[['start','开始点火'],['stop','停止点火']]);
+      const count=Math.max(0,Math.min(2,Math.floor(Number(current['propulsion.thruster_count']??2))));
+      const thruster=select('thruster_index','推力器',Array.from(
+        {length:Math.max(1,count)},(_,i)=>[String(i), '推力器 '+(i+1)],
+      ));
+      if(last?.operation===operation&&Number.isInteger(last.parameters?.thruster_index))
+        thruster.value=String(last.parameters.thruster_index);
+      const minPulse=Math.max(0.01,Number(current['propulsion.min_pulse_s']??0.05));
+      const duration=number('duration_s','点火持续时间（s）',
+        last?.operation===operation?Math.max(minPulse,last.parameters.duration_s):Math.max(0.5,minPulse),
+        minPulse,10,0.01);
+      const updateDuration=()=>{
+        duration.disabled=action.value==='stop';
+        duration.parentElement.hidden=duration.disabled;
+      };
+      action.onchange=updateDuration;updateDuration();
+      hint.textContent='单次点火请求直接进入 Basilisk 原生推力器指令。实际执行受推进剂、低荷电保护和安全模式约束；停止操作会发送零点火指令并清除剩余点火计划。';
+      readParameters=()=>({
+        action:action.value,
+        thruster_index:Number(thruster.value),
+        duration_s:action.value==='start'?duration.valueAsNumber:0,
+      });
+    }else if(operation==='thermal.heater.control.set'){
+      const mode=select('mode','加热器控制模式',[
+        ['auto','自动温控'],['on','强制开启'],['off','强制关闭'],
+      ]);
+      mode.value=last?.operation===operation?last.parameters.mode:'auto';
+      hint.textContent='仅控制整星模型中的蓄电池加热器。强制开启仍受 EPS 配电许可和支路限功率约束；自动模式恢复温控回差逻辑。';
+      readParameters=()=>({mode:mode.value});
+    }else if(operation==='thermal.heater.parameters.set'){
+      const current=frame?.values??{};
+      const setpoint=number('setpoint_k','目标温度（K）',
+        last?.operation===operation?last.parameters.setpoint_k:(current['thermal.heater.setpoint_k']??286),240,310);
+      const hysteresis=number('hysteresis_k','温控回差全宽（K）',
+        last?.operation===operation?last.parameters.hysteresis_k:(current['thermal.heater.hysteresis_k']??5),0,20);
+      const power=number('power_w','加热器请求功率（W）',
+        last?.operation===operation?last.parameters.power_w:(current['thermal.heater.max_power_w']??12),0,100);
+      hint.textContent='修改实际 Basilisk 热控加热器的温度设定、回差和请求功率；实际耗电及供热以遥测为准。';
+      readParameters=()=>({
+        setpoint_k:setpoint.valueAsNumber,
+        hysteresis_k:hysteresis.valueAsNumber,
+        power_w:power.valueAsNumber,
+      });
     }else{
       const attitude=operation==='adcs.control.set';
       const action=select('enabled',attitude?'闭环控制':'低荷电任务保护',[['on','启用'],['off','停用']]);
       hint.textContent=attitude?'停用后，星体继续按动力学演化。':'支路的低荷电配电门限继续生效。';
       readParameters=()=>({enabled:action.value==='on'});
     }
+    const now=Number.isFinite(frame?.t)?frame.t:Number(snapshot?.sim_time_s??0);
+    const lastTime=last?.operation===operation?last.execute_at_sim_time_s:undefined;
+    const executeAt=number('execute_at_sim_time_s','执行时刻（仿真秒）',
+      Number.isFinite(lastTime)?Math.max(now,lastTime):now,now,86400,0.01);
+    readExecuteAt=()=>executeAt.valueAsNumber;
+    hint.textContent+=(hint.textContent?' ':'')+'可设为当前时刻立即执行，也可填写未来仿真时刻定时执行；定时指令进入会话队列后按仿真时钟触发。';
+  }
+  function updatePropulsionAvailability(){
+    const option=[...picker.options].find(item=>item.value==='propulsion.burn.set');
+    if(!option)return;
+    const available=frame?.values?.['propulsion.enabled']===1;
+    option.disabled=option.hidden=!available;
+  }
+  function updatePduLimitAvailability(){
+    const option=[...picker.options].find(item=>item.value==='eps.branch.limit.set');
+    if(!option)return;
+    const branches=['bus','adcs','payload','comm','heater'];
+    const available=branches.some(branch=>
+      Number.isFinite(frame?.values?.['eps.pdu.'+branch+'_limit_w']));
+    option.disabled=option.hidden=!available;
   }
   function updateAck(command,ack){
     if(command!==last||ack.command_id!==command.command_id||ack.sequence<(command.sequence??-1))return;
@@ -886,9 +988,19 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       const errorDeg=Math.acos(Math.min(1,dot))*360/Math.PI;
       return (errorDeg<=1?'姿态已到位':'姿态调整中')+' · 误差 '+errorDeg.toFixed(2)+'° / 门限 1°';
     }
+    if(command.operation==='eps.branch.limit.set'){
+      const labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+      const prefix='eps.pdu.'+p.branch+'_';
+      const limit=values[prefix+'limit_w'],requested=values[prefix+'requested_power_w'];
+      const delivered=values[prefix+'delivered_power_w'],limited=values[prefix+'limited_power_w'];
+      if(![limit,requested,delivered,limited].every(Number.isFinite))return '等待支路功率遥测';
+      return labels[p.branch]+'支路 · 上限 '+limit.toFixed(1)+' W · 请求 '+requested.toFixed(1)+
+        ' W · 实际供电 '+delivered.toFixed(1)+' W · 限制 '+limited.toFixed(1)+' W';
+    }
     if(command.operation==='eps.load.set'){
       const branch=p.load_id==='downlink'?'comm':p.load_id;
-      const allowed=values['eps.pdu.'+branch+'_enabled'],watts=values['eps.branch.'+branch+'_power_w'];
+      const allowed=values['eps.pdu.'+branch+'_enabled'];
+      const watts=p.load_id==='adcs'?values['eps.loads.adcs_power_w']:values['eps.branch.'+branch+'_power_w'];
       if(allowed==null)return '';
       const state=allowed?'配电已许可':'支路未获供电';
       return names[p.load_id]+' · '+state+(Number.isFinite(watts)?' · 实耗 '+watts.toFixed(1)+' W':'');
@@ -903,6 +1015,47 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       return state+' · 实际 '+(rate/1000).toFixed(1)+' kbit/s'+
         (command.operation==='payload.data_rate.set'?' · 设定 '+(p.rate_bps/1000).toFixed(1)+' kbit/s':'');
     }
+    if(['adcs.strategy.set','adcs.control.set'].includes(command.operation)){
+      const strategy=values['adcs.control.strategy_code'],loop=values['adcs.control.loop_enabled'];
+      const active=values['adcs.control.active'];
+      if(![strategy,loop,active].every(Number.isFinite))return '等待姿控状态遥测';
+      return '当前策略 · '+(strategy===1?'关闭姿态反馈':'惯性指向')+
+        ' · 闭环'+(loop?'已启用':'已停用')+(active?'':' · 控制输出关闭');
+    }
+    if(command.operation==='propulsion.burn.set'){
+      if(values['propulsion.enabled']!==1)return '推进分系统未装载';
+      const status=values['propulsion.burn_request_status'];
+      const permitted=values['propulsion.burn_permitted'];
+      const active=values['propulsion.burn_active'];
+      const thrust=values['propulsion.total_thrust_n'];
+      const fuel=values['propulsion.fuel_mass_kg'];
+      const fuelText=Number.isFinite(fuel)?' · 剩余推进剂 '+fuel.toFixed(4)+' kg':'';
+      if(p.action==='stop'){
+        if(active===0&&(!Number.isFinite(thrust)||thrust<=1e-8))
+          return '推进点火已停止 · 当前推力 0 N'+fuelText;
+        return '停止请求已提交 · 等待零点火指令生效';
+      }
+      if(status===3)return '点火请求未执行 · 点火许可或点火计划约束未满足'+fuelText;
+      if(active===1&&Number.isFinite(thrust)&&thrust>0)
+        return '点火执行中 · 当前推力 '+thrust.toFixed(4)+' N'+fuelText;
+      if(status===5)return '本次点火已完成 · 请求 '+p.duration_s.toFixed(2)+' s'+fuelText;
+      if(permitted===0)return '未获点火许可 · 安全模式或低荷电保护阻止点火';
+      return '点火请求已提交 · 等待实际推力与燃料遥测';
+    }
+    if(command.operation==='thermal.heater.control.set'){
+      const active=values['thermal.heater.heater_on'],power=values['thermal.heater.power_w'];
+      if(active==null||!Number.isFinite(power))return '等待热控加热器遥测';
+      const state=active?'加热器实际开启':'加热器实际关闭';
+      return state+' · 实际电功率 '+power.toFixed(1)+' W'+
+        (p.mode==='auto'?' · 自动温控':p.mode==='on'?' · 强制开启请求':' · 强制关闭请求');
+    }
+    if(command.operation==='thermal.heater.parameters.set'){
+      const setpoint=values['thermal.heater.setpoint_k'],hysteresis=values['thermal.heater.hysteresis_k'];
+      const limit=values['thermal.heater.max_power_w'],actual=values['thermal.heater.power_w'];
+      if(![setpoint,hysteresis,limit,actual].every(Number.isFinite))return '等待热控参数与遥测';
+      return '参数已生效 · 设定 '+setpoint.toFixed(1)+' K · 回差 '+hysteresis.toFixed(1)+' K'+
+        ' · 功率上限 '+limit.toFixed(1)+' W · 当前实耗 '+actual.toFixed(1)+' W';
+    }
     return '';
   }
   function paint(){
@@ -912,9 +1065,11 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     if(!last)return;
     const labels={ACKED:'已执行',FAILED:'执行失败',REJECTED:'未受理',EXPIRED:'已过期',UNKNOWN:'待确认'};
     const state=labels[last.state]??(!accepting()?'会话已结束':snapshot.state==='PAUSED'?'已排队，单步或继续后执行':'等待执行');
-    const time=last.state==='ACKED'&&Number.isFinite(last.sim_time_s)?' · '+last.sim_time_s.toFixed(2)+' s':'';
-    write(receipt,'回执 · '+last.title+' · '+state+time);
-    write(effect,actual(last));
+    const scheduled=Number.isFinite(last.execute_at_sim_time_s)
+      ?' · 预定 '+last.execute_at_sim_time_s.toFixed(2)+' s':'';
+    const time=last.state==='ACKED'&&Number.isFinite(last.sim_time_s)?' · 实际 '+last.sim_time_s.toFixed(2)+' s':'';
+    write(receipt,'回执 · '+last.title+' · '+state+scheduled+time);
+    write(effect,last.state==='FAILED'?(last.detail||last.reason_code||''):actual(last));
   }
   openButton.onclick=()=>{render();dialog.showModal();picker.focus()};
   dialog.querySelector('[data-close-command]').onclick=()=>dialog.close();
@@ -923,13 +1078,23 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
     event.preventDefault();
     if(submit.disabled)return;
     const operation=picker.value, [label,target]=targets[operation],{angles,q,...parameters}=readParameters();
+    const executeAt=readExecuteAt(),now=Number.isFinite(frame?.t)?frame.t:Number(snapshot?.sim_time_s??0);
+    if(!Number.isFinite(executeAt)||executeAt<now-1e-8||executeAt>86400){
+      error.textContent='执行时刻必须是当前仿真时刻或未来的 0～86400 秒范围内数值。';return;
+    }
     const title=operation==='session.mode.set'?label+' · '+liveMissionModes[liveMissionModeKeys.indexOf(parameters.mode)]:
       operation==='eps.load.set'?names[parameters.load_id]+'支路'+(parameters.enabled?'接通':'断开'):
-      operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):label;
-    const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,state:'RECEIVED'};
+      operation==='eps.branch.limit.set'?({bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'}[parameters.branch]+'支路功率上限 '+parameters.limit_w.toFixed(1)+' W'):
+      operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
+      operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
+      operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
+      operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
+      operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
+    const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,
+      execute_at_sim_time_s:executeAt,state:'RECEIVED'};
     last=command;sending=true;error.textContent='';paint();
     try{
-      const ack=await send(command.command_id,operation,target,parameters);
+      const ack=await send(command.command_id,operation,target,parameters,executeAt);
       updateAck(command,ack);
       if(pendingStates.includes(ack.state)||ack.state==='ACKED'){if(dialog.open)dialog.close()}
       else error.textContent='指令提交未成功，'+(ack.reason_code||'请检查会话状态后重试。');
@@ -947,9 +1112,11 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       for(const candidate of picker.options)if(candidate.value.startsWith('payload.')){
         candidate.disabled=candidate.hidden=!snapshot?.payload_telecommands_supported;
       }
+      updatePropulsionAvailability();
+      updatePduLimitAvailability();
       paint();
     },
-    publishFrame(next){frame=next;paint()},
+    publishFrame(next){frame=next;updatePropulsionAvailability();updatePduLimitAvailability();paint()},
     async poll(){
       if(sending||!last||(!pendingStates.includes(last.state)&&last.state!=='UNKNOWN'))return;
       const command=last;
@@ -978,10 +1145,10 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     commandId=>json(path()+'/commands?command_id='+encodeURIComponent(commandId)),storageKey+'.command.'+id):null;
   const noSession=()=>{status.textContent='当前浏览器未找到此模式的整星实时会话。';actions.replaceChildren()};
   const path=()=>'/interactive/sessions/'+encodeURIComponent(id);
-  async function sendCommand(command_id,operation,target,parameters){
+  async function sendCommand(command_id,operation,target,parameters,execute_at_sim_time_s){
     const s=await json(path());
     return json(path()+'/commands',{command_id,session_id:id,session_revision:s.revision,operation,target,parameters,
-      actor_id:'browser-operator',actor_role:'operator',execute_at_sim_time_s:s.sim_time_s});
+      actor_id:'browser-operator',actor_role:'operator',execute_at_sim_time_s});
   }
   function updateStatus(){
     if(!snapshot)return;

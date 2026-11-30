@@ -6,6 +6,10 @@ from typing import Any, Protocol, runtime_checkable
 from .models import Telecommand
 
 
+class CommandExecutionRejected(ValueError):
+    """A command failed a runtime precondition before changing the model."""
+
+
 @runtime_checkable
 class PersistentSimulationRuntime(Protocol):
     @property

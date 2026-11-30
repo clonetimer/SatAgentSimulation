@@ -3,9 +3,10 @@ from __future__ import annotations
 import pytest
 
 from sat_sim.bsk_engine.unified_native import WHOLE_UNIFIED_CAPABILITY_ID, UnifiedRuntimeConfig
-from sat_sim.interactive.manager import InteractiveSession
-from sat_sim.interactive.models import ActorRole, CommandState, InteractiveSessionSpec, Telecommand
+from sat_sim.interactive.manager import InteractiveSession, InteractiveSessionManager
+from sat_sim.interactive.models import ActorRole, CommandState, InteractiveSessionSpec, SessionState, Telecommand
 from sat_sim.interactive.unified_runtime import UnifiedPersistentRuntime
+from sat_sim.interactive.workspace import SessionWorkspace
 
 
 def _config(duration_s: float = 2.0) -> UnifiedRuntimeConfig:
@@ -34,8 +35,45 @@ def _fault(operation: str, target: str, fault_id: str, severity: float = 1.0) ->
     )
 
 
+def test_unconfigured_power_limiter_fails_only_its_command_and_archives_telemetry(tmp_path):
+    from dataclasses import replace
+
+    config = replace(_config(2.0), values={"pdu_branch_power_limits_w": {"adcs": 50.0}})
+    spec = InteractiveSessionSpec(
+        session_id="adapter-session", capability_id=WHOLE_UNIFIED_CAPABILITY_ID,
+        task_spec={}, quantum_s=0.5, paced=False, max_sim_time_s=2.0,
+    )
+    manager = InteractiveSessionManager(enabled=True, workspace_root=tmp_path)
+    session = manager.create(spec, UnifiedPersistentRuntime(config), end_time_s=2.0)
+    session.prepare()
+    missing = _command(
+        "eps.branch.limit.set", "whole_spacecraft", {"branch": "payload", "limit_w": 2.0}, "missing-limiter",
+    )
+    valid = _command(
+        "eps.branch.limit.set", "whole_spacecraft", {"branch": "adcs", "limit_w": 4.0}, "existing-limiter",
+    )
+    for command in (missing, valid):
+        assert session.submit_command(command).state is CommandState.QUEUED
+    session.start()
+    assert session.wait(10.0)
+    assert session.state is SessionState.COMPLETED
+    failed = session.command_acks(missing.command_id)[-1]
+    assert failed.state is CommandState.FAILED
+    assert failed.reason_code == "COMMAND_APPLY_FAILED"
+    assert "payload 支路未配置可遥控的功率限制器" in failed.detail
+    assert session.command_acks(valid.command_id)[-1].state is CommandState.ACKED
+    workspace = tmp_path / spec.session_id
+    assert SessionWorkspace.inspect(workspace).valid
+    acks = SessionWorkspace.inspect_hash_chain(workspace / "command_events.jsonl")
+    assert failed.model_dump(mode="json") in [row["ack"] for row in acks]
+    frames = SessionWorkspace.inspect_hash_chain(workspace / "telemetry.jsonl")
+    last = [row["frame"] for row in frames if row["frame"]["stream"] == "runtime.trace"][-1]
+    assert last["sim_time_s"] == 2.0
+    assert last["values"]["eps.pdu.adcs_limit_w"] == 4.0
+
+
 def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_inputs() -> None:
-    runtime = UnifiedPersistentRuntime(_config())
+    runtime = UnifiedPersistentRuntime(_config(2.5))
     runtime.prepare()
     baseline = runtime.advance_to(0.5)[-1]
     runtime.apply_command(_command("adcs.target.set", "subsystem.adcs", {"sigma_rn": [0.2, 0.0, 0.0]}, "adcs"))
@@ -51,8 +89,60 @@ def test_registered_adcs_eps_and_comm_commands_change_real_unified_runtime_input
     comm = runtime.advance_to(2.0)[-1]
     assert comm["eps.pdu.comm_enabled"] == 0
     assert comm["comm.command_permitted"] == 0
+
+    runtime.apply_command(_command(
+        "eps.load.set", "subsystem.eps", {"load_id": "adcs", "enabled": False}, "eps-adcs",
+    ))
+    adcs_power = runtime.advance_to(2.5)[-1]
+    assert adcs_power["eps.pdu.adcs_enabled"] == 0
+    assert adcs_power["eps.loads.adcs_power_w"] == pytest.approx(0.0, abs=1e-9)
     metadata = runtime.finalize()
     assert metadata["summary"]["execution_status"] == "PASS"
+
+
+def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_it() -> None:
+    from dataclasses import replace
+
+    config = replace(_config(2.5), values={
+        "mission_mode": "observation",
+        "initial_soc": 0.9,
+        "pdu_branch_power_limits_w": {"adcs": 50.0},
+    })
+    runtime = UnifiedPersistentRuntime(config)
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["eps.pdu.adcs_enabled"] == 1
+        assert baseline["eps.pdu.adcs_limit_w"] == pytest.approx(50.0)
+        requested = baseline["eps.pdu.adcs_requested_power_w"]
+        assert requested > 0.0
+        assert baseline["eps.pdu.adcs_delivered_power_w"] == pytest.approx(requested)
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": "adcs", "limit_w": 0.0}, "adcs-limit-zero",
+        ))
+        limited = runtime.advance_to(1.0)[-1]
+        assert limited["eps.pdu.adcs_enabled"] == 1
+        assert limited["eps.pdu.adcs_limit_w"] == pytest.approx(0.0)
+        assert limited["eps.pdu.adcs_requested_power_w"] > 0.0
+        assert limited["eps.pdu.adcs_delivered_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert limited["eps.pdu.adcs_limited_power_w"] == pytest.approx(
+            limited["eps.pdu.adcs_requested_power_w"]
+        )
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": "adcs", "limit_w": 50.0}, "adcs-limit-restore",
+        ))
+        restored = runtime.advance_to(1.5)[-1]
+        assert restored["eps.pdu.adcs_limit_w"] == pytest.approx(50.0)
+        assert restored["eps.pdu.adcs_delivered_power_w"] == pytest.approx(
+            restored["eps.pdu.adcs_requested_power_w"]
+        )
+        assert restored["eps.pdu.adcs_limited_power_w"] == pytest.approx(0.0, abs=1e-9)
+    finally:
+        runtime.finalize()
 
 
 def test_data_generation_command_is_a_single_segment_request() -> None:
@@ -92,6 +182,195 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         assert stopped["mission.payload_requested"] == stopped["payload.active"] == stopped["payload.generated_bps"] == 0
         assert stopped["data.cumulative_admitted_bits"] == pytest.approx(before_stop["data.cumulative_admitted_bits"])
         assert stopped["data.storage_bits"] == pytest.approx(before_stop["data.storage_bits"])
+    finally:
+        runtime.finalize()
+
+
+def test_adcs_strategy_and_loop_enable_commands_change_native_controller_state() -> None:
+    runtime = UnifiedPersistentRuntime(_config(3.0))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["adcs.control.strategy_code"] == 0
+        assert baseline["adcs.control.loop_enabled"] == 1
+        assert baseline["adcs.control.active"] == 1
+
+        runtime.apply_command(_command(
+            "adcs.target.set", "subsystem.adcs", {"sigma_rn": [0.1, 0.0, 0.0]}, "adcs-target",
+        ))
+        runtime.apply_command(_command(
+            "adcs.strategy.set", "subsystem.adcs", {"strategy": "coast"}, "adcs-coast",
+        ))
+        coast = runtime.advance_to(1.0)[-1]
+        assert coast["adcs.control.strategy_code"] == 1
+        assert coast["adcs.control.loop_enabled"] == 1
+        assert coast["adcs.control.active"] == 0
+        assert coast["adcs.rw.command_torque_nm_0"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "adcs.control.set", "subsystem.adcs", {"enabled": False}, "adcs-loop-off",
+        ))
+        disabled = runtime.advance_to(1.5)[-1]
+        assert disabled["adcs.control.strategy_code"] == 1
+        assert disabled["adcs.control.loop_enabled"] == 0
+        assert disabled["adcs.control.active"] == 0
+
+        runtime.apply_command(_command(
+            "adcs.strategy.set", "subsystem.adcs",
+            {"strategy": "inertial_pointing"}, "adcs-inertial",
+        ))
+        inertial_disabled = runtime.advance_to(2.0)[-1]
+        assert inertial_disabled["adcs.control.strategy_code"] == 0
+        assert inertial_disabled["adcs.control.loop_enabled"] == 0
+        assert inertial_disabled["adcs.control.active"] == 0
+
+        runtime.apply_command(_command(
+            "adcs.control.set", "subsystem.adcs", {"enabled": True}, "adcs-loop-on",
+        ))
+        enabled = runtime.advance_to(2.5)[-1]
+        assert enabled["adcs.control.strategy_code"] == 0
+        assert enabled["adcs.control.loop_enabled"] == 1
+        assert enabled["adcs.control.active"] == 1
+        assert abs(enabled["adcs.rw.command_torque_nm_0"]) > 1e-9
+    finally:
+        runtime.finalize()
+
+
+def _propulsion_config(duration_s: float = 4.0, *, mission_mode: str = "standby") -> UnifiedRuntimeConfig:
+    from dataclasses import replace
+
+    return replace(_config(duration_s), values={
+        "mission_mode": mission_mode,
+        "propulsion_enabled": True,
+        "propulsion_thruster_count": 2,
+        "propulsion_burn_start_s": duration_s - 0.1,
+        "propulsion_burn_on_time_s": 0.5,
+        "propulsion_min_pulse_s": 0.05,
+        "propulsion_initial_propellant_kg": 1.0,
+        "propulsion_tank_capacity_kg": 2.0,
+        "initial_soc": 0.9,
+    })
+
+
+def test_normal_propulsion_burn_command_drives_native_thruster_and_stop_cancels_it() -> None:
+    runtime = UnifiedPersistentRuntime(_propulsion_config())
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["propulsion.enabled"] == 1
+        assert baseline["propulsion.thruster_count"] == 2
+        assert baseline["propulsion.burn_permitted"] == 1
+        assert baseline["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 0, "duration_s": 0.5}, "propulsion-start",
+        ))
+        firing = runtime.advance_to(1.0)[-1]
+        assert firing["propulsion.burn_request_status"] == 2
+        assert firing["propulsion.burn_command_on_time_s"] == pytest.approx(0.5)
+        assert firing["propulsion.burn_active"] == 1
+        assert firing["propulsion.total_thrust_n"] > 0.0
+        assert firing["propulsion.fuel_mass_kg"] < baseline["propulsion.fuel_mass_kg"]
+
+        completed = runtime.advance_to(1.5)[-1]
+        assert completed["propulsion.burn_active"] == 0
+        assert completed["propulsion.burn_request_status"] == 5
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 1, "duration_s": 2.0}, "propulsion-second-start",
+        ))
+        second_firing = runtime.advance_to(2.0)[-1]
+        assert second_firing["propulsion.burn_active"] == 1
+        assert second_firing["propulsion.total_thrust_n"] > 0.0
+
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "stop", "thruster_index": 1, "duration_s": 0.0}, "propulsion-stop",
+        ))
+        stopped = runtime.advance_to(2.5)[-1]
+        assert stopped["propulsion.burn_request_status"] == 4
+        assert stopped["propulsion.burn_active"] == 0
+        assert stopped["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert stopped["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+    finally:
+        runtime.finalize()
+
+
+def test_safe_mode_consumes_manual_propulsion_request_without_delayed_ignition() -> None:
+    runtime = UnifiedPersistentRuntime(_propulsion_config(3.0, mission_mode="safe"))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["propulsion.burn_permitted"] == 0
+        runtime.apply_command(_command(
+            "propulsion.burn.set", "whole_spacecraft",
+            {"action": "start", "thruster_index": 0, "duration_s": 0.5}, "propulsion-safe-mode",
+        ))
+        denied = runtime.advance_to(1.0)[-1]
+        assert denied["propulsion.burn_request_status"] == 3
+        assert denied["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert denied["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+
+        runtime.apply_command(_command(
+            "session.mode.set", "whole_spacecraft", {"mode": "observation"}, "propulsion-safe-exit",
+        ))
+        after_safe_mode = runtime.advance_to(1.5)[-1]
+        assert after_safe_mode["propulsion.burn_permitted"] == 1
+        assert after_safe_mode["propulsion.burn_request_status"] == 3
+        assert after_safe_mode["propulsion.burn_command_on_time_s"] == pytest.approx(0.0)
+        assert after_safe_mode["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)
+    finally:
+        runtime.finalize()
+
+
+def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry() -> None:
+    from dataclasses import replace
+
+    config = replace(_config(3.0), values={
+        "mission_mode": "standby",
+        "battery_heater_setpoint_k": 286.0,
+        "battery_heater_power_w": 12.0,
+    })
+    runtime = UnifiedPersistentRuntime(config)
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["thermal.heater.max_power_w"] == pytest.approx(12.0)
+        assert baseline["thermal.heater.setpoint_k"] == pytest.approx(286.0)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "on"}, "heater-on",
+        ))
+        enabled = runtime.advance_to(1.0)[-1]
+        assert enabled["thermal.heater.heater_on"] is True
+        assert enabled["thermal.heater.power_w"] > 0.0
+        assert enabled["thermal.heater.delivered_heat_w"] > 0.0
+
+        runtime.apply_command(_command(
+            "thermal.heater.parameters.set", "whole_spacecraft",
+            {"setpoint_k": 300.0, "hysteresis_k": 4.0, "power_w": 6.0}, "heater-config",
+        ))
+        configured = runtime.advance_to(1.5)[-1]
+        assert configured["thermal.heater.setpoint_k"] == pytest.approx(300.0)
+        assert configured["thermal.heater.hysteresis_k"] == pytest.approx(4.0)
+        assert configured["thermal.heater.max_power_w"] == pytest.approx(6.0)
+        assert configured["thermal.heater.power_w"] == pytest.approx(6.0)
+        assert configured["thermal.heater.delivered_heat_w"] == pytest.approx(5.7)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "off"}, "heater-off",
+        ))
+        disabled = runtime.advance_to(2.0)[-1]
+        assert disabled["thermal.heater.heater_on"] is False
+        assert disabled["thermal.heater.power_w"] == pytest.approx(0.0)
+
+        runtime.apply_command(_command(
+            "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"}, "heater-auto",
+        ))
+        runtime.advance_to(2.5)
+        assert runtime.config.values["battery_heater_control_mode"] == "auto"
     finally:
         runtime.finalize()
 

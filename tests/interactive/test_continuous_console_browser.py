@@ -262,8 +262,8 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：13 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 13
+            page.get_by_text("已连接服务器遥控目录：18 类指令", exact=False).wait_for(timeout=15000)
+            assert page.locator("#continuousOperation option").count() == 18
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.
@@ -507,6 +507,511 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
     assert len(created_specs) >= 1
     submitted = created_specs[0].task_spec["parameters"]["values"]
     assert [submitted[key] for key in body_rate_keys] == expected_body_rate
+
+
+
+
+def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='timed-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'timed-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__timedCommands = [];
+                window.__timedUi = mountLiveCommands(
+                    document.querySelector('#timed-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters, execute_at_sim_time_s) => {
+                        window.__timedCommands.push({
+                            command_id, operation, target, parameters, execute_at_sim_time_s,
+                        });
+                        return {command_id, sequence: 1, state: 'QUEUED', sim_time_s: 1.25};
+                    },
+                    async () => ({acks: []}),
+                    'r1-timed-command'
+                );
+                window.__timedUi.observe({state: 'RUNNING'});
+                document.body.append(window.__timedUi.openButton);
+                window.__timedUi.publishFrame({t: 1.25, values: {'mission.mode_code': 0}});
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            dialog.locator('select[name="operation"]').select_option("session.mode.set")
+            dialog.locator('[name="mode"]').select_option("downlink")
+            dialog.locator('[name="execute_at_sim_time_s"]').fill("5.5")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__timedCommands.length === 1")
+            sent = page.evaluate("window.__timedCommands[0]")
+            assert sent["operation"] == "session.mode.set"
+            assert sent["parameters"] == {"mode": "downlink"}
+            assert sent["execute_at_sim_time_s"] == 5.5
+            assert "预定 5.50 s" in page.locator("[data-command-ack]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
+def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedback(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='eps-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'eps-limit-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__epsCommands = [];
+                window.__epsUi = mountLiveCommands(
+                    document.querySelector('#eps-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__epsCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: 1, state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-eps-branch-limit'
+                );
+                window.__epsUi.observe({state: 'RUNNING'});
+                document.body.append(window.__epsUi.openButton);
+                window.__epsUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'eps.pdu.adcs_limit_w': 50,
+                        'eps.pdu.adcs_requested_power_w': 12,
+                        'eps.pdu.adcs_delivered_power_w': 12,
+                        'eps.pdu.adcs_limited_power_w': 0,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            assert not operation.locator('option[value="eps.branch.limit.set"]').evaluate("(node) => node.hidden")
+            operation.select_option("eps.branch.limit.set")
+            dialog.locator('[name="branch"]').select_option("adcs")
+            dialog.locator('[name="limit_w"]').fill("0")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__epsCommands.length === 1")
+            sent = page.evaluate("window.__epsCommands[0]")
+            assert sent["operation"] == "eps.branch.limit.set"
+            assert sent["target"] == "whole_spacecraft"
+            assert sent["parameters"] == {"branch": "adcs", "limit_w": 0}
+            page.evaluate("""() => window.__epsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'eps.pdu.adcs_limit_w': 0,
+                    'eps.pdu.adcs_requested_power_w': 12,
+                    'eps.pdu.adcs_delivered_power_w': 0,
+                    'eps.pdu.adcs_limited_power_w': 12,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "姿控支路" in effect
+            assert "上限 0.0 W" in effect
+            assert "实际供电 0.0 W" in effect
+            assert "限制 12.0 W" in effect
+            assert failures == []
+        finally:
+            browser.close()
+
+
+def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effect_fields(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='thermal-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'thermal-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__thermalCommands = [];
+                window.__thermalUi = mountLiveCommands(
+                    document.querySelector('#thermal-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__thermalCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: 1, state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-thermal'
+                );
+                window.__thermalUi.observe({state: 'RUNNING'});
+                document.body.append(window.__thermalUi.openButton);
+                window.__thermalUi.publishFrame({
+                    t: 0.5,
+                    values: {'mission.mode_code': 0},
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("thermal.heater.control.set")
+            dialog.locator('[name="mode"]').select_option("on")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 1")
+            sent = page.evaluate("window.__thermalCommands[0]")
+            assert sent["operation"] == "thermal.heater.control.set"
+            assert sent["target"] == "whole_spacecraft"
+            assert sent["parameters"] == {"mode": "on"}
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'thermal.heater.heater_on': true,
+                    'thermal.heater.power_w': 12,
+                },
+            })""")
+            assert "加热器实际开启" in page.locator("[data-command-effect]").inner_text()
+            assert "12.0 W" in page.locator("[data-command-effect]").inner_text()
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("thermal.heater.parameters.set")
+            dialog.locator('[name="setpoint_k"]').fill("300")
+            dialog.locator('[name="hysteresis_k"]').fill("4")
+            dialog.locator('[name="power_w"]').fill("6")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 2")
+            configured = page.evaluate("window.__thermalCommands[1]")
+            assert configured["operation"] == "thermal.heater.parameters.set"
+            assert configured["target"] == "whole_spacecraft"
+            assert configured["parameters"] == {
+                "setpoint_k": 300, "hysteresis_k": 4, "power_w": 6,
+            }
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'thermal.heater.heater_on': true,
+                    'thermal.heater.node_temp_k': 289,
+                    'thermal.heater.power_w': 6,
+                    'thermal.heater.delivered_heat_w': 5.7,
+                    'thermal.heater.setpoint_k': 300,
+                    'thermal.heater.hysteresis_k': 4,
+                    'thermal.heater.max_power_w': 6,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "设定 300.0 K" in effect
+            assert "回差 4.0 K" in effect
+            assert "功率上限 6.0 W" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("eps.load.set")
+            dialog.locator('[name="load_id"]').select_option("adcs")
+            dialog.locator('[name="enabled"]').select_option("off")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__thermalCommands.length === 3")
+            adcs_load = page.evaluate("window.__thermalCommands[2]")
+            assert adcs_load["operation"] == "eps.load.set"
+            assert adcs_load["target"] == "subsystem.eps"
+            assert adcs_load["parameters"] == {"load_id": "adcs", "enabled": False}
+            page.evaluate("""() => window.__thermalUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'mission.mode_code': 0,
+                    'eps.pdu.adcs_enabled': 0,
+                    'eps.loads.adcs_power_w': 0,
+                },
+            })""")
+            assert "姿控 · 支路未获供电 · 实耗 0.0 W" in page.locator("[data-command-effect]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
+def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='propulsion-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'propulsion-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__propulsionCommands = [];
+                window.__propulsionUi = mountLiveCommands(
+                    document.querySelector('#propulsion-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__propulsionCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__propulsionCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-propulsion'
+                );
+                window.__propulsionUi.observe({state: 'RUNNING'});
+                document.body.append(window.__propulsionUi.openButton);
+                window.__propulsionUi.publishFrame({t: 0.5, values: {'propulsion.enabled': 0}});
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            assert operation.locator('option[value="propulsion.burn.set"]').evaluate("(node) => node.hidden")
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.thruster_count': 2,
+                    'propulsion.min_pulse_s': 0.05,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 0,
+                    'propulsion.burn_active': 0,
+                    'propulsion.total_thrust_n': 0,
+                    'propulsion.fuel_mass_kg': 1,
+                },
+            })""")
+            assert not operation.locator('option[value="propulsion.burn.set"]').evaluate("(node) => node.hidden")
+            operation.select_option("propulsion.burn.set")
+            dialog.locator('[name="action"]').select_option("start")
+            dialog.locator('[name="thruster_index"]').select_option("1")
+            dialog.locator('[name="duration_s"]').fill("0.5")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__propulsionCommands.length === 1")
+            started = page.evaluate("window.__propulsionCommands[0]")
+            assert started["operation"] == "propulsion.burn.set"
+            assert started["target"] == "whole_spacecraft"
+            assert started["parameters"] == {
+                "action": "start", "thruster_index": 1, "duration_s": 0.5,
+            }
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 2,
+                    'propulsion.burn_active': 1,
+                    'propulsion.total_thrust_n': 0.08,
+                    'propulsion.fuel_mass_kg': 0.999,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "点火执行中" in effect
+            assert "0.0800 N" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("propulsion.burn.set")
+            dialog.locator('[name="action"]').select_option("stop")
+            assert dialog.locator('[name="duration_s"]').is_hidden()
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__propulsionCommands.length === 2")
+            stopped = page.evaluate("window.__propulsionCommands[1]")
+            assert stopped["parameters"] == {
+                "action": "stop", "thruster_index": 1, "duration_s": 0,
+            }
+            page.evaluate("""() => window.__propulsionUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'propulsion.enabled': 1,
+                    'propulsion.burn_permitted': 1,
+                    'propulsion.burn_request_status': 4,
+                    'propulsion.burn_active': 0,
+                    'propulsion.total_thrust_n': 0,
+                    'propulsion.fuel_mass_kg': 0.999,
+                },
+            })""")
+            assert "推进点火已停止" in page.locator("[data-command-effect]").inner_text()
+            assert failures == []
+        finally:
+            browser.close()
+
+
+
+def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_path):
+    playwright_module = pytest.importorskip("playwright.sync_api")
+    app = create_app(
+        artifacts_root=tmp_path / "artifacts",
+        runs_root=tmp_path / "runs",
+        embedded_worker=False,
+        auth_mode="disabled",
+    )
+    with TestClient(app) as client, playwright_module.sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            executable_path=os.environ.get("SAT_SIM_BROWSER_EXECUTABLE"),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page(locale="zh-CN")
+            failures = []
+            page.on("pageerror", lambda exc: failures.append(str(exc)))
+            page.set_content("<main id='adcs-scene'></main>")
+            page.add_script_tag(content="""
+                window.wholePowerBranches = [];
+                window.json = async () => ({auth: {principal: {roles: ['operator']}}});
+                Object.defineProperty(window.crypto, 'randomUUID', {
+                    value: () => 'adcs-test-command-id',
+                    configurable: true,
+                });
+            """)
+            script = client.get("/assets/live-object-view.js")
+            assert script.status_code == 200
+            page.add_script_tag(content=script.text)
+            page.evaluate("""() => {
+                const controller = new AbortController();
+                window.__adcsCommands = [];
+                window.__adcsUi = mountLiveCommands(
+                    document.querySelector('#adcs-scene'),
+                    controller.signal,
+                    async (command_id, operation, target, parameters) => {
+                        window.__adcsCommands.push({command_id, operation, target, parameters});
+                        return {command_id, sequence: window.__adcsCommands.length,
+                            state: 'ACKED', sim_time_s: 0.5};
+                    },
+                    async () => ({acks: []}),
+                    'r1-normal-adcs'
+                );
+                window.__adcsUi.observe({state: 'RUNNING'});
+                document.body.append(window.__adcsUi.openButton);
+                window.__adcsUi.publishFrame({
+                    t: 0.5,
+                    values: {
+                        'adcs.control.strategy_code': 0,
+                        'adcs.control.loop_enabled': 1,
+                        'adcs.control.active': 1,
+                    },
+                });
+            }""")
+            page.locator("button.live-open-command").click()
+            dialog = page.locator("dialog.live-command-dialog")
+            operation = dialog.locator('select[name="operation"]')
+            operation.select_option("adcs.strategy.set")
+            dialog.locator('[name="strategy"]').select_option("coast")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__adcsCommands.length === 1")
+            strategy_command = page.evaluate("window.__adcsCommands[0]")
+            assert strategy_command["operation"] == "adcs.strategy.set"
+            assert strategy_command["target"] == "subsystem.adcs"
+            assert strategy_command["parameters"] == {"strategy": "coast"}
+            page.evaluate("""() => window.__adcsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'adcs.control.strategy_code': 1,
+                    'adcs.control.loop_enabled': 1,
+                    'adcs.control.active': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "关闭姿态反馈" in effect
+            assert "闭环已启用" in effect
+            assert "控制输出关闭" in effect
+
+            page.locator("button.live-open-command").click()
+            operation.select_option("adcs.control.set")
+            dialog.locator('[name="enabled"]').select_option("off")
+            dialog.locator('button[type="submit"]').click()
+            page.wait_for_function("window.__adcsCommands.length === 2")
+            control_command = page.evaluate("window.__adcsCommands[1]")
+            assert control_command["operation"] == "adcs.control.set"
+            assert control_command["parameters"] == {"enabled": False}
+            page.evaluate("""() => window.__adcsUi.publishFrame({
+                t: 0.5,
+                values: {
+                    'adcs.control.strategy_code': 1,
+                    'adcs.control.loop_enabled': 0,
+                    'adcs.control.active': 0,
+                },
+            })""")
+            effect = page.locator("[data-command-effect]").inner_text()
+            assert "闭环已停用" in effect
+            assert failures == []
+        finally:
+            browser.close()
 
 
 @pytest.mark.parametrize("catalog_available", [True, False])

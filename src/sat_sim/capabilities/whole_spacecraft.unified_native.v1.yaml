@@ -1799,18 +1799,23 @@ outputs:
     comm.storage.partition_4.initial_remaining_bits: {unit: bit, dtype: number}
     comm.storage.partition_4.initial_downlinked_bits: {unit: bit, dtype: number}
     eps.pdu.branch_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.bus_limit_w: {unit: W, dtype: number}
     eps.pdu.bus_requested_power_w: {unit: W, dtype: number}
     eps.pdu.bus_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.bus_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.adcs_limit_w: {unit: W, dtype: number}
     eps.pdu.adcs_requested_power_w: {unit: W, dtype: number}
     eps.pdu.adcs_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.adcs_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.payload_limit_w: {unit: W, dtype: number}
     eps.pdu.payload_requested_power_w: {unit: W, dtype: number}
     eps.pdu.payload_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.payload_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.comm_limit_w: {unit: W, dtype: number}
     eps.pdu.comm_requested_power_w: {unit: W, dtype: number}
     eps.pdu.comm_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.comm_limited_power_w: {unit: W, dtype: number}
+    eps.pdu.heater_limit_w: {unit: W, dtype: number}
     eps.pdu.heater_requested_power_w: {unit: W, dtype: number}
     eps.pdu.heater_delivered_power_w: {unit: W, dtype: number}
     eps.pdu.heater_limited_power_w: {unit: W, dtype: number}
@@ -1899,6 +1904,9 @@ outputs:
   - adcs.fusion.css_sun_direction_b_y
   - adcs.fusion.css_sun_direction_b_z
   - adcs.pointing_error_deg
+  - adcs.control.strategy_code
+  - adcs.control.loop_enabled
+  - adcs.control.active
   - attitude.truth.pointing_error_deg
   - adcs.body_rate_rad_s_*
   - adcs.rw.speed_rad_s_*
@@ -1908,18 +1916,25 @@ outputs:
   - eps.battery_soc
   - eps.net_power_w
   - eps.pdu.branch_limited_power_w
+  - eps.pdu.bus_limit_w
   - eps.pdu.bus_requested_power_w
   - eps.pdu.bus_delivered_power_w
   - eps.pdu.bus_limited_power_w
+  - eps.pdu.adcs_limit_w
   - eps.pdu.adcs_requested_power_w
   - eps.pdu.adcs_delivered_power_w
   - eps.pdu.adcs_limited_power_w
+  - eps.pdu.adcs_enabled
+  - eps.loads.adcs_power_w
+  - eps.pdu.payload_limit_w
   - eps.pdu.payload_requested_power_w
   - eps.pdu.payload_delivered_power_w
   - eps.pdu.payload_limited_power_w
+  - eps.pdu.comm_limit_w
   - eps.pdu.comm_requested_power_w
   - eps.pdu.comm_delivered_power_w
   - eps.pdu.comm_limited_power_w
+  - eps.pdu.heater_limit_w
   - eps.pdu.heater_requested_power_w
   - eps.pdu.heater_delivered_power_w
   - eps.pdu.heater_limited_power_w
@@ -2013,6 +2028,9 @@ outputs:
   - propulsion.enabled
   - propulsion.burn_active
   - propulsion.burn_permitted
+  - propulsion.burn_request_status
+  - propulsion.thruster_count
+  - propulsion.min_pulse_s
   - propulsion.burn_command_on_time_s
   - propulsion.nominal_burn_command_on_time_s
   - propulsion.fuel_mass_kg
@@ -2225,6 +2243,9 @@ outputs:
   - thermal.heater.delivered_heat_w
   - thermal.heater.heater_on
   - thermal.heater.node_temp_k
+  - thermal.heater.setpoint_k
+  - thermal.heater.hysteresis_k
+  - thermal.heater.max_power_w
   - thermal.*_safe
   - thermal.*_heat_input_w
   - thermal.*_direct_solar_heat_w
