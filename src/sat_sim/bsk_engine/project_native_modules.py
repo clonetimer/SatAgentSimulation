@@ -19,6 +19,7 @@ from Basilisk.architecture import messaging, sysModel  # type: ignore
 from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
 
 from components.magnetometer.readout import condition_magnetic_field
+from sat_sim.interactive.runtime import CommandExecutionRejected
 
 from .types import BSKEventSpec
 
@@ -305,9 +306,9 @@ class MissionTimeline(sysModel.SysModel):
     def load(self, rows, current_time_s):
         """Replace a stopped/paused timeline with rows relative to now."""
         if self.status == self.RUNNING:
-            raise ValueError("请先暂停或取消正在运行的任务时间线，再装载新计划")
+            raise CommandExecutionRejected("请先暂停或取消正在运行的任务时间线，再装载新计划")
         if not rows:
-            raise ValueError("任务时间线至少需要一条任务")
+            raise CommandExecutionRejected("任务时间线至少需要一条任务")
         now = float(current_time_s)
         self.rows = tuple((now + float(row[0]), int(row[1])) for row in rows)
         self.index = 0
@@ -333,15 +334,15 @@ class MissionTimeline(sysModel.SysModel):
                 self.paused_at_ns = None
                 self.status = self.RUNNING
             elif self.status != self.RUNNING:
-                raise ValueError("当前任务时间线没有可启动的已装载计划")
+                raise CommandExecutionRejected("当前任务时间线没有可启动的已装载计划")
         elif action == "pause":
             if self.status != self.RUNNING:
-                raise ValueError("只有运行中的任务时间线可以暂停")
+                raise CommandExecutionRejected("只有运行中的任务时间线可以暂停")
             self.paused_at_ns = now_ns
             self.status = self.PAUSED
         elif action == "resume":
             if self.status != self.PAUSED:
-                raise ValueError("当前任务时间线未暂停，无法继续")
+                raise CommandExecutionRejected("当前任务时间线未暂停，无法继续")
             pause_ns = now_ns if self.paused_at_ns is None else int(self.paused_at_ns)
             delta = max(0, now_ns - pause_ns)
             shift_s = delta / 1.0e9
@@ -353,11 +354,11 @@ class MissionTimeline(sysModel.SysModel):
             self.status = self.RUNNING
         elif action == "cancel":
             if self.status in {self.EMPTY, self.COMPLETED, self.CANCELLED}:
-                raise ValueError("当前没有可取消的任务时间线")
+                raise CommandExecutionRejected("当前没有可取消的任务时间线")
             self.paused_at_ns = None
             self.status = self.CANCELLED
         else:
-            raise ValueError("任务时间线操作仅支持 start、pause、resume、cancel")
+            raise CommandExecutionRejected("任务时间线操作仅支持 start、pause、resume、cancel")
         self._publish(now_ns)
 
     def UpdateState(self, nanos):

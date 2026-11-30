@@ -1,7 +1,6 @@
 """Persistent wrapper around the default unified Basilisk runtime graph."""
 from __future__ import annotations
 
-import math
 import threading
 from dataclasses import replace
 from typing import Any
@@ -135,7 +134,6 @@ class UnifiedPersistentRuntime:
         self._thread: threading.Thread | None = None
         self._current_time_s = 0.0
         self._pending_delta: tuple[dict[str, Any], ...] = ()
-        self._timeline_status = 2 if self.config.values.get("mission_schedule") else 0
         self._result: SimulationResult | None = None
         self._error: BaseException | None = None
 
@@ -176,10 +174,6 @@ class UnifiedPersistentRuntime:
         with self._operation_lock:
             self._pending_delta = self._controller.request_advance(stop_time_s, self._timeout_s)
             self._raise_worker_error()
-            if self._pending_delta:
-                status = self._pending_delta[-1].get("mission.timeline.status")
-                if isinstance(status, (int, float)):
-                    self._timeline_status = int(status)
             self._current_time_s = stop_time_s
             return self._pending_delta
 
@@ -205,36 +199,6 @@ class UnifiedPersistentRuntime:
     def apply_command(self, command: Any) -> None:
         if self._thread is None or not self._thread.is_alive():
             raise RuntimeError("runtime is not active")
-        operation = str(getattr(command, "operation", ""))
-        if operation == "mission.timeline.load":
-            # Validate user-supplied rows and scheduler state on the session
-            # thread before crossing the native worker boundary. Invalid
-            # telecommands must fail their receipt, not abort the Basilisk loop.
-            if self._timeline_status == 2:
-                raise ValueError("请先暂停或取消正在运行的任务时间线，再装载新计划")
-            from sat_sim.nominal_schedule import schedule_rows
-            horizon_s = (
-                math.inf if self.config.interactive_unbounded
-                else max(self.config.duration_s - self._current_time_s, self.config.step_s)
-            )
-            schedule_rows(
-                {"mission_schedule": dict(command.parameters)["schedule"]},
-                "mission_schedule",
-                horizon_s,
-                self.config.step_s,
-            )
-        elif operation == "mission.timeline.control.set":
-            action = str(dict(command.parameters)["action"])
-            allowed = {
-                "start": {1, 2, 3},
-                "pause": {2},
-                "resume": {3},
-                "cancel": {1, 2, 3},
-            }
-            if action not in allowed or self._timeline_status not in allowed[action]:
-                raise ValueError(
-                    f"任务时间线当前状态 {self._timeline_status} 不允许执行操作 {action}"
-                )
         self._controller.queue_command(command)
 
     def take_command_rejections(self) -> dict[str, str]:

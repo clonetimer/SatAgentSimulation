@@ -3692,29 +3692,26 @@ class UnifiedNativeRuntime:
                     raise ValueError("姿控策略仅支持 inertial_pointing 或 coast")
                 cfg.values["adcs_control_mode"] = strategy
                 apply_adcs_control_strategy()
-            elif operation == "mission.timeline.load":
-                if cfg.adcs_only:
-                    raise ValueError("任务时间线指令需要整星实时会话")
+            elif operation in {"mission.timeline.load", "mission.timeline.control.set"}:
                 timeline_controller = whole_modules.get("mission_timeline")
                 if timeline_controller is None:
-                    raise ValueError("当前会话未装载任务时间线控制器")
-                horizon_s = (
-                    math.inf if cfg.interactive_unbounded
-                    else max(cfg.duration_s - current_time_s, cfg.step_s)
-                )
-                from sat_sim.nominal_schedule import schedule_rows
-                rows = schedule_rows(
-                    {"mission_schedule": parameters["schedule"]},
-                    "mission_schedule", horizon_s, cfg.step_s,
-                )
-                timeline_controller.load(rows, current_time_s)
-            elif operation == "mission.timeline.control.set":
-                if cfg.adcs_only:
-                    raise ValueError("任务时间线指令需要整星实时会话")
-                timeline_controller = whole_modules.get("mission_timeline")
-                if timeline_controller is None:
-                    raise ValueError("当前会话未装载任务时间线控制器")
-                timeline_controller.control(str(parameters["action"]), current_time_s)
+                    raise CommandExecutionRejected("当前会话未装载任务时间线控制器")
+                if operation == "mission.timeline.control.set":
+                    timeline_controller.control(str(parameters["action"]), current_time_s)
+                else:
+                    horizon_s = (
+                        math.inf if cfg.interactive_unbounded
+                        else max(cfg.duration_s - current_time_s, cfg.step_s)
+                    )
+                    from sat_sim.nominal_schedule import schedule_rows
+                    try:
+                        rows = schedule_rows(
+                            {"mission_schedule": parameters["schedule"]},
+                            "mission_schedule", horizon_s, cfg.step_s,
+                        )
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                    timeline_controller.load(rows, current_time_s)
             elif operation == "session.mode.set":
                 if cfg.adcs_only:
                     raise ValueError("session.mode.set requires whole-spacecraft runtime")

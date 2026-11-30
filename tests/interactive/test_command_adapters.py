@@ -325,6 +325,54 @@ def test_safe_mode_consumes_manual_propulsion_request_without_delayed_ignition()
         runtime.finalize()
 
 
+def test_repeated_timeline_pause_returns_two_receipts_and_archives_later_frames(tmp_path):
+    spec = InteractiveSessionSpec(
+        session_id="adapter-session", capability_id=WHOLE_UNIFIED_CAPABILITY_ID,
+        task_spec={}, quantum_s=0.5, paced=False, max_sim_time_s=4.0,
+    )
+    manager = InteractiveSessionManager(enabled=True, workspace_root=tmp_path)
+    session = manager.create(spec, UnifiedPersistentRuntime(_config(4.0)), end_time_s=4.0)
+    session.prepare()
+    load = _command(
+        "mission.timeline.load", "whole_spacecraft", {"schedule": [[2.0, 1], [3.0, 2]]}, "load-repeated-pause",
+    )
+    assert session.submit_command(load).state is CommandState.QUEUED
+    actions = [
+        ("start", "start-timeline", 1.0),
+        ("pause", "first-pause", 1.5),
+        ("pause", "second-pause", 1.5),
+        ("resume", "resume-timeline", 2.5),
+    ]
+    for action, command_id, time_s in actions:
+        command = _command("mission.timeline.control.set", "whole_spacecraft", {"action": action}, command_id)
+        command = command.model_copy(update={"execute_at_sim_time_s": time_s})
+        assert session.submit_command(command).state is CommandState.QUEUED
+    session.start()
+    assert session.wait(10.0)
+    assert session.state is SessionState.COMPLETED
+    first = session.command_acks("first-pause")[-1]
+    second = session.command_acks("second-pause")[-1]
+    assert first.state is CommandState.ACKED
+    assert second.state is CommandState.FAILED
+    assert first.sim_time_s == second.sim_time_s == 1.5
+    assert second.reason_code == "COMMAND_APPLY_FAILED"
+    assert "只有运行中的任务时间线可以暂停" in second.detail
+    assert session.command_acks("resume-timeline")[-1].state is CommandState.ACKED
+    workspace = tmp_path / spec.session_id
+    assert SessionWorkspace.inspect(workspace).valid
+    receipts = [row["ack"] for row in SessionWorkspace.inspect_hash_chain(workspace / "command_events.jsonl")]
+    assert first.model_dump(mode="json") in receipts
+    assert second.model_dump(mode="json") in receipts
+    frames = {
+        row["frame"]["sim_time_s"]: row["frame"]["values"]
+        for row in SessionWorkspace.inspect_hash_chain(workspace / "telemetry.jsonl")
+        if row["frame"]["stream"] == "runtime.trace"
+    }
+    assert frames[1.5]["mission.timeline.status"] == 3
+    assert frames[4.0]["mission.timeline.status"] == 4
+    assert frames[4.0]["mission.mode_code"] == 2
+
+
 def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode_schedule() -> None:
     runtime = UnifiedPersistentRuntime(_config(5.0))
     runtime.prepare()
@@ -332,22 +380,23 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["mission.timeline.status"] == 0
         assert baseline["mission.timeline.total_steps"] == 0
-        with pytest.raises(ValueError, match="不允许"):
-            runtime.apply_command(_command(
-                "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"},
-                "timeline-pause-empty",
-            ))
-        with pytest.raises(ValueError, match="积分步"):
-            runtime.apply_command(_command(
-                "mission.timeline.load", "whole_spacecraft",
-                {"schedule": [[1.05, 1]]}, "timeline-invalid-grid",
-            ))
+        runtime.apply_command(_command(
+            "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"},
+            "timeline-pause-empty",
+        ))
+        runtime.apply_command(_command(
+            "mission.timeline.load", "whole_spacecraft",
+            {"schedule": [[1.05, 1]]}, "timeline-invalid-grid",
+        ))
 
         runtime.apply_command(_command(
             "mission.timeline.load", "whole_spacecraft",
             {"schedule": [[1.0, 1], [2.0, 2], [3.0, 3]]}, "timeline-load",
         ))
         loaded = runtime.advance_to(1.0)[-1]
+        rejected = runtime.take_command_rejections()
+        assert "只有运行中的任务时间线可以暂停" in rejected["timeline-pause-empty"]
+        assert "积分步" in rejected["timeline-invalid-grid"]
         assert loaded["mission.timeline.status"] == 1
         assert loaded["mission.timeline.total_steps"] == 3
         assert loaded["mission.timeline.remaining_steps"] == 3
@@ -360,16 +409,16 @@ def test_mission_timeline_load_start_pause_resume_and_cancel_changes_native_mode
         assert first["mission.timeline.status"] == 2
         assert first["mission.timeline.completed_steps"] == 1
         assert first["mission.timeline.remaining_steps"] == 2
-        with pytest.raises(ValueError, match="暂停或取消"):
-            runtime.apply_command(_command(
-                "mission.timeline.load", "whole_spacecraft",
-                {"schedule": [[1.0, 2]]}, "timeline-load-while-running",
-            ))
+        runtime.apply_command(_command(
+            "mission.timeline.load", "whole_spacecraft",
+            {"schedule": [[1.0, 2]]}, "timeline-load-while-running",
+        ))
 
         runtime.apply_command(_command(
             "mission.timeline.control.set", "whole_spacecraft", {"action": "pause"}, "timeline-pause",
         ))
         paused = runtime.advance_to(2.5)[-1]
+        assert "暂停或取消" in runtime.take_command_rejections()["timeline-load-while-running"]
         assert paused["mission.timeline.status"] == 3
         assert paused["mission.timeline.completed_steps"] == 1
         assert paused["mission.mode_code"] == 1
