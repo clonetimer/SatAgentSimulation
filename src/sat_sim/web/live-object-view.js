@@ -35,7 +35,7 @@ const commandMonitorFields=['mission.mode_code','mission.downlink_requested','co
   'mission.timeline.status','mission.timeline.completed_steps','mission.timeline.remaining_steps','mission.timeline.total_steps',
   'mission.payload_requested','payload.active','payload.generated_bps',
   'adcs.actuator.primary_code','adcs.control.strategy_code','adcs.control.loop_enabled','adcs.control.active',
-  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w',
+  'eps.pdu.adcs_enabled','eps.loads.adcs_power_w','eps.battery_soc','label.power_safe_mode_engaged',
   'eps.pdu.payload_enabled','eps.pdu.comm_enabled','eps.pdu.heater_enabled',
   ...['bus','adcs','payload','comm','heater'].flatMap(branch=>[
     'eps.pdu.'+branch+'_limit_w','eps.pdu.'+branch+'_requested_power_w',
@@ -1045,6 +1045,18 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey){
       if(allowed==null)return '';
       const state=allowed?'配电已许可':'支路未获供电';
       return names[p.load_id]+' · '+state+(Number.isFinite(watts)?' · 实耗 '+watts.toFixed(1)+' W':'');
+    }
+    if(command.operation==='eps.protection.set'){
+      const safe=values['label.power_safe_mode_engaged'],soc=values['eps.battery_soc'];
+      if(![0,1,false,true].includes(safe)||!Number.isFinite(soc))return '等待电源保护与荷电遥测';
+      return '低荷电保护请求 · '+(p.enabled?'启用':'停用')+
+        ' · 当前安全保护'+(safe?'已触发':'未触发')+' · 荷电 '+(100*soc).toFixed(1)+'%';
+    }
+    if(command.operation==='comm_data.generate'){
+      const stored=values['data.storage_bits'],rate=values['payload.generated_bps'];
+      if(!Number.isFinite(stored))return '等待星上存储遥测';
+      return '测试数据请求 '+p.bits+' bit · 当前星上存储 '+stored.toFixed(0)+' bit'+
+        (Number.isFinite(rate)?' · 当前生成率 '+rate.toFixed(0)+' bit/s':'');
     }
     if(command.operation==='comm_data.downlink.set'&&values['comm.downlink_rate_bps']!=null){
       return '实际下传 · '+liveDownlinkStatus(values)+' · '+(values['comm.downlink_rate_bps']/1000).toFixed(1)+' kbit/s';
