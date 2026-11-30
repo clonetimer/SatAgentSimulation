@@ -1022,6 +1022,51 @@ class ReactionWheelSpeedFaultInjector(sysModel.SysModel):
         self.speedOutMsg.write(payload, current_sim_nanos, self.moduleID)
 
 
+class ReactionWheelOperationalGate(sysModel.SysModel):
+    """Apply normal per-wheel enable/zero-torque requests before fault handling.
+
+    A disabled wheel remains a physical reaction wheel with its current
+    momentum and speed; only its commanded motor torque is gated to zero.
+    This is an operator control, not a fault-injection path.
+    """
+
+    def __init__(self, wheel_count: int = 3) -> None:
+        super().__init__()
+        if type(wheel_count) is not int or wheel_count not in (3, 4):
+            raise ValueError("NATIVE_RW_OPERATIONAL_WHEEL_COUNT_INVALID")
+        self.ModelTag = "project_rw_operational_gate"
+        self.wheel_count = wheel_count
+        self.enabled = [True] * wheel_count
+        self.commandInMsg = messaging.ArrayMotorTorqueMsgReader()
+        self.commandOutMsg = messaging.ArrayMotorTorqueMsg()
+        self.statusOutMsgs = [messaging.DeviceStatusMsg() for _ in range(wheel_count)]
+
+    def set_enabled(self, wheel_index: int, enabled: bool) -> None:
+        if type(wheel_index) is not int or not 0 <= wheel_index < self.wheel_count:
+            raise ValueError("NATIVE_RW_OPERATIONAL_INDEX_INVALID")
+        if type(enabled) is not bool:
+            raise ValueError("NATIVE_RW_OPERATIONAL_STATE_INVALID")
+        self.enabled[wheel_index] = enabled
+
+    def Reset(self, current_sim_nanos: int) -> None:  # noqa: N802
+        self.UpdateState(current_sim_nanos)
+
+    def UpdateState(self, current_sim_nanos: int) -> None:  # noqa: N802
+        source = self.commandInMsg()
+        values = list(source.motorTorque)
+        if len(values) < self.wheel_count:
+            values.extend([0.0] * (self.wheel_count - len(values)))
+        for index, enabled in enumerate(self.enabled):
+            if not enabled:
+                values[index] = 0.0
+            _write_status(
+                self.statusOutMsgs[index], int(enabled), current_sim_nanos, self.moduleID,
+            )
+        payload = messaging.ArrayMotorTorqueMsgPayload()
+        payload.motorTorque = values
+        self.commandOutMsg.write(payload, current_sim_nanos, self.moduleID)
+
+
 class ReactionWheelCommandFaultManager(sysModel.SysModel):
     """Modify wheel torque commands before they reach the wheel dynamics."""
 
@@ -1843,6 +1888,7 @@ __all__ = [
     "NativeRfDownlinkGate",
     "PowerDataModeGate",
     "PropulsionBurnController",
+    "ReactionWheelOperationalGate",
     "ReactionWheelCommandFaultManager",
     "ReactionWheelSpeedFaultInjector",
     "WholeSpacecraftParameterEventController",

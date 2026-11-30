@@ -994,6 +994,9 @@ def _build_unified_rows(
             "adcs.rw.speed_rad_s_0": float(rw_rec.wheelSpeeds[index][0]),
             "adcs.rw.speed_rad_s_1": float(rw_rec.wheelSpeeds[index][1]),
             "adcs.rw.speed_rad_s_2": float(rw_rec.wheelSpeeds[index][2]),
+            "adcs.rw.enabled_0": int(recorder_map["rw_operational_status_0"].deviceStatus[index]),
+            "adcs.rw.enabled_1": int(recorder_map["rw_operational_status_1"].deviceStatus[index]),
+            "adcs.rw.enabled_2": int(recorder_map["rw_operational_status_2"].deviceStatus[index]),
             "adcs.rw.measured_speed_rad_s_0": float(recorder_map["rw_measured"].wheelSpeeds[index][0]),
             "adcs.rw.measured_speed_rad_s_1": float(recorder_map["rw_measured"].wheelSpeeds[index][1]),
             "adcs.rw.measured_speed_rad_s_2": float(recorder_map["rw_measured"].wheelSpeeds[index][2]),
@@ -1202,6 +1205,7 @@ def _build_unified_rows(
             applied_torque = float(recorder_map["rw_command_applied"].motorTorque[index][wheel_index])
             row.update({
                 f"adcs.rw.speed_rad_s_{wheel_index}": float(rw_rec.wheelSpeeds[index][wheel_index]),
+                f"adcs.rw.enabled_{wheel_index}": int(recorder_map[f"rw_operational_status_{wheel_index}"].deviceStatus[index]),
                 f"adcs.rw.measured_speed_rad_s_{wheel_index}": float(recorder_map["rw_measured"].wheelSpeeds[index][wheel_index]),
                 f"adcs.rw.command_torque_nm_{wheel_index}": raw_torque,
                 f"adcs.rw.motor_current_a_{wheel_index}": applied_torque / torque_constant,
@@ -1661,6 +1665,7 @@ class UnifiedNativeRuntime:
             StorageBalanceObserver,
             PowerDataModeGate,
             PropulsionBurnController,
+            ReactionWheelOperationalGate,
             ReactionWheelCommandFaultManager,
             ReactionWheelSpeedFaultInjector,
             StarTrackerFaultInjector,
@@ -2557,6 +2562,11 @@ class UnifiedNativeRuntime:
         motor.rwParamsInMsg.subscribeTo(rw_config)
         add(motor, "rw_motor_torque", "basilisk_official_native", 60)
 
+        rw_operational_gate = ReactionWheelOperationalGate(wheel_count=len(rw_axes))
+        rw_operational_gate.commandInMsg.subscribeTo(motor.rwMotorTorqueOutMsg)
+        add(rw_operational_gate, "project_rw_operational_gate", "basilisk_project_native", 59)
+        connected("rw_motor_torque.rwMotorTorqueOutMsg", "project_rw_operational_gate")
+
         rw_fault = ReactionWheelCommandFaultManager(
             cfg.events, wheel_count=len(rw_axes), max_torque_nm=rw_hardware_u_max,
             wheel_max_torques_nm=rw_hardware_u_max_by_wheel,
@@ -2567,16 +2577,16 @@ class UnifiedNativeRuntime:
             command_deadband_nm=values.get("rw_command_deadband_nm", 0.0),
             motor_response_time_constant_s=values.get("rw_motor_response_time_constant_s", 0.0),
         )
-        rw_fault.commandInMsg.subscribeTo(motor.rwMotorTorqueOutMsg)
+        rw_fault.commandInMsg.subscribeTo(rw_operational_gate.commandOutMsg)
         rw_fault.speedInMsg.subscribeTo(rw.rwSpeedOutMsg)
         rw.rwMotorCmdInMsg.subscribeTo(rw_fault.commandOutMsg)
-        add(rw_fault, "project_rw_command_fault_manager", "basilisk_project_native", 59)
-        connected("rw_motor_torque.rwMotorTorqueOutMsg", "project_rw_command_fault_manager")
+        add(rw_fault, "project_rw_command_fault_manager", "basilisk_project_native", 58)
+        connected("project_rw_operational_gate.commandOutMsg", "project_rw_command_fault_manager")
         connected("reaction_wheels.rwSpeedOutMsg", "project_rw_command_fault_manager")
         connected("project_rw_command_fault_manager.commandOutMsg", "reaction_wheels")
 
         recorder_map: dict[str, Any] = {}
-        whole_modules: dict[str, Any] = {}
+        whole_modules: dict[str, Any] = {"rw_operational_gate": rw_operational_gate}
         if not cfg.adcs_only:
             from components.pdu.branch_limits import branch_limits
             from components.pdu.native_branch_limits import BranchPowerLimiter
@@ -3372,6 +3382,10 @@ class UnifiedNativeRuntime:
 
 
         messages = {
+            **{
+                f"rw_operational_status_{wheel_index}": status
+                for wheel_index, status in enumerate(rw_operational_gate.statusOutMsgs)
+            },
             "state": sc.scStateOutMsg,
             "guid": tracking.attGuidOutMsg,
             "reference": reference.attRefOutMsg,
@@ -3654,6 +3668,11 @@ class UnifiedNativeRuntime:
             parameters = dict(command.parameters)
             if operation == "adcs.target.set":
                 reference.sigma_R0N = [float(value) for value in parameters["sigma_rn"]]
+            elif operation == "adcs.rw.enable.set":
+                gate = whole_modules.get("rw_operational_gate")
+                if gate is None:
+                    raise ValueError("当前会话未装载可遥控反作用轮")
+                gate.set_enabled(int(parameters["wheel_index"]), bool(parameters["enabled"]))
             elif operation == "adcs.actuator.set":
                 if actuator_router is None:
                     raise ValueError("需同时装机反作用轮和 CMG，才能切换主用执行机构")
