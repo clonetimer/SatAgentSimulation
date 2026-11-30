@@ -17,6 +17,8 @@ on:
       - "src/whole_spacecraft/**"
       - "tests/test_native_*.py"
       - "tests/interactive/test_native_*.py"
+      - "tests/interactive/test_command_adapters.py"
+      - "tests/interactive/test_interactive_workbench.py"
       - "tests/interactive/test_continuous_*.py"
       - "tests/fixtures/celestrak_space_weather_2026-03-04.csv"
       - "tests/fixtures/IGRF14-IAGA-final.shc"
@@ -132,6 +134,8 @@ on:
       - "tests/interactive/test_windows_native_job.py"
       - "src/sat_sim/web/**"
       - "tests/interactive/test_interactive_api.py"
+      - "tests/interactive/test_command_adapters.py"
+      - "tests/interactive/test_interactive_workbench.py"
       - "tests/interactive/test_continuous_soak.py"
       - "tests/interactive/test_unified_segmented_execution.py"
       - ".github/workflows/continuous-satellite-native.yml"
@@ -274,6 +278,8 @@ jobs:
             tests/interactive/test_interactive_api.py \
             tests/interactive/test_unified_segmented_execution.py \
             tests/interactive/test_subsystem_persistent_runtimes.py \
+            tests/interactive/test_command_adapters.py \
+            tests/interactive/test_interactive_workbench.py \
             --disable-warnings
       - name: Official Vizard vizInterface genuine Basilisk .bin and no-physics-change A/B
         env:
@@ -617,3 +623,19 @@ jobs:
         env:
           PYTHONPATH: "src;."
         run: python -m pytest -q tests/interactive/test_windows_native_job.py
+
+      - name: Parse the Windows local workbench launcher
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path "scripts/start_local_windows.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+          Write-Host "WINDOWS_LOCAL_WORKBENCH_LAUNCHER_PARSE_PASS"

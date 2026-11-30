@@ -73,18 +73,25 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
     runtime = UnifiedPersistentRuntime(replace(_config(3.0), values={"mission_mode": "standby"}))
     runtime.prepare()
     try:
-        assert runtime.advance_to(0.5)[-1]["payload.generated_bps"] == 0
+        baseline = runtime.advance_to(0.5)[-1]
+        assert baseline["payload.generated_bps"] == 0
         runtime.apply_command(_command("payload.data_rate.set", "whole_spacecraft", {"rate_bps": 350000}))
         runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": True}, "observe"))
         observed = runtime.advance_to(1.5)[-1]
         assert observed["mission.payload_requested"] == observed["payload.active"] == 1
         assert observed["payload.generated_bps"] == pytest.approx(350000)
+        assert observed["payload.generated_data_bits"] > 0
+        assert observed["data.cumulative_admitted_bits"] > baseline["data.cumulative_admitted_bits"]
+        assert observed["data.storage_bits"] > baseline["data.storage_bits"]
         runtime.apply_command(_command("comm_data.generate", "subsystem.comm_data", {"bits": 1000}, "one-shot"))
         runtime.advance_to(2.0)
-        assert runtime.advance_to(2.5)[-1]["payload.generated_bps"] == pytest.approx(350000)
+        before_stop = runtime.advance_to(2.5)[-1]
+        assert before_stop["payload.generated_bps"] == pytest.approx(350000)
         runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": False}, "stop"))
         stopped = runtime.advance_to(3.0)[-1]
         assert stopped["mission.payload_requested"] == stopped["payload.active"] == stopped["payload.generated_bps"] == 0
+        assert stopped["data.cumulative_admitted_bits"] == pytest.approx(before_stop["data.cumulative_admitted_bits"])
+        assert stopped["data.storage_bits"] == pytest.approx(before_stop["data.storage_bits"])
     finally:
         runtime.finalize()
 
