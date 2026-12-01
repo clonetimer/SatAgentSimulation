@@ -131,6 +131,10 @@ def main():
     copy_source(source)
     copy_runtime(stage / "runtime")
     shutil.copy2(ROOT / "scripts/lite_workbench/README.md", stage / "使用说明.md")
+    (stage / "启动局域网模式.cmd").write_text(
+        '@echo off\n"%~dp0SatAgentWorkbenchLite.exe" --lan\nif errorlevel 1 pause\n',
+        encoding="ascii",
+    )
     compiler = Path("C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe")
     subprocess.run([str(compiler), "/nologo", "/platform:x64", "/optimize+", "/target:exe",
                     "/out:" + str(stage / "SatAgentWorkbenchLite.exe"),
