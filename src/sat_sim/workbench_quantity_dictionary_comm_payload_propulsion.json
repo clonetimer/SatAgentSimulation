@@ -239,7 +239,7 @@
     "fuel_tank": {
       "name": "燃料贮箱",
       "classification": "physical",
-      "source_blob": "b0492ea31fc146c65d3ab3dc81bc1ee08db21e89",
+      "source_blob": "25f4041ab55ef59ce0a7d200c8fdf7bd72dfd37b",
       "parameters": [
         ["unusable_residual_kg", "不可用残余量", "kg"],
         [
@@ -305,6 +305,8 @@
           "number",
           "trace"
         ],
+        ["propulsion.fuel_tank.true_pressure_pa", "贮箱实际压力", "Pa", "number", "trace"],
+        ["propulsion.fuel_tank.leak_rate_kg_s", "总泄漏设定流量", "kg/s", "number", "trace"],
         [
           "propulsion.fuel_tank.commanded_mass_flow_kg_s",
           "质量流量指令",

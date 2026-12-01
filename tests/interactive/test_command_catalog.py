@@ -45,14 +45,32 @@ def _command(operation: str, target: str, parameters: dict, role: str = "operato
 
 def test_catalog_loads_all_registered_operations() -> None:
     catalog = CommandCatalog.default()
-    assert len(catalog.operations()) == 54
+    from sat_sim.interactive.sampled_component_runtime import SAMPLED_ADAPTERS, sampled_fault_target
+
+    sampled = {sampled_fault_target(capability) + ".temporary.fault.inject" for capability in SAMPLED_ADAPTERS}
+    assert len(catalog.operations()) == 60 + len(sampled)
+    assert sampled <= set(catalog.operations())
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
     assert {
         "session.mode.set", "adcs.target.set", "eps.load.set", "comm_data.downlink.set", "comm_data.station.set",
         "thermal.heater.control.set", "thermal.heater.parameters.set", "propulsion.burn.set",
         "adcs.strategy.set", "eps.branch.limit.set", "mission.timeline.load", "mission.timeline.control.set",
+        "wheel.fault.inject", "adcs.temporary.fault.inject",
+        "eps.temporary.fault.inject", "comm_data.temporary.fault.inject", "propulsion.temporary.fault.inject",
     } <= set(catalog.operations())
+
+
+def test_temporary_fault_command_requires_fault_operator_and_positive_duration() -> None:
+    catalog = CommandCatalog.default()
+    params = {"effect": "gyro_bias_step", "duration_s": 1.5, "bias_step_deg_s": [0.2, 0, 0]}
+    contract = catalog.validate(_command("session.fault.inject", "whole_spacecraft", params, role="fault_operator"))
+    assert "event.active_fault_ids" in contract.effect_fields
+    with pytest.raises(CommandValidationError, match="cannot execute"):
+        catalog.validate(_command("session.fault.inject", "whole_spacecraft", params))
+    with pytest.raises(CommandValidationError) as captured:
+        catalog.validate(_command("session.fault.inject", "whole_spacecraft", {**params, "duration_s": 0}, role="fault_operator"))
+    assert captured.value.reason_code == "PARAMETER_VALIDATION_FAILED"
 
 
 def test_mission_timeline_commands_are_operator_scoped_and_validate_schedule_shape() -> None:

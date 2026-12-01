@@ -5,14 +5,24 @@ from collections.abc import Mapping
 import os
 from typing import Any
 
+from sat_sim.adapters.subsystem_comm_data_unified_native import (
+    CommDataUnifiedNativeAdapter, comm_data_configuration, comm_data_fault_specs,
+)
+from sat_sim.adapters.subsystem_eps_unified_native import (
+    EpsUnifiedNativeAdapter, eps_configuration, eps_fault_specs,
+)
+from sat_sim.adapters.subsystem_propulsion_unified_native import (
+    PropulsionUnifiedNativeAdapter, propulsion_fault_specs,
+)
 from sat_sim.bsk_engine.event_manager import parse_bsk_events
 from sat_sim.bsk_engine.unified_native import (
     ADCS_UNIFIED_CAPABILITY_ID,
     WHOLE_UNIFIED_CAPABILITY_ID,
     UnifiedRuntimeConfig,
 )
+from sat_sim.task_models import is_canonical_task_spec, to_runtime_task_spec
 
-from .sampled_component_runtime import SAMPLED_ADAPTERS, SampledComponentRuntime
+from .sampled_component_runtime import SAMPLED_ADAPTERS, SampledComponentRuntime, sampled_fault_templates
 from .models import InteractiveSessionSpec
 from .subsystem_runtimes import CommDataPersistentRuntime, EpsPersistentRuntime, PropulsionPersistentRuntime
 from .unified_runtime import UnifiedPersistentRuntime
@@ -28,6 +38,15 @@ APPROVED_CAPABILITY_IDS = frozenset({
     *SAMPLED_ADAPTERS,
     PropulsionPersistentRuntime.capability_id,
 })
+SAMPLED_PRESET_FAULT_CAPABILITIES = frozenset({*SAMPLED_ADAPTERS, "component.reaction_wheel.v1"})
+NATIVE_SUBSYSTEM_FAULTS = {
+    EPS_CAPABILITY_ID: (EpsUnifiedNativeAdapter, eps_fault_specs),
+    COMM_DATA_CAPABILITY_ID: (CommDataUnifiedNativeAdapter, comm_data_fault_specs),
+    PropulsionPersistentRuntime.capability_id: (PropulsionUnifiedNativeAdapter, propulsion_fault_specs),
+}
+PRESET_FAULT_CAPABILITIES = SAMPLED_PRESET_FAULT_CAPABILITIES | NATIVE_SUBSYSTEM_FAULTS.keys() | {
+    WHOLE_UNIFIED_CAPABILITY_ID, ADCS_UNIFIED_CAPABILITY_ID,
+}
 
 
 def runtime_support_reason(capability_id: str, continuous: bool, *, supervised: bool | None = None) -> str | None:
@@ -50,6 +69,8 @@ def runtime_capability_catalog() -> dict[str, Any]:
             "capability_id": capability_id, "continuous": continuous,
             "supported": runtime_support_reason(capability_id, continuous, supervised=supervised) is None,
             "reason_code": runtime_support_reason(capability_id, continuous, supervised=supervised),
+            "preset_faults_supported": capability_id in PRESET_FAULT_CAPABILITIES,
+            "sampled_temporary_faults": list(sampled_fault_templates(capability_id)) if capability_id in SAMPLED_ADAPTERS else [],
         } for capability_id in sorted(APPROVED_CAPABILITY_IDS) for continuous in (False, True)],
     }
 
@@ -129,14 +150,40 @@ def build_persistent_runtime(
         )
         return UnifiedPersistentRuntime(config, continuous=spec.continuous), None if spec.continuous else duration_s
 
+    fault_specs = ()
     if _has_preplanned_events(task_spec):
-        raise ValueError("SUBSYSTEM_PREPLANNED_EVENTS_NOT_SUPPORTED_INTERACTIVELY")
+        native_faults = NATIVE_SUBSYSTEM_FAULTS.get(spec.capability_id)
+        if not native_faults and spec.capability_id not in SAMPLED_PRESET_FAULT_CAPABILITIES:
+            raise ValueError("SUBSYSTEM_PREPLANNED_EVENTS_NOT_SUPPORTED_INTERACTIVELY")
+        if not is_canonical_task_spec(task_spec):
+            raise ValueError("PREPLANNED_EVENTS_REQUIRE_CANONICAL_TASKSPEC")
+        if _mapping(task_spec.get("model")).get("capability_id") != spec.capability_id:
+            raise ValueError("PREPLANNED_EVENTS_CAPABILITY_MISMATCH")
+        if native_faults:
+            events = _mapping(task_spec.get("events"))
+            if events.get("degradations") or events.get("constraints") or task_spec.get("modifiers"):
+                raise ValueError("当前分系统实时预设支持故障事件")
+            adapter, compile_faults = native_faults
+            errors = [issue.message for issue in adapter().validate(task_spec) if issue.severity == "error"]
+            if errors:
+                raise ValueError(", ".join(errors))
+            faults = sorted(events.get("faults", ()), key=lambda event: event["start_s"])
+            for previous, following in zip(faults, faults[1:]):
+                if previous.get("end_s") is None or following["start_s"] <= previous["end_s"]:
+                    raise ValueError("同一分系统的预设故障须留出恢复间隔")
+            fault_specs = compile_faults(faults, None if spec.continuous else duration_s + step_s)
+            if spec.capability_id == PropulsionPersistentRuntime.capability_id:
+                # The offline model also declares a tank outlet proxy, which
+                # has no writable native target. Use the same applied valve effect.
+                fault_specs = tuple(row for row in fault_specs if row["component"] == "thruster")
+        else:
+            task_spec = to_runtime_task_spec(task_spec)
 
     end_time = None if spec.continuous else duration_s
     if spec.capability_id == PropulsionPersistentRuntime.capability_id:
         task = {**task_spec, "capability_id": spec.capability_id,
                 "simulation": {**_mapping(task_spec.get("simulation")), "duration_s": duration_s, "step_s": step_s}}
-        return PropulsionPersistentRuntime(task, spec.continuous), end_time
+        return PropulsionPersistentRuntime(task, spec.continuous, fault_specs), end_time
     if spec.capability_id in SAMPLED_ADAPTERS:
         period = _simulation_number(task_spec, "sample_s", spec.quantum_s)
         if period < step_s:
@@ -149,33 +196,11 @@ def build_persistent_runtime(
         return WheelPersistentRuntime(task_spec, values, duration_s, sample_s, spec.continuous), end_time
 
     if spec.capability_id == EPS_CAPABILITY_ID:
-        from subsystems.eps.schemas import EPSBasiliskConfig
-
-        config = EPSBasiliskConfig(
-            duration_s=duration_s,
-            step_s=step_s,
-            battery_capacity_wh=float(values.get("battery_capacity_wh", 160.0)),
-            initial_soc=float(values.get("initial_soc", 0.62)),
-            solar_power_w=float(values.get("solar_power_w", 95.0)),
-            solar_efficiency=float(values.get("solar_efficiency", 0.25)),
-            use_simple_solar_panel=bool(values.get("use_simple_solar_panel", True)),
-            bus_power_w=float(values.get("bus_power_w", 18.0)),
-            payload_power_w=float(values.get("payload_power_w", 38.0)),
-            adcs_power_w=float(values.get("adcs_power_w", 20.0)),
-            comm_power_w=float(values.get("comm_power_w", 12.0)),
-            adcs_min_soc=float(values.get("adcs_min_soc", 0.2)),
-            heater_min_soc=float(values.get("heater_min_soc", 0.3)),
-            recovery_soc=float(values.get("recovery_soc", 0.65)),
-            comm_min_soc=float(values.get("comm_min_soc", 0.5)),
-            payload_min_soc=float(values.get("payload_min_soc", 0.55)),
-            heater_power_w=float(values.get("heater_power_w", 0.0)),
-        )
-        return EpsPersistentRuntime(config, continuous=spec.continuous), end_time
-
-    from sat_sim.adapters.subsystem_comm_data_unified_native import comm_data_configuration
+        config = eps_configuration(values, duration_s, step_s)
+        return EpsPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs), end_time
 
     config = comm_data_configuration(values, duration_s, step_s)
-    return CommDataPersistentRuntime(config, continuous=spec.continuous), end_time
+    return CommDataPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs), end_time
 
 
 __all__ = [

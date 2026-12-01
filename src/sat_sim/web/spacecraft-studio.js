@@ -28,16 +28,50 @@ window.createSpacecraftStudio = function(openDirectory) {
   function button(text,action){
     const b=element('button',text);b.type='button';b.onclick=action;return b;
   }
-  function aspect(top) {
-    const outer=top==='outer';
-    const path=outer?'workbench-satellite.webp':top?'adcs-plan.webp':'spacecraft-structure.webp';
-    if(el('craft').getAttribute('src')!==path)el('craft').src=path;
-    el('craft').alt=outer?'整星外观示意':top?'整星俯视示意':'整星舱内设备及太阳翼剖视示意';
-    el('craft').classList.toggle('plan-view',top);
-    el('insideView').setAttribute('aria-pressed',String(!top));
-    el('topView').setAttribute('aria-pressed',String(top===true));
-    el('assembledView').setAttribute('aria-pressed',String(outer));
-    el('wheelPick').hidden=el('batteryPick').hidden=top;
+  const craftViews={
+    inside:{file:'spacecraft-structure.webp',alt:'整星舱内设备及太阳翼剖视示意',callouts:[
+      ['antenna',59,10,67],['transmitter',46,33,29],['solar_panel',18,47,24],
+      ['reaction_wheel',49,48,61],['battery',49,64,61],['payload',45,81,31]
+    ]},
+    outer:{file:'workbench-satellite.webp',alt:'整星外观示意',callouts:[
+      ['antenna',50,19,61],['solar_panel',26,58,32],['battery',54,52,66],['payload',58,75,68]
+    ]},
+    top:{file:'adcs-plan.webp',alt:'整星俯视示意',callouts:[['solar_panel',22,50,29]]}
+  };
+  const craftDevices={
+    antenna:['天线','model/comm_data/antenna'],transmitter:['发射机','model/comm_data/transmitter'],
+    solar_panel:['太阳电池阵','model/eps/solar_panel'],reaction_wheel:['反作用轮','model/adcs?part=wheels'],
+    battery:['蓄电池'],payload:['载荷仪器','model/payload/payload']
+  };
+  let craftViewRevision=0;
+  function aspect(view) {
+    const {file,alt,callouts}=craftViews[view];
+    const craft=el('craft'),overlay=el('wholeCraftCallouts'),revision=++craftViewRevision;
+    overlay.hidden=true;
+    if(craft.getAttribute('src')!==file)craft.src=file;
+    craft.alt=alt;
+    craft.classList.toggle('plan-view',view==='top');
+    el('wholeCraftStage').dataset.view=view;
+    el('insideView').setAttribute('aria-pressed',String(view==='inside'));
+    el('topView').setAttribute('aria-pressed',String(view==='top'));
+    el('assembledView').setAttribute('aria-pressed',String(view==='outer'));
+    overlay.replaceChildren(...callouts.map(([key,x,y,labelX])=>{
+      const [name,route]=craftDevices[key];
+      const callout=button(name,()=>{
+        if(route)location.hash=route;
+        else {selectSystem('subsystem.eps');openDirectory('subsystem.eps','component.battery')}
+      });
+      const marker=element('span');marker.className='craft-marker';
+      marker.style.setProperty('--marker-x',x+'%');
+      marker.style.setProperty('--marker-y',y+'%');
+      marker.style.setProperty('--label-x',labelX+'%');
+      marker.dataset.side=labelX<x?'left':'right';
+      const line=element('span');line.className='craft-leader';line.setAttribute('aria-hidden','true');
+      callout.className='craft-callout';marker.append(line,callout);return marker;
+    }));
+    craft.decode().then(()=>{
+      if(revision===craftViewRevision)overlay.hidden=false;
+    },()=>{});
   }
   const layers={
     imu:['机壳','信号处理板','惯性敏感组件'],star_tracker:['遮光罩','光学镜组','成像组件'],
@@ -252,9 +286,8 @@ window.createSpacecraftStudio = function(openDirectory) {
     }catch{host.replaceChildren(element('p','部件目录暂时无法读取。'),button('重新读取',populate))}
   }
   el('assembledView').onclick=()=>aspect('outer');
-  el('insideView').onclick=()=>aspect(false);el('topView').onclick=()=>aspect(true);
-  el('wheelPick').onclick=()=>{location.hash='model/adcs?part=wheels'};
-  el('batteryPick').onclick=()=>{selectSystem('subsystem.eps');openDirectory('subsystem.eps','component.battery')};
+  el('insideView').onclick=()=>aspect('inside');el('topView').onclick=()=>aspect('top');
+  aspect('inside');
   el('wholePartsBtn').onclick=()=>openDirectory(selected);
   populate();
   function crumb(text,route){

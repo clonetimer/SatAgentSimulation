@@ -50,6 +50,11 @@ class ThrusterTransient:
             if not delay:
                 self._switch_valve()
 
+    def hold_valve(self, opened: bool) -> None:
+        """Override the valve position while a mechanical fault is active."""
+        self.requested = opened
+        self._switch_valve()
+
     def advance(self, end_s: float) -> float:
         """Return the exact area under the normalized thrust curve in this interval."""
         area = 0.0

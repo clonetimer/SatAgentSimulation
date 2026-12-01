@@ -805,7 +805,8 @@
           times.set(key,control(field,base.simulation[key]));
         }
       }
-      draft={base,fields,times,obj,sections:schema.sections,recording:recordingFields(id,schema),outputs:schema.outputs?.trace_options||[],profiles:schema.backend_profiles||[]};
+      draft={base,fields,times,obj,sections:schema.sections,recording:recordingFields(id,schema),outputs:schema.outputs?.trace_options||[],profiles:schema.backend_profiles||[],
+        eventCatalog:schema.event_catalog,events:[]};
       if(draft.profiles.length)backendDrafts.set(id+":"+fields.get("physics_backend").read(),draft);
       if(!backend)drafts.set(id,draft);
     }
@@ -1345,8 +1346,215 @@
       get('objectCreate').disabled=false;return draft;
     }catch(error){if(ticket===revision)physical.textContent=error.message}
   };
-  let configurationRevision=0, liveConfigurationReview, archiveConfigurationSupported=false;
+  let configurationRevision=0, liveConfigurationReview, creationFaultEditor, liveCreationPolicies=[];
+  const livePresetFaults=(draft,continuous)=>liveCreationPolicies.some(row=>
+    row.capability_id===draft.obj.execution_capability_id&&row.continuous===Boolean(continuous)&&
+    row.supported&&row.preset_faults_supported);
   function invalidate(){configurationRevision++;checked=null;liveConfigurationReview=null;get('checkObject').textContent='检查配置';get('objectCheck').textContent='';get('confirmedValues').replaceChildren()}
+  const offlineFaultTypes={
+    'component.reaction_wheel':['rw_jamming','rw_motor_failure'],
+    'component.cmg':['gimbal_stuck','wheel_drive_fault','rate_limit_fault'],
+    'component.mtb':['mtb_coil_open','mtb_coil_short','mtb_communication_loss'],
+    'component.imu':['bias_step','axis_dropout','noise_burst'],
+    'component.star_tracker':['blinding','dropout','misalignment'],
+    'component.sun_sensor':['false_eclipse','cell_failure','contamination'],
+    'component.magnetometer':['axis_bias','axis_dropout','saturation'],
+    'component.thruster':['valve_stuck_closed','valve_stuck_open','nozzle_blockage'],
+    'component.fuel_tank':['leak','outlet_blockage','pressure_sensor_fault'],
+    'component.solar_panel':['solar_panel_failure','solar_panel_degradation','deployment_failure'],
+    'component.battery':['open_circuit','sudden_capacity_loss'],
+    'component.pdu':['channel_trip','over_current','switch_stuck'],
+    'component.power_sink':['overload','open_load','intermittent_load'],
+    'component.thermal_node':['thermal_runaway','sensor_bias','blocked_heat_path'],
+    'component.heater':['stuck_off','stuck_on','relay_chatter'],
+    'component.radiator':['radiator_rejection_loss','radiator_surface_contamination'],
+    'component.payload':['instrument_off','saturation','pointing_limit'],
+    'component.payload_sensor':['pixel_dropout','blur','radiation_hit'],
+    'component.antenna':['pointing_loss','feed_open','gain_drop'],
+    'component.transmitter':['power_amplifier_fault','frequency_drift_fault','signal_loss'],
+    'component.ground_station':['tracking_loss','weather_fade','receiver_outage'],
+    'component.link_budget':['jamming','fade','antenna_mispointing'],
+    'component.onboard_storage':['bad_block','read_only','corruption'],
+    'component.data_queue':['overflow','read_stall','priority_inversion'],
+    'subsystem.adcs':['adcs_rw_jamming','adcs_rw_motor_failure','gyro_bias_step'],
+    'subsystem.eps':['generation_storage_distribution_failure'],
+    'subsystem.propulsion':['thrust_or_feed_failure'],
+    'subsystem.thermal':['heating_or_rejection_failure'],
+    'subsystem.payload':['instrument_failure'],
+    'subsystem.comm_data':['transmitter_rate_loss'],
+    'whole_spacecraft':['payload_instrument_off','adcs_rw_jamming','adcs_rw_motor_failure','adcs_star_tracker_dropout',
+      'gyro_bias_step','comm_data_downlink_link_loss','eps_battery_capacity_loss','propulsion_thruster_ignition_failure']
+  };
+  function faultChoices(draft){
+    const supported=offlineFaultTypes[draft.obj.object_id];
+    if(!supported || draft.fields.get('physics_backend')?.read()==='basilisk_native')return [];
+    return (draft.eventCatalog?.faults||[]).filter(template=>supported.includes(template.effect));
+  }
+  function faultFields(template,values){
+    if(!template)return [];
+    const fields=template.parameter_fields.map(field=>({required:true,...field}));
+    for(const field of fields){
+      if(field.name==='wheel_index'){
+        const count=values.num_wheels??(template.effect.startsWith('adcs_rw_')?(values.rw_configuration==='pyramid_4'?4:3):1);
+        field.label='目标轮';field.enum=Array.from({length:count},(_,i)=>i);
+        field.enum_labels=Object.fromEntries(field.enum.map(i=>[i,(i+1)+' 号反作用轮']));
+      }else if(field.name==='axis_index'){
+        const magneticBar=template.owner==='mtb';
+        field.label=magneticBar?'目标磁棒':template.owner==='imu'?'目标陀螺轴':'目标测量轴';
+        field.enum=[0,1,2];
+        field.enum_labels=magneticBar?{0:'1 号磁棒',1:'2 号磁棒',2:'3 号磁棒'}:{0:'X 轴',1:'Y 轴',2:'Z 轴'};
+      }else if(field.name==='failed_panel_count'){
+        field.maximum=values.panel_count??1;
+      }else if(field.name==='branch'){
+        field.enum=Object.keys(values.loads_w??{});
+        field.enum_labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+        if(!field.enum.includes(field.default))field.default=field.enum[0];
+      }
+    }
+    if(template.magnitude_applicable)fields.push({name:'magnitude',type:'number',required:true,
+      label:template.effect==='rate_limit_fault'?'速率削减比例':'故障幅值',minimum:0,maximum:1,default:template.default_event.magnitude});
+    return fields;
+  }
+  function faultUnavailable(effect,values){
+    if(effect==='adcs_star_tracker_dropout' && values.installed_star_trackers===0)return '当前未装机星敏感器';
+    return '';
+  }
+  function sampledFaultControls(draft, continuous){
+    const policy=liveCreationPolicies.find(row=>row.capability_id===draft.obj.execution_capability_id&&
+      row.continuous===continuous&&row.supported);
+    const templates=faultChoices(draft).filter(template=>policy?.sampled_temporary_faults?.includes(template.effect));
+    if(!templates.length)return null;
+    const values={...draft.base.parameters.values};
+    for(const key of ['panel_count','loads_w']){
+      if(draft.fields.has(key))values[key]=draft.fields.get(key).read()??values[key];
+    }
+    return {target:draft.obj.object_id,templates,addFields(template,container){
+      const controls=faultFields(template,values).map(field=>{
+        const initial=field.name==='magnitude'?template.default_event.magnitude:template.default_event.parameters[field.name];
+        const editor=control({...field,path:'temporary.'+field.name},initial);
+        container.append(editor.label);
+        return [field.name,editor];
+      });
+      return ()=>{
+        const fault_parameters={};
+        let magnitude;
+        for(const [key,editor] of controls){
+          const value=editor.read();
+          if(value===undefined)continue;
+          if(key==='magnitude')magnitude=value;
+          else fault_parameters[key]=value;
+        }
+        return {fault_parameters,...(magnitude===undefined?{}:{magnitude})};
+      };
+    }};
+  }
+  function faultEditor(draft){
+    const choices=faultChoices(draft);
+    if(!choices.length)return null;
+    const details=make('details'),summary=make('summary'),list=make('section'),add=make('button','添加故障');
+    details.className='object-fault-events';add.type='button';
+    const values={...draft.base.parameters.values};
+    for(const key of ['num_wheels','rw_configuration','panel_count','loads_w','installed_star_trackers']){
+      if(draft.fields.has(key))values[key]=draft.fields.get(key).read()??values[key];
+    }
+    function render(){
+      summary.textContent='故障事件 · '+(draft.events.length?'已添加 '+draft.events.length+' 项':'未添加');
+      list.replaceChildren(...draft.events.map((entry,index)=>{
+        const row=make('fieldset'),kind=make('select'),parameters=make('section');
+        parameters.className='object-fault-parameters';
+        row.append(make('legend','故障 '+(index+1)));
+        function field(label,input){const group=make('label',label);group.append(input);row.append(group);return group}
+        kind.add(new Option('选择故障类型',''));
+        for(const template of choices){
+          const unavailable=faultUnavailable(template.effect,values);
+          const suffix=unavailable?'（'+unavailable+'）':template.implementation==='proxy'?'（简化模型）':'';
+          const option=new Option(template.label+suffix,template.effect);
+          option.disabled=Boolean(unavailable);kind.add(option);
+        }
+        kind.value=entry.effect;kind.required=true;
+        let endField;
+        const persistence=make('small','容量损失持续至本次仿真结束。');
+        const faultNote=make('small');
+        const showParameters=()=>{
+          const template=choices.find(choice=>choice.effect===entry.effect);
+          endField.hidden=endField.querySelector('input').disabled=Boolean(template?.persistent);
+          persistence.hidden=!template?.persistent;
+          faultNote.textContent=faultUnavailable(entry.effect,values)||template?.description||'';
+          faultNote.hidden=!faultNote.textContent;
+          parameters.replaceChildren(...faultFields(template,values).flatMap(field=>{
+            const value=Object.hasOwn(entry.parameters,field.name)?entry.parameters[field.name]:field.default;
+            if(field.type==='vector3_or_number')return ['X','Y','Z'].map((axis,index)=>{
+              const c=control({...field,type:'number',label:field.label+' '+axis+'轴',path:'event.'+field.name+'.'+index},value[index]);
+              c.input.addEventListener('input',()=>{
+                const vector=[...(entry.parameters[field.name]??field.default)];
+                vector[index]=c.input.valueAsNumber;entry.parameters[field.name]=vector;invalidate();
+              });
+              return c.label;
+            });
+            const c=control({...field,path:'event.'+field.name},value);
+            c.input.addEventListener('input',()=>{entry.parameters[field.name]=c.input.value===''?null:c.read();invalidate()});
+            return c.label;
+          }));
+        };
+        kind.onchange=()=>{entry.effect=kind.value;entry.parameters={};showParameters();invalidate()};
+        field('故障类型',kind);
+        row.append(faultNote,parameters);
+        for(const [key,label] of [['start','开始时刻（s）'],['end','结束时刻（s）']]){
+          const input=make('input');input.type='number';input.min='0';input.step='any';input.value=entry[key];
+          input.required=key==='start';if(key==='end')input.placeholder='仿真结束';
+          input.oninput=()=>{entry[key]=input.value;invalidate()};
+          const group=field(label,input);if(key==='end')endField=group;
+        }
+        row.append(persistence);
+        showParameters();
+        const remove=make('button','删除');remove.type='button';remove.setAttribute('aria-label','删除故障 '+(index+1));
+        remove.onclick=()=>{draft.events.splice(index,1);render();invalidate();add.focus()};row.append(remove);
+        return row;
+      }));
+    }
+    add.onclick=()=>{
+      draft.events.push({effect:'',parameters:{},start:'0',end:''});render();invalidate();
+      list.lastElementChild.querySelector('select').focus();
+    };
+    details.append(summary,list,add);render();return details;
+  }
+  function buildFaultEvents(draft,form,continuous=false){
+    const choices=faultChoices(draft);
+    if(!draft.events.length)return;
+    if(!choices.length)throw Error('当前物理后端仅支持正常工况，请切回项目参考模型以使用已配置的故障。');
+    if(continuous){
+      for(const event of draft.events){
+        const last=Math.max(Number(event.start),Number(event.end));
+        if(Number.isFinite(last))form.simulation.duration_s=Math.max(form.simulation.duration_s,Math.ceil(last)+1);
+      }
+    }
+    const duration=form.simulation.duration_s;
+    form.events.faults=draft.events.map((entry,index)=>{
+      const template=choices.find(choice=>choice.effect===entry.effect);
+      const start=Number(entry.start),end=template?.persistent||entry.end===''?null:Number(entry.end);
+      const title='故障 '+(index+1)+'：';
+      if(!template)throw Error(title+'请选择故障类型。');
+      const unavailable=faultUnavailable(entry.effect,form.parameters.values);
+      if(unavailable)throw Error(title+unavailable+'。');
+      if(template.implementation==='proxy')form.assurance.allow_proxy=true;
+      if(entry.start==='' || !Number.isFinite(start) || start<0 || start>=duration)throw Error(title+'开始时刻须在仿真时长内。');
+      if(end!==null && (!Number.isFinite(end) || end<=start || end>duration))throw Error(title+'结束时刻须晚于开始时刻且不超过仿真时长。');
+      const event={...template.default_event,id:entry.effect+'_'+(index+1),start_s:start,
+        ...(end===null?{}:{end_s:end}),parameters:{...template.default_event.parameters}};
+      for(const field of faultFields(template,form.parameters.values)){
+        const value=Object.hasOwn(entry.parameters,field.name)?entry.parameters[field.name]:field.default;
+        if(value==null || (field.enum && !field.enum.includes(value)) ||
+           (field.type==='vector3_or_number' && (!Array.isArray(value) || value.length!==3 || !value.every(Number.isFinite))) ||
+           (typeof value==='number' && (!Number.isFinite(value) || value<(field.minimum??-Infinity) || value>(field.maximum??Infinity))))
+          throw Error(title+'请检查「'+field.label+'」。');
+        if(field.name==='magnitude')event.magnitude=value;
+        else event.parameters[field.name]=value;
+      }
+      if(entry.effect==='rw_motor_failure')event.parameters.remaining_torque_ratio=0;
+      return event;
+    }).sort((a,b)=>a.start_s-b.start_s);
+    form.model.target.mode='fault';
+  }
   function buildForm(draft,liveTiming,sources){
       const form=structuredClone(draft.base);
       for(const [key,field] of draft.times)form.simulation[key]=liveTiming?.[key]??field.read();
@@ -1441,6 +1649,9 @@
         streams.push({stream_id:row.id,fields:row.fields,sample_s:period,format:'csv'});
       }
       form.outputs.telemetry_streams=[...(form.outputs.telemetry_streams||[]),...streams];
+      if(liveTiming && !livePresetFaults(draft,liveTiming.continuous) && draft.events.length)
+        throw Error('当前实时模型只支持正常工况。请在离线仿真中删除故障事件后再创建实时会话。');
+      if(!liveTiming||livePresetFaults(draft,liveTiming.continuous))buildFaultEvents(draft,form,liveTiming?.continuous);
       return form;
   }
   function recordingFields(id,schema){
@@ -1469,6 +1680,7 @@
     invalidate();
     const mode=get('objectMode').value,live=mode!=='offline',panel=get('liveDesign');
     get('timeFields').hidden=live;panel.hidden=!live;get('checkObject').hidden=live;
+    if(!live&&creationFaultEditor)get('timeFields').append(creationFaultEditor);
     if(live){
       const finite=mode==='limited';
       liveRequest=new AbortController();
@@ -1478,10 +1690,13 @@
       }:null;
       const groundZ=current.outputs.some(field=>field.name===groundStationHeightField);
       const draft=current;
+      const plannedFaults=livePresetFaults(draft,!finite)?creationFaultEditor:null;
       mountSessionConsole(panel,obj,!finite,liveRequest.signal,(timing,sources)=>buildForm(draft,timing,sources),
-        {openMonitor,groundZ,checkConfiguration:openMonitor?checkLiveConfiguration:undefined,
-         reviewConfiguration:openMonitor&&archiveConfigurationSupported
+        {openMonitor,groundZ,plannedFaults,sampledFaults:sampledFaultControls(draft,!finite),
+         checkConfiguration:plannedFaults?checkLiveConfiguration:undefined,
+         reviewConfiguration:plannedFaults
            ?(form,sources)=>reviewLiveConfiguration(draft,form,sources):undefined});
+      if(!plannedFaults&&draft.events.length)panel.append(make('p','已配置的故障事件适用于离线仿真。'));
 
     }
   }
@@ -1508,8 +1723,8 @@
       r.label.title=r.fields.join('、');recording.append(r.label);
     }
     if(recording.children.length>1)get('timeFields').append(recording);
+    creationFaultEditor=faultEditor(current);liveCreationPolicies=[];
     const obj=current.obj, select=get('objectMode'),note=get('modeNote');
-    archiveConfigurationSupported=false;
     select.value='offline';
     for(const o of [...select.options].slice(1))o.disabled=true;
     note.textContent='正在查询实时服务…';
@@ -1517,7 +1732,7 @@
     try{
       const policy=await json('/interactive/capabilities');
       if(!dialog.open || current?.obj!==obj)return;
-      archiveConfigurationSupported=policy.configuration_preview_supported===true;
+      liveCreationPolicies=policy.creation||[];
       const backend=current.fields.get('physics_backend');
       function updateModes(){
         const nativeComponent=obj.object_id.startsWith('component.') && backend?.read()==='basilisk_native';
@@ -1535,23 +1750,34 @@
   get('dismissObject').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>liveRequest?.abort());
   timing.oninput=invalidate;physical.oninput=invalidate;
+  timing.addEventListener('invalid',event=>{
+    const faults=event.target.closest('.object-fault-events');
+    if(faults)faults.open=true;
+  },true);
   physical.onsubmit=e=>e.preventDefault();
-  function renderConfiguration(draft,spec){
-    const values=make('dl');
-    for(const [key,value] of Object.entries(spec.parameters.values)){
-      const field=draft.fields.get(key)?.field;
-      const unit=displayUnit(field?.unit);
-      values.append(make('dt',field?.label || key),make('dd',displayValue(field,value)+(unit?' '+unit:'')));
-    }
-    const preview=get('confirmedValues');
-    preview.replaceChildren(make('h3',draft.obj.name_zh+' · 本次参数取值'),values);
-    for(const stream of spec.outputs?.telemetry_streams||[])preview.prepend(make('p',stream.stream_id+' · 每 '+stream.sample_s+' s 记录'));
-    if(draft.fields.has('rw_geometry_mode')){
-      const assembly=make('section');assembly.className='confirmed-assembly';
-      assembly.append(wheelSummary(spec.parameters.values));preview.prepend(assembly);
-    }
+  function faultPreview(draft,spec,continuous=false){
+    const events=(spec.events?.faults||[]).map(event=>{
+      const template=faultChoices(draft).find(choice=>choice.effect===event.effect);
+      return {...event,label:template?.label??event.effect,readings:faultFields(template,spec.parameters.values).map(field=>{
+        const value=field.name==='magnitude'?event.magnitude:event.parameters?.[field.name];
+        const unit=displayUnit(field.unit);
+        return field.label+' '+(field.enum_labels?.[value]??value)+(unit?' '+unit:'');
+      })};
+    });
+    return renderPlannedFaults(events,continuous);
   }
-  function realtimeConfigurationRows(draft,spec,sources){
+  function renderConfiguration(draft,spec,rows,continuous=false){
+    const assembly=make('section');assembly.className='confirmed-assembly';
+    if(draft.fields.has('rw_geometry_mode'))assembly.append(wheelSummary(spec.parameters.values));
+    const preview=renderConfigurationRows(rows,draft.obj.name_zh+' · 本次参数取值',assembly,draft.obj.object_id);
+    for(const stream of spec.outputs?.telemetry_streams||[]){
+      const name=draft.recording.find(item=>item.id===stream.stream_id)?.name??stream.stream_id;
+      preview.append(make('p',name+' · 每 '+stream.sample_s+' s 记录'));
+    }
+    const faults=faultPreview(draft,spec,continuous);
+    get('confirmedValues').replaceChildren(...(faults?[faults,preview]:[preview]));
+  }
+  function configurationRows(draft,spec,sources){
     const rows=[];
     const sectionByPath=new Map();
     for(const section of draft.sections)for(const path of section.field_paths??[])sectionByPath.set(path,section.title);
@@ -1560,7 +1786,7 @@
       const source=sources.get(key)??{kind:'default'};
       const title=sectionByPath.get(field?.path);
       const device=source.device??deviceOwner(draft,key);
-      const component=device||cmgInstallation.test(key)||/^propulsion_thruster_\d+_/.test(key);
+      const component=draft.obj.object_id.startsWith('component.')||device||cmgInstallation.test(key)||/^propulsion_thruster_\d+_/.test(key);
       const general=Object.hasOwn(configurationSections[0][1],title)&&
         (title!=='整星公共参数'||!/^(adcs_|comm_|data_|downlink_|eps_|heater_|magnetic_|payload_|pdu_|power_|propulsion_|rf_|rw_|solar_|storage_|thermal_)/.test(key));
       const level=component?'单机':general||/^initial_(pointing_error|omega|attitude)/.test(key)?'总体':'分系统';
@@ -1576,7 +1802,7 @@
     const result=await json('/tasks/parse',{input_kind:'form',form_data:form,compile_if_valid:false});
     if(!result.ok)throw Error(result.result?.validation?.errors?.[0]?.message || '配置校验未通过，请检查模型参数。');
     const spec=result.result.task_spec;
-    return {signature,spec,rows:realtimeConfigurationRows(draft,spec,sources)};
+    return {signature,spec,rows:configurationRows(draft,spec,sources)};
   }
   async function checkLiveConfiguration(formForSession,signal,continuous){
     invalidate();
@@ -1592,14 +1818,7 @@
       const {duration_s,sample_s,step_s}=form.simulation;
       output.textContent='配置已校验 · '+(continuous?'持续运行':duration_s+' s')+
         ' · 记录间隔 '+sample_s+' s · 积分步长 '+step_s+' s';
-      const assembly=make('section');assembly.className='confirmed-assembly';
-      if(draft.fields.has('rw_geometry_mode'))assembly.append(wheelSummary(review.spec.parameters.values));
-      const preview=renderConfigurationRows(review.rows,draft.obj.name_zh+' · 本次参数取值',assembly);
-      for(const stream of review.spec.outputs?.telemetry_streams||[]){
-        const name=draft.recording.find(item=>item.id===stream.stream_id)?.name??stream.stream_id;
-        preview.append(make('p',name+' · 每 '+stream.sample_s+' s 记录'));
-      }
-      get('confirmedValues').replaceChildren(preview);
+      renderConfiguration(draft,review.spec,review.rows,continuous);
     }catch(error){
       if(isCurrent())output.textContent=error.message;
     }
@@ -1627,16 +1846,17 @@
     const draft=current,submit=get('checkObject');
     submit.disabled=true;
     const snapshot=()=>JSON.stringify([...physical.elements,...timing.elements].filter(e=>e.name).map(e=>e.value));
-    const initial=snapshot();
+    const initial=snapshot(),initialRevision=configurationRevision;
     try{
-      const form=buildForm(draft);
+      const sources=new Map();
+      const form=buildForm(draft,undefined,sources);
       const result=await json('/tasks/parse',{input_kind:'form',form_data:form,compile_if_valid:true});
-      if(!dialog.open || current!==draft || initial!==snapshot() || get('objectMode').value!=='offline')return;
+      if(!dialog.open || current!==draft || initialRevision!==configurationRevision || initial!==snapshot() || get('objectMode').value!=='offline')return;
       if(!result.ok)throw Error(result.result?.validation?.errors?.[0]?.message || '配置校验未通过，请检查参数和时间设置。');
       checked={task_spec:result.result.task_spec,task_spec_json:result.result.task_spec_json,source_request_id:result.request_id,
         run_id:'workbench_'+crypto.randomUUID(),execute:true,execution_mode:'async'};
       get('objectCheck').textContent='配置已校验 · '+form.simulation.duration_s+' s · 记录间隔 '+form.simulation.sample_s+' s';
-      renderConfiguration(draft,checked.task_spec);
+      renderConfiguration(draft,checked.task_spec,configurationRows(draft,checked.task_spec,sources));
       submit.textContent='启动离线仿真';
     }catch(error){get('objectCheck').textContent=error.message}
     finally{submit.disabled=false;checking=false}

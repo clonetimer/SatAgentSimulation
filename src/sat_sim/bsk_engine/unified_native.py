@@ -1266,6 +1266,10 @@ def _build_unified_rows(
         active_effects = [event.effect for event in cfg.events if event.active_at(row["time_s"])]
         row["event.active_effects"] = ",".join(active_effects)
         row["adcs.event.active_effects"] = row["event.active_effects"]
+        row["event.active_fault_ids"] = [
+            event.event_id for event in cfg.events
+            if event.category == "fault" and event.active_at(row["time_s"])
+        ]
         if not cfg.adcs_only:
             native_tx_antenna = recorder_map["native_tx_antenna"]
             carrier_hz = float(native_tx_antenna.frequency[index])
@@ -4420,6 +4424,60 @@ class UnifiedNativeRuntime:
                 if "installed_radio" in whole_modules:
                     whole_modules["installed_radio"].request_bps = downlink_request
                 whole_modules["native_downlink"].setBitRateRequest(downlink_request)
+            elif operation in {"session.fault.inject", "adcs.temporary.fault.inject"}:
+                if cfg.adcs_only != (operation == "adcs.temporary.fault.inject"):
+                    raise CommandExecutionRejected("故障指令与本次会话的仿真层级不匹配")
+                effect = parameters["effect"]
+                expected = {
+                    "adcs_rw_jamming": {"wheel_index", "brake_torque_nm"},
+                    "adcs_rw_motor_failure": {"wheel_index"},
+                    "adcs_star_tracker_dropout": set(),
+                    "gyro_bias_step": {"bias_step_deg_s"},
+                    "eps_battery_capacity_loss": {"remaining_capacity_ratio"},
+                    "payload_instrument_off": set(),
+                    "comm_data_downlink_link_loss": set(),
+                    "propulsion_thruster_ignition_failure": set(),
+                }
+                if cfg.adcs_only and effect not in {"adcs_rw_jamming", "adcs_rw_motor_failure",
+                                                    "adcs_star_tracker_dropout", "gyro_bias_step"}:
+                    raise CommandExecutionRejected("姿控分系统不支持此故障类型")
+                effect_parameters = {key: value for key, value in parameters.items() if key not in {"effect", "duration_s"}}
+                if effect not in expected or set(effect_parameters) != expected[effect]:
+                    raise CommandExecutionRejected("故障类型与参数不匹配")
+                duration = parameters["duration_s"]
+                start = round(current_time_s + segment_duration_s, 9)
+                end = round(start + duration, 9)
+                if not math.isfinite(duration) or duration + 1e-9 < cfg.step_s:
+                    raise CommandExecutionRejected("持续时间不得小于积分步长")
+                if not cfg.interactive_unbounded and end > cfg.duration_s + 1e-9:
+                    raise CommandExecutionRejected("故障结束时刻超过限时会话时长")
+                if effect == "gyro_bias_step" and not all(math.isfinite(x) for x in effect_parameters["bias_step_deg_s"]):
+                    raise CommandExecutionRejected("陀螺偏置必须是有限数值")
+                event = BSKEventSpec(f"interactive:{command.command_id}", "fault", effect,
+                                     str(command.target), start, end, effect_parameters)
+                if "wheel_index" in effect_parameters:
+                    try:
+                        _validate_wheel_target(event, rw_fault.wheel_count)
+                    except ValueError as exc:
+                        raise CommandExecutionRejected("目标反作用轮未装机") from exc
+                    destination = rw_fault
+                elif effect == "adcs_star_tracker_dropout":
+                    if tracker_count == 0:
+                        raise CommandExecutionRejected("当前未装机星敏感器")
+                    destination = star_fault
+                elif effect == "gyro_bias_step":
+                    destination = imu_fault
+                elif effect == "eps_battery_capacity_loss":
+                    destination = whole_modules["parameter_events"]
+                elif effect == "propulsion_thruster_ignition_failure":
+                    destination = whole_modules.get("propulsion_controller")
+                    if destination is None:
+                        raise CommandExecutionRejected("当前会话未启用推进")
+                else:
+                    destination = whole_modules["gate"]
+                destination.events = (*destination.events, event)
+                event_status.events = (*event_status.events, event)
+                interactive_events.append(event)
             elif operation in {"adcs.fault.inject", "eps.fault.inject", "comm_data.fault.inject"}:
                 severity = max(0.0, min(float(parameters["severity"]), 1.0))
                 fault_id = str(parameters["fault_id"])

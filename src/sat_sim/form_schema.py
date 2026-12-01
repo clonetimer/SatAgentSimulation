@@ -133,22 +133,87 @@ EFFECT_LABELS_ZH: dict[str, tuple[str, str]] = {
     "reaction_wheel_speed_limit": ("反作用轮达到速度限制", "运行约束事件：指定反作用轮达到或采用更低的速度上限，不表示部件发生故障。"),
     "rw_speed_saturation": ("反作用轮达到速度限制（旧标识兼容）", "旧版兼容标识；保存时会规范化为 reaction_wheel_speed_limit。"),
     "rw_motor_failure": ("反作用轮电机失效", "降低指定反作用轮的有效输出力矩，严重度为1时近似完全失效。"),
+    "gimbal_stuck": ("框架卡滞", "故障期间框架保持当前角度。"),
+    "wheel_drive_fault": ("飞轮驱动失效", "故障期间飞轮驱动力矩归零。"),
+    "rate_limit_fault": ("框架速率限制异常", "按设定比例削减框架速率指令。"),
+    "bias_step": ("陀螺零偏突变", "向选定陀螺轴叠加有符号偏置。"),
+    "axis_dropout": ("单轴掉测", "故障期间选定轴输出归零。"),
+    "noise_burst": ("陀螺噪声突增", "向选定陀螺轴叠加独立的零均值高斯噪声。"),
+    "axis_bias": ("单轴偏置", "向选定磁场测量轴叠加有符号偏置。"),
+    "blinding": ("致盲", "受故障影响的星敏样本标为无效。"),
+    "dropout": ("掉测", "受故障影响的星敏样本标为无效。"),
+    "misalignment": ("安装失准", "对姿态测量的第一 MRP 分量施加固定偏移。"),
+    "false_eclipse": ("误报遮挡", "故障期间将测得光照置零。"),
+    "cell_failure": ("感光单元失效", "按指定损失比例削弱感光响应。"),
+    "contamination": ("表面污染", "按指定透光比例削弱入射光。"),
+    "valve_stuck_closed": ("阀门卡闭", "故障期间阀门保持关闭，停止产生新的推力。"),
+    "valve_stuck_open": ("阀门卡开", "故障期间阀门保持开启，即使没有点火请求。"),
+    "nozzle_blockage": ("喷管堵塞", "按指定剩余比例降低有效推力。"),
+    "leak": ("推进剂泄漏", "故障期间按设定流量额外损失推进剂。"),
+    "outlet_blockage": ("贮箱出口堵塞", "按指定剩余比例降低出口流量。"),
+    "pressure_sensor_fault": ("压力传感器故障", "改变测得压力，保留贮箱实际压力。"),
+    "solar_panel_failure": ("阵板失效", "指定数量的阵板停止发电。"),
+    "solar_panel_degradation": ("阵板性能突降", "按剩余发电比例降低阵列输出。"),
+    "deployment_failure": ("展开失败", "按剩余展开比例限制参与发电的阵面。"),
+    "open_circuit": ("蓄电池开路", "断开蓄电池充放电通路。"),
+    "sudden_capacity_loss": ("蓄电池容量骤降", "在故障时刻降低可用容量，损失持续至仿真结束。"),
+    "channel_trip": ("支路跳闸", "断开目标支路。故障结束后可按配电恢复策略重新供电。"),
+    "over_current": ("支路过流", "增加目标支路的功率请求，触发支路限功率或母线卸载。"),
+    "switch_stuck": ("支路开关卡滞", "把目标开关卡在接通或断开位置。过载保护仍可切断支路。"),
+    "overload": ("负载过载", "幅值从 0 到 1，对应额外需求从 0 到标称功率的 2 倍。"),
+    "open_load": ("负载断路", "故障期间负载功率需求归零。"),
+    "intermittent_load": ("负载间歇断路", "从故障开始按采样间隔交替断开和恢复负载。"),
+    "stuck_off": ("加热器卡在断开", "故障期间实际加热功率归零。"),
+    "stuck_on": ("加热器卡在接通", "故障期间持续加热。"),
+    "relay_chatter": ("加热继电器抖动（功率等效）", "用平均功率表示抖动。加热期间可用功率降至额定值的 55%。"),
+    "thermal_runaway": ("热节点异常发热", "幅值从 0 到 1，对应额外热输入从 0 到正常热输入的 4 倍。"),
+    "sensor_bias": ("温度测量偏置", "幅值从 0 到 1，对应测温偏高 0 到 20 °C。"),
+    "blocked_heat_path": ("导热路径受阻", "按幅值延长热响应时间，并增大同等热输入下的稳态温升。"),
+    "instrument_off": ("载荷仪器停机", "暂停观测，数据生成率降为零。"),
+    "pointing_limit": ("观测指向超限", "增大等效指向误差，触发观测门限。"),
+    "pixel_dropout": ("像元掉线（速率等效）", "按幅值降低有效数据生成率。"),
+    "blur": ("成像模糊（指向等效）", "按幅值增大等效指向误差，降低观测质量。"),
+    "radiation_hit": ("辐射扰动（质量等效）", "按幅值降低观测质量，严重时使观测无效。"),
+    "pointing_loss": ("天线指向偏离", "按波束宽度和幅值增大离轴角。"),
+    "feed_open": ("馈线开路", "将有效峰值增益降低 80 dB。"),
+    "gain_drop": ("天线增益下降", "幅值从 0 到 1，对应增益损失 0 到 20 dB。"),
+    "power_amplifier_fault": ("射频功放输出下降", "按幅值降低有效发射功率。"),
+    "frequency_drift_fault": ("频率漂移（速率等效）", "按幅值削减有效速率上限。"),
+    "signal_loss": ("发射信号中断", "中断发射，恢复时按发射机启动延时重新就绪。"),
+    "tracking_loss": ("地面站跟踪中断", "故障期间停用本模型的站点可见与接收输出。"),
+    "weather_fade": ("气象衰减（距离等效）", "按幅值缩短地面站最大有效接收距离。"),
+    "receiver_outage": ("地面接收机停机", "故障期间停用本模型的站点可见与接收输出。"),
+    "jamming": ("链路干扰（损耗等效）", "幅值从 0 到 1，对应附加链路损耗 0 到 30 dB。"),
+    "fade": ("链路衰落", "幅值从 0 到 1，对应附加链路损耗 0 到 18 dB。"),
+    "antenna_mispointing": ("天线失准（损耗等效）", "幅值从 0 到 1，对应附加链路损耗 0 到 12 dB。"),
+    "bad_block": ("存储坏块", "降低有效存储容量，分区按相同比例变化。"),
+    "read_only": ("存储进入只读", "暂停写入，保留现有数据的读取。"),
+    "corruption": ("写入数据损坏（速率等效）", "按幅值降低有效写入速率。"),
+    "overflow": ("队列溢出（容量缩减）", "降低有效容量，由当前溢出策略处理超出部分。"),
+    "read_stall": ("队列读出停滞", "暂停从队列下传，仍可接收新数据。"),
+    "priority_inversion": ("队列优先级反转", "严格优先级多队列按相反顺序调度。单队列或其他调度方式用速率下降表示。"),
     "friction_increase_pct": ("反作用轮摩擦增大", "增大反作用轮等效阻尼，使相同力矩下的转速响应减弱。"),
     "bearing_wear_factor": ("反作用轮轴承磨损", "降低反作用轮有效力矩和最高转速，并增加等效阻尼。"),
     "adcs_star_tracker_dropout": ("星敏掉测", "在指定时间窗内将星敏测量置为无效，结束后恢复。"),
     "gyro_bias_step": ("陀螺偏置突变", "在闭环控制测量链中叠加三轴陀螺偏置增量。"),
     "gyro_noise_increase": ("陀螺噪声增大", "在闭环控制测量链中按倍数提高陀螺测量噪声。"),
-    "adcs_rw_jamming": ("ADCS反作用轮卡滞", "在闭环姿态控制中使指定控制轴反作用轮卡滞。"),
+    "adcs_rw_jamming": ("反作用轮卡滞", "对指定反作用轮施加制动力矩。"),
     "adcs_reaction_wheel_speed_limit": ("ADCS反作用轮达到速度限制", "运行约束事件：闭环控制中的指定反作用轮达到或采用更低的速度上限，不计为故障。"),
     "adcs_rw_speed_saturation": ("ADCS反作用轮达到速度限制（旧标识兼容）", "旧版兼容标识；保存时会规范化为 adcs_reaction_wheel_speed_limit。"),
-    "adcs_rw_motor_failure": ("ADCS反作用轮电机失效", "在闭环姿态控制中使指定控制轴的可用反作用轮力矩清零。"),
+    "adcs_rw_motor_failure": ("反作用轮电机失效", "将指定反作用轮的可用驱动力矩清零。"),
     "adcs_rw_torque_authority_loss": ("ADCS反作用轮力矩权限下降", "按剩余比例降低指定反作用轮的有效最大力矩；与完全电机失效分开建模。"),
     "adcs_gyro_bias_step": ("ADCS陀螺偏置突变", "在闭环控制测量链中叠加陀螺偏置。"),
     "adcs_gyro_noise_increase": ("ADCS陀螺噪声增大", "在闭环控制测量链中提高陀螺噪声幅度。"),
     "adcs_rw_friction_increase": ("ADCS反作用轮摩擦退化", "增加反作用轮等效摩擦阻尼，影响轮速与姿态控制响应。"),
-    "transmitter_rate_loss": ("发射机数据率损失", "受控降低官方 SimpleTransmitter 的 nodeBaudRate 输入；此事件验证的是数据率下降，不代表已建立 RF 功率放大器或链路几何模型。"),
+    "transmitter_rate_loss": ("发射机数据率下降", "按幅值降低发射机的节点数据率。幅值为 1 时降至原值的 35%。"),
     "transmitter_rate_degradation": ("发射机数据率退化", "随仿真时间逐步降低官方 SimpleTransmitter 的 nodeBaudRate 输入；不代表 RF 功率、链路裕度或地面站过站模型。"),
-    "generation_storage_distribution_failure": ("EPS电源生成、储能与配电组合故障", "受控组合场景：电池可用容量/放电路径异常、太阳阵列输出下降、PDU载荷通道保护性跳闸及负载过载。PDU跳闸为二值保护动作；不代表所有EPS故障类型均已独立建模。"),
+    "generation_storage_distribution_failure": ("发电、储能与配电组合故障", "按预设同时降低太阳电池阵输出和电池容量、限制放电，并触发载荷支路保护与负载过载。"),
+    "thrust_or_feed_failure": ("推进剂供给受限", "通过阀门关闭模拟推进剂供给中断。请将故障时段与点火时段重叠。"),
+    "heating_or_rejection_failure": ("加热与散热同时失效", "故障期间关闭加热输出，并使散热器有效排热能力归零。"),
+    "instrument_failure": ("载荷仪器失效", "故障期间阻断载荷观测和业务数据生成。"),
+    "payload_instrument_off": ("载荷仪器停机", "暂时禁止整星执行载荷观测，故障结束后按任务请求恢复。"),
+    "comm_data_downlink_link_loss": ("星地下行链路中断", "暂时禁止业务数据下传，星上存储继续按任务配置工作。"),
+    "eps_battery_capacity_loss": ("蓄电池有效容量下降", "故障期间按剩余比例限制电池容量，已损失的储电量不会随容量上限恢复而补回。"),
     "energy_margin_degradation": ("EPS能源裕度退化", "受控组合退化场景：电池有效容量与太阳阵列输出随时间退化；不代表所有EPS退化机理均已独立建模。"),
     "rw_friction_degradation": ("反作用轮摩擦退化", "整星统一运行图中对指定反作用轮施加附加等效黏性阻尼，并由有效阻尼与轮速遥测验证。"),
     "propulsion_thruster_ignition_failure": ("推进器点火失败", "计划燃烧时窗内抑制官方推进器点火指令；通过命令时长、推力、推进剂消耗和轨道响应验证。"),
@@ -869,7 +934,65 @@ ENUM_VALUE_LABELS: dict[str, dict[str, str]] = {
 }
 
 
+_SENSOR_FAULT_AXIS = {"name": "axis_index", "label": "目标轴", "type": "integer",
+                      "minimum": 0, "maximum": 2, "default": 0}
+
 EVENT_FIELD_SCHEMAS.update({
+    "gimbal_stuck": {"magnitude_applicable": False},
+    "wheel_drive_fault": {"magnitude_applicable": False},
+    "rate_limit_fault": {"default_magnitude": 0.5},
+    "bias_step": {"magnitude_applicable": False, "parameters": [_SENSOR_FAULT_AXIS,
+        {"name": "bias_rad_s", "label": "陀螺偏置增量", "type": "number", "unit": "rad/s", "default": 0.2}]},
+    "axis_dropout": {"magnitude_applicable": False, "parameters": [_SENSOR_FAULT_AXIS]},
+    "noise_burst": {"magnitude_applicable": False, "parameters": [_SENSOR_FAULT_AXIS,
+        {"name": "noise_std_rad_s", "label": "附加噪声标准差", "type": "number", "unit": "rad/s", "minimum": 0.0, "default": 0.5}]},
+    "axis_bias": {"magnitude_applicable": False, "parameters": [_SENSOR_FAULT_AXIS,
+        {"name": "bias_ut", "label": "磁场偏置增量", "type": "number", "unit": "μT", "default": 50.0}]},
+    "blinding": {"magnitude_applicable": False},
+    "dropout": {"magnitude_applicable": False},
+    "misalignment": {"magnitude_applicable": False, "parameters": [
+        {"name": "mrp_offset", "label": "第一 MRP 分量偏移", "type": "number", "default": 0.2}]},
+    "false_eclipse": {"magnitude_applicable": False},
+    "cell_failure": {"magnitude_applicable": False, "parameters": [
+        {"name": "loss_fraction", "label": "感光响应损失比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0}]},
+    "contamination": {"magnitude_applicable": False, "parameters": [
+        {"name": "transmission_ratio", "label": "剩余透光比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.2}]},
+    "valve_stuck_closed": {"magnitude_applicable": False},
+    "valve_stuck_open": {"magnitude_applicable": False},
+    "nozzle_blockage": {"magnitude_applicable": False, "parameters": [
+        {"name": "remaining_thrust_ratio", "label": "剩余推力比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5}]},
+    "leak": {"magnitude_applicable": False, "parameters": [
+        {"name": "leak_rate_kg_s", "label": "附加泄漏流量", "type": "number", "unit": "kg/s", "minimum": 0.0, "default": 0.005}]},
+    "outlet_blockage": {"magnitude_applicable": False, "parameters": [
+        {"name": "remaining_flow_ratio", "label": "剩余出口流量比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0}]},
+    "pressure_sensor_fault": {"magnitude_applicable": False, "parameters": [
+        {"name": "reading_ratio", "label": "压力读数比例", "type": "number", "minimum": 0.0, "default": 0.5}]},
+    "solar_panel_failure": {"magnitude_applicable": False, "parameters": [
+        {"name": "failed_panel_count", "label": "失效阵板数量", "type": "integer", "minimum": 1, "default": 1}]},
+    "solar_panel_degradation": {"magnitude_applicable": False, "parameters": [
+        {"name": "remaining_power_ratio", "label": "剩余发电比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5}]},
+    "deployment_failure": {"magnitude_applicable": False, "parameters": [
+        {"name": "remaining_deployment_ratio", "label": "剩余展开比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0}]},
+    "open_circuit": {"magnitude_applicable": False},
+    **{effect: {"magnitude_applicable": False} for effect in (
+        "open_load", "intermittent_load", "stuck_off", "stuck_on", "relay_chatter",
+        "instrument_off", "feed_open", "signal_loss", "tracking_loss", "receiver_outage", "read_only", "read_stall",
+        "thrust_or_feed_failure", "heating_or_rejection_failure", "instrument_failure",
+        "payload_instrument_off", "comm_data_downlink_link_loss",
+    )},
+    "eps_battery_capacity_loss": {"magnitude_applicable": False, "parameters": [
+        {"name": "remaining_capacity_ratio", "label": "剩余容量比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5}]},
+    "sudden_capacity_loss": {"magnitude_applicable": False, "persistent": True, "parameters": [
+        {"name": "remaining_capacity_ratio", "label": "剩余容量比例", "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5}]},
+    "channel_trip": {"magnitude_applicable": False, "parameters": [
+        {"name": "branch", "label": "目标支路", "type": "string", "default": "payload"}]},
+    "over_current": {"magnitude_applicable": False, "parameters": [
+        {"name": "branch", "label": "目标支路", "type": "string", "default": "payload"},
+        {"name": "extra_load_w", "label": "额外功率请求", "type": "number", "unit": "W", "minimum": 0.0, "default": 50.0}]},
+    "switch_stuck": {"magnitude_applicable": False, "parameters": [
+        {"name": "branch", "label": "目标支路", "type": "string", "default": "payload"},
+        {"name": "position", "label": "开关卡滞位置", "type": "string", "enum": ["off", "on"],
+         "enum_labels": {"off": "断开", "on": "接通"}, "default": "off"}]},
     "mtb_coil_open": {
         "magnitude_applicable": False,
         "instructions": "二值故障：选择发生开路的磁力矩器轴，不填写通用幅值。",
@@ -1266,6 +1389,11 @@ def _effect_templates(contract: Any, kind: str) -> list[dict[str, Any]]:
             (output_label(effect.effect_id), f"作用对象：{effect.owner}；运行时验证方式：{effect.verification}。"),
         )
         event_schema = copy.deepcopy(EVENT_FIELD_SCHEMAS.get(effect.effect_id, {}))
+        if effect.effect_id == "saturation" and effect.owner == "magnetometer":
+            label, detail = "磁场测量饱和", "故障期间三轴磁场读数受 ±1 μT 的上限约束。"
+            event_schema["magnitude_applicable"] = False
+        elif effect.effect_id == "saturation" and effect.owner == "payload":
+            label, detail = "仪器饱和（速率等效）", "按幅值降低观测数据生成率。"
         parameter_fields = list(event_schema.get("parameters") or [])
         parameter_defaults = {
             str(field["name"]): copy.deepcopy(field.get("default"))
@@ -1281,6 +1409,7 @@ def _effect_templates(contract: Any, kind: str) -> list[dict[str, Any]]:
             "description": detail,
             "instructions": str(event_schema.get("instructions") or detail),
             "magnitude_applicable": bool(event_schema.get("magnitude_applicable", True)),
+            **({"persistent": True} if event_schema.get("persistent") else {}),
             "parameter_fields": parameter_fields,
             "default_event": {
                 "id": f"{effect.effect_id}_1", "event_type": kind, "target": effect.owner,

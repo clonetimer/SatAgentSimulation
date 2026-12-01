@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from components.power_sink.installed import MODES, installed_load
 from components.pdu.branch_limits import branch_limits
+from components.pdu.recovery import recovery_policy
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 from subsystems.event_severity import event_severity, scale_parameter_effects
@@ -60,6 +61,64 @@ def _event_window(event: Mapping[str, Any]) -> tuple[float, float | None]:
     return start, None
 
 
+def eps_fault_specs(fault_events, persistent_end_s):
+    from subsystems.eps.faults import build_fault_event_specs, default_fault_scenarios
+
+    fault_specs: list[dict[str, Any]] = []
+    for index, event in enumerate(fault_events):
+        start_s, end_s = _event_window(event)
+        severity = event_severity(event)
+        generated = build_fault_event_specs(default_fault_scenarios()["combined_eps_fault"])
+        for item in generated:
+            row = dict(item)
+            row["effects"] = scale_parameter_effects(tuple(row.get("effects", ())), severity)
+            row["severity"] = 1.0
+            row["requested_severity"] = severity
+            is_start = row.get("phase") == "start"
+            stop_s = end_s if end_s is not None else persistent_end_s
+            if not is_start and stop_s is None:
+                continue
+            row["time_s"] = start_s if is_start else stop_s
+            if index:
+                row["event_name"] = f"{row['event_name']}.{index}"
+            row["fault_event_id"] = event.get("id")
+            fault_specs.append(row)
+    return tuple(fault_specs)
+
+
+def eps_configuration(values, duration_s, step_s):
+    from subsystems.eps.schemas import EPSBasiliskConfig
+
+    return EPSBasiliskConfig(
+        duration_s=duration_s,
+        step_s=step_s,
+        battery_capacity_wh=float(values.get("battery_capacity_wh", 160.0)),
+        initial_soc=float(values.get("initial_soc", 0.62)),
+        battery_charge_efficiency=float(values.get("battery_charge_efficiency", 1)),
+        battery_discharge_efficiency=float(values.get("battery_discharge_efficiency", 1)),
+        battery_max_charge_power_w=values.get("battery_max_charge_power_w"),
+        battery_max_discharge_power_w=values.get("battery_max_discharge_power_w"),
+        min_soc=float(values.get("min_soc", 0)), max_soc=float(values.get("max_soc", 1)),
+        solar_power_w=float(values.get("solar_power_w", 95.0)),
+        solar_efficiency=float(values.get("solar_efficiency", 0.25)),
+        use_simple_solar_panel=bool(values.get("use_simple_solar_panel", True)),
+        bus_power_w=float(values.get("bus_power_w", 18.0)),
+        payload_power_w=float(values.get("payload_power_w", 38.0)),
+        adcs_power_w=float(values.get("adcs_power_w", 20.0)),
+        comm_power_w=float(values.get("comm_power_w", 12.0)),
+        heater_power_w=float(values.get("heater_power_w", 0.0)),
+        payload_min_soc=float(values.get("payload_min_soc", 0.55)),
+        comm_min_soc=float(values.get("comm_min_soc", 0.50)),
+        heater_min_soc=float(values.get("heater_min_soc", 0.30)),
+        adcs_min_soc=float(values.get("adcs_min_soc", 0.20)),
+        recovery_soc=float(values.get("recovery_soc", 0.65)),
+        pdu_recovery_policy=recovery_policy(values),
+        pdu_branch_power_limits_w=branch_limits(values, "pdu_branch_power_limits_w", installed=True),
+        installed_power_load=installed_load(values),
+        installed_power_mode=values.get("power_sink_mode", "standby"),
+    )
+
+
 class EpsUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
     fault_effects = ("generation_storage_distribution_failure",)
@@ -76,7 +135,6 @@ class EpsUnifiedNativeAdapter:
             if _sim(spec, key, default) <= 0:
                 issues.append(ValidationIssue("error", f"$.simulation.{key}", "must be positive", "range"))
         values = _values(spec)
-        from components.pdu.recovery import recovery_policy
         try:
             recovery_policy(values)
         except ValueError as error:
@@ -115,57 +173,16 @@ class EpsUnifiedNativeAdapter:
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
         from subsystems.eps.degradation import build_degradation_update_specs, default_degradation_scenarios
-        from subsystems.eps.faults import build_fault_event_specs, default_fault_scenarios
         from subsystems.eps.runner import battery_power_trace, run_eps_basilisk_scenario
-        from subsystems.eps.schemas import EPSBasiliskConfig
         from subsystems.runtime_injection import runtime_injection_evidence
-        from components.pdu.recovery import recovery_policy
 
-        values = _values(spec)
-        config = EPSBasiliskConfig(
-            duration_s=max(_sim(spec, "duration_s", 120.0), 0.1),
-            step_s=max(_sim(spec, "step_s", 1.0), 1e-4),
-            battery_capacity_wh=float(values.get("battery_capacity_wh", 160.0)),
-            initial_soc=float(values.get("initial_soc", 0.62)),
-            battery_charge_efficiency=float(values.get("battery_charge_efficiency", 1)),
-            battery_discharge_efficiency=float(values.get("battery_discharge_efficiency", 1)),
-            battery_max_charge_power_w=values.get("battery_max_charge_power_w"),
-            battery_max_discharge_power_w=values.get("battery_max_discharge_power_w"),
-            min_soc=float(values.get("min_soc", 0)), max_soc=float(values.get("max_soc", 1)),
-            solar_power_w=float(values.get("solar_power_w", 95.0)),
-            solar_efficiency=float(values.get("solar_efficiency", 0.25)),
-            use_simple_solar_panel=bool(values.get("use_simple_solar_panel", True)),
-            bus_power_w=float(values.get("bus_power_w", 18.0)),
-            payload_power_w=float(values.get("payload_power_w", 38.0)),
-            adcs_power_w=float(values.get("adcs_power_w", 20.0)),
-            comm_power_w=float(values.get("comm_power_w", 12.0)),
-            heater_power_w=float(values.get("heater_power_w", 0.0)),
-            payload_min_soc=float(values.get("payload_min_soc", 0.55)),
-            comm_min_soc=float(values.get("comm_min_soc", 0.50)),
-            heater_min_soc=float(values.get("heater_min_soc", 0.30)),
-            adcs_min_soc=float(values.get("adcs_min_soc", 0.20)),
-            recovery_soc=float(values.get("recovery_soc", 0.65)),
-            pdu_recovery_policy=recovery_policy(values),
-            pdu_branch_power_limits_w=branch_limits(values, "pdu_branch_power_limits_w", installed=True),
-            installed_power_load=installed_load(values),
-            installed_power_mode=values.get("power_sink_mode", "standby"),
-        )
+        config = eps_configuration(_values(spec), max(_sim(spec, "duration_s", 120.0), 0.1),
+                                   max(_sim(spec, "step_s", 1.0), 1e-4))
         outputs = _mapping(spec.get("outputs"))
         telemetry_streams = tuple(item for item in (outputs.get("telemetry_streams") or ()) if isinstance(item, Mapping))
         fault_events = _event_rows(spec, "fault")
         degradation_events = _event_rows(spec, "degradation")
-        fault_specs: list[dict[str, Any]] = []
-        for event in fault_events:
-            start_s, end_s = _event_window(event)
-            severity = event_severity(event)
-            generated = build_fault_event_specs(default_fault_scenarios()["combined_eps_fault"])
-            for item in generated:
-                row = dict(item)
-                row["effects"] = scale_parameter_effects(tuple(row.get("effects", ())), severity)
-                row["severity"] = 1.0
-                row["requested_severity"] = severity
-                row["time_s"] = start_s if row.get("phase") == "start" else (end_s if end_s is not None else config.duration_s + config.step_s)
-                fault_specs.append(row)
+        fault_specs = eps_fault_specs(fault_events, config.duration_s + config.step_s)
         degradation_specs: list[dict[str, Any]] = []
         for event in degradation_events:
             start_s, _ = _event_window(event)

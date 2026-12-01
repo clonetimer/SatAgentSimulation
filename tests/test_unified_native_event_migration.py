@@ -13,6 +13,18 @@ ADCS_ID = "subsystem.adcs_unified_native.v1"
 WHOLE_ID = "whole_spacecraft.unified_native.v1"
 
 
+def test_native_event_status_includes_the_exact_end_tick() -> None:
+    pytest.importorskip("Basilisk")
+    from sat_sim.bsk_engine.project_native_modules import _active
+
+    event = BSKEventSpec("gyro", "fault", "gyro_bias_step", "adcs", start_s=61.0, end_s=63.0)
+
+    assert _active((event,), 60_999_999_999) == []
+    assert _active((event,), 61_000_000_000) == [event]
+    assert _active((event,), 63_000_000_000) == [event]
+    assert _active((event,), 63_000_000_001) == []
+
+
 def test_active_event_ratio_distinguishes_nominal_and_active_defaults() -> None:
     event = BSKEventSpec(
         event_id="solar_default",

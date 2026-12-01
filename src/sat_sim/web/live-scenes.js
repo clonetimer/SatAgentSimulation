@@ -1,5 +1,77 @@
 'use strict';
-function renderConfigurationRows(rows,heading,assembly){
+function studioArchiveHref(continuous,sessionId){
+  if(!document.documentElement.hasAttribute('data-lite-workbench'))
+    return continuous?'/#view=continuous':'/#view=interactive';
+  return '/assets/lite-archive.html'+(sessionId?'?session='+encodeURIComponent(sessionId):'');
+}
+function renderPlannedFaults(faults,continuous=false){
+  if(!faults?.length)return null;
+  const section=document.createElement('section'),heading=document.createElement('h3'),list=document.createElement('ul');
+  heading.textContent='本次故障事件';
+  for(const {label,effect,readings=[],start_s,end_s,command_id} of faults){
+    const item=document.createElement('li');
+    item.textContent=[command_id?'运行中注入 · '+(label||effect):label||effect,...readings,start_s+' s 起，'+
+      (end_s==null?(continuous?'持续至会话结束':'持续至仿真结束'):end_s+' s 结束')].join(' · ');
+    list.append(item);
+  }
+  section.append(heading,list);
+  return section;
+}
+const previewSubsystemNames={
+  adcs:'姿态控制分系统',eps:'电源分系统',propulsion:'推进分系统',
+  thermal:'热控分系统',payload:'载荷分系统',comm_data:'通信与数据管理分系统'
+};
+const previewDevices=[
+  ['reaction_wheel','反作用轮',/^rw_/],
+  ['cmg','控制力矩陀螺',/^cmg_/],
+  ['imu','惯性测量单元',/^(imu_|gyro_base_noise_)/],
+  ['star_tracker','星敏感器',/^star_tracker_/],
+  ['sun_sensor','太阳敏感器',/^sun_sensor_/],
+  ['magnetometer','磁强计',/^magnetometer_/],
+  ['mtb','磁力矩器',/^magnetic_bar_/],
+  ['thruster','推力器',/^propulsion_(?:thruster_\d+_|valve_|thrust_|isp_s$)/],
+  ['fuel_tank','燃料贮箱',/^(tank_|propulsion_tank_|propulsion_initial_propellant_|initial_propellant_)/],
+  ['battery','蓄电池',/^(battery_(?!heater_)|(?:min|max|initial)_soc$)/],
+  ['solar_panel','太阳电池阵',/^solar_/],
+  ['pdu','配电单元',/^(pdu_|(?:adcs|comm|payload|heater)_min_soc$)/],
+  ['power_sink','功率负载',/^power_sink_/],
+  ['heater','加热器',/^(battery_heater_|heater_(?!min_soc$))/],
+  ['radiator','散热器',/^(payload_)?radiator_/],
+  ['thermal_node','热节点',/^(bus_thermal_capacity_|payload_(thermal_|surface_area_|specific_heat_))/],
+  ['payload_sensor','载荷传感器',/^payload_sensor_/],
+  ['payload','载荷仪器',/^payload_(warmup_|mode_transition_|observation_limit_|standby_power_|max_pointing_error_|data_rate_)/],
+  ['antenna','天线',/^(spacecraft_antenna_|rf_(antenna_|peak_gain_|half_power_beamwidth_|max_pointing_loss_))/],
+  ['ground_station','地面站',/^rf_(station_|ground_|min_elevation_|max_range_)/],
+  ['transmitter','发射机',/^rf_(modcod_|transmitter_|max_tx_power_|max_rate_|gain_db$|efficiency$|standby_power_|input_power_|available_power_)/],
+  ['link_budget','星地通信链路预算',/^rf_(freq_|raw_rate_|rx_gain_|misc_loss_|noise_temp_|downlink_eff$|required_)/],
+  ['data_queue','数据队列',/^storage_queue_/],
+  ['onboard_storage','星上存储',/^(storage_|initial_storage_)/],
+];
+const previewSubsystemRules=[
+  ['adcs',/^(adcs_|attitude_sensor_|active_attitude_|controller_|fusion_|reference_mrp_|navigation_|magnetic_unloading_|installed_(?:imus|star_trackers|sun_sensors|magnetometers)$)/],
+  ['eps',/^(eps_|bus_power_|min_operational_soc$)/],
+  ['thermal',/^(thermal_|initial_.*temp_|(?:comm|propulsion)_(?:thermal_|specific_heat_|radiating_area_|emissivity|absorptivity|min_temp_|max_temp_|structure_conductance_))/],
+  ['propulsion',/^(propulsion_|burn_|pulse_schedule$)/],
+  ['comm_data',/^(comm_|downlink_|link_|rf_)/],
+  ['payload',/^payload_/],
+];
+function configurationParameterGroup(row,scope){
+  const component=scope?.match(/^component\.([^.]+)/)?.[1];
+  const subsystem=scope?.match(/^subsystem\.([^.]+)/)?.[1].replace(/_unified_native$/,'');
+  const key=row.key.replace(/^second_/,'');
+  if(component){
+    const title=previewDevices.find(([id])=>id===component)?.[1]??row.device??'单机通用参数';
+    return ['单机',title];
+  }
+  if(row.level==='总体'||(scope?.startsWith('whole_spacecraft')&&/^(initial_body_rate_|simulation_seed$)/.test(row.key)))
+    return ['总体','整星'];
+  const device=previewDevices.find(([,title])=>title===row.device)??previewDevices.find(([, ,pattern])=>pattern.test(key));
+  if(device||row.device)return ['单机',device?.[1]??row.device];
+  const owner=subsystem??previewSubsystemRules.find(([,pattern])=>pattern.test(key))?.[0];
+  if(!owner&&row.level==='单机')return ['单机','单机通用参数'];
+  return ['分系统',previewSubsystemNames[owner]??'分系统通用参数'];
+}
+function renderConfigurationRows(rows,heading,assembly,scope){
   const make=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
   const sourceLabels={default:'默认值',inherited:'沿用单机值',override:'整星覆盖值',
     mixed:'沿用单机值及整星覆盖值',linked:'配置联动值'};
@@ -16,18 +88,41 @@ function renderConfigurationRows(rows,heading,assembly){
   }
   const preview=make('section');preview.className='configuration-preview';
   preview.append(make('h3',heading));
-  for(const level of ['总体','分系统','单机']){
-    const entries=rows.filter(row=>row.level===level).sort((a,b)=>compare(a.name,b.name));
-    const modified=entries.filter(row=>row.source!=='default'),defaults=entries.filter(row=>row.source==='default');
-    const section=make('section');section.dataset.configurationLevel=level;
-    section.append(make('h4',level));
+  function appendRows(section,entries){
+    const sorted=[...entries].sort((a,b)=>compare(a.name,b.name));
+    const priority={override:0,mixed:0,inherited:1,linked:2};
+    const modified=sorted.filter(row=>row.source!=='default').sort((a,b)=>priority[a.source]-priority[b.source]);
+    const defaults=sorted.filter(row=>row.source==='default');
     if(modified.length)section.append(list(modified));
     if(defaults.length){
       const detail=make('details');
       detail.append(make('summary','默认值（'+defaults.length+' 项）'),list(defaults));section.append(detail);
     }
-    if(level==='单机'&&assembly?.childElementCount){
-      const detail=make('details');detail.append(make('summary','反作用轮安装几何'),assembly);section.append(detail);
+  }
+  const groups=new Map([['总体',new Map()],['分系统',new Map()],['单机',new Map()]]);
+  for(const row of rows){
+    const [level,title]=configurationParameterGroup(row,scope),group=groups.get(level);
+    if(!group.has(title))group.set(title,[]);
+    group.get(title).push(row);
+  }
+  const units=groups.get('单机');
+  if(assembly?.childElementCount&&!units.has('反作用轮'))units.set('反作用轮',[]);
+  for(const [level,title] of [['总体','整星'],['分系统','分系统'],['单机','单机']]){
+    const group=groups.get(level);
+    if(!group.size)continue;
+    const count=[...group.values()].reduce((sum,entries)=>sum+entries.length,0);
+    const section=make('details');section.dataset.configurationLevel=level;
+    section.append(make('summary',title+'（'+count+' 项）'));
+    if(level==='总体')appendRows(section,group.get('整星'));
+    else for(const name of [...group.keys()].sort(compare)){
+      const entries=group.get(name),detail=make('details');
+      detail.className='configuration-preview-group';
+      detail.append(make('summary',name+'（'+entries.length+' 项）'));
+      appendRows(detail,entries);
+      if(name==='反作用轮'&&assembly?.childElementCount){
+        const geometry=make('details');geometry.append(make('summary','反作用轮安装几何'),assembly);detail.append(geometry);
+      }
+      section.append(detail);
     }
     preview.append(section);
   }
@@ -113,7 +208,8 @@ function liveScenes(objectId,params={}){
   if(whole||objectId==='subsystem.comm_data'){
     if(whole)add('下传与星上存储','downlink',wholeDownlinkFields,'','通信与数据管理');
     add('星上存储 · 已用容量','storage',whole?['data.storage_bits','data.storage_capacity_bits']:['comm_data.storage_level_bits','comm_data.storage_capacity_bits'],'bit','通信与数据管理');
-    add('数传 · '+(whole?'下行速率':'发射机波特率'),'trend',[whole?'comm.downlink_rate_bps':'comm_data.transmitter_baud_bps'],'bit/s','通信与数据管理');
+    add('数传 · '+(whole?'下行速率':'下行读出速率（读出为负）'),'trend',
+      [whole?'comm.downlink_rate_bps':'comm_data.transmitter_storage_node_baud_bps'],'bit/s','通信与数据管理');
   }
   if(whole){
     add('载荷观测与写入','observation',wholeObservationFields,'','载荷');
@@ -145,6 +241,7 @@ function liveScenes(objectId,params={}){
     add('散热器排热','trend',['thermal.radiator.heat_reject_w'],'W');
   }
   if(objectId==='subsystem.payload'){
+    add('载荷 · 数据生成率','trend',['payload.source_native.generated_bps'],'bit/s');
     add('载荷 · 累计生成数据','trend',['payload.source_native.cumulative_data_bits'],'bit');
     add('载荷 · 实际功耗','trend',['payload.source_native.power_w'],'W');
   }

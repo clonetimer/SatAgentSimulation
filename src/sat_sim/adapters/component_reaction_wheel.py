@@ -302,7 +302,8 @@ class ReactionWheelAdapter:
                       }},
         )
 
-    def reference_samples(self, spec: Mapping[str, Any], *, continuous: bool = False, command_override=None):
+    def reference_samples(self, spec: Mapping[str, Any], *, continuous: bool = False, command_override=None,
+                          injected_faults=()):
         """Advance the reference model one record at a time, preserving wheel state."""
         from components.reaction_wheel.degradation import ReactionWheelDegradation
         from components.reaction_wheel.degradation import apply_reaction_wheel_degradation
@@ -335,6 +336,8 @@ class ReactionWheelAdapter:
         constraints = self._normalized_constraints(spec)
         torque_profile = self._torque_profile(params, duration_s, sample_s, num_wheels, continuous=continuous)
 
+        def active_faults_at(time_s):
+            return self._active_faults(faults, time_s) + self._active_faults(injected_faults, time_s)
 
         lagged = [0.0] * num_wheels
         last_drive_time = 0.0
@@ -358,7 +361,7 @@ class ReactionWheelAdapter:
                 lagged[i] += alpha * (target - lagged[i])
                 torque[i] = lagged[i]
             last_drive_time = time_s
-            active_faults = self._active_faults(faults, time_s)
+            active_faults = active_faults_at(time_s)
             active_constraints = self._active_faults(constraints, time_s)
             for fault in active_faults:
                 idx = self._fault_wheel_index(fault, num_wheels)
@@ -367,8 +370,11 @@ class ReactionWheelAdapter:
                 if ftype == "rw_jamming":
                     torque[idx] = 0.0
                 elif ftype == "rw_motor_failure":
+                    options = fault.get("parameters")
+                    options = options if isinstance(options, Mapping) else {}
+                    ratio = float(options.get("remaining_torque_ratio", 1.0 - 0.8 * mag))
                     torques = list(eff.max_motor_torque_nm)
-                    torques[idx] = max(0.0, torques[idx] * (1.0 - 0.8 * mag))
+                    torques[idx] *= max(0.0, min(1.0, ratio))
                     eff = replace(eff, max_motor_torque_nm=tuple(torques))
             for constraint in active_constraints:
                 idx = self._fault_wheel_index(constraint, num_wheels)
@@ -405,6 +411,8 @@ class ReactionWheelAdapter:
                 "adcs.reaction_wheel.damping_nms_0": eff.damping_nms[0],
                 "label.health_state": "fault_active" if fault_active else ("degraded" if degradation else "nominal"),
                 "label.fault_active": bool(fault_active),
+                "event.active_fault_ids": [str(fault["fault_id"]) for fault in active_faults_at(time_s)
+                                           if fault.get("fault_id")],
                 "label.degradation_active": bool(degradation),
                 "label.constraint_active": bool(constraint_active),
             }
@@ -414,10 +422,24 @@ class ReactionWheelAdapter:
                 row[f"adcs.reaction_wheel.applied_torque_nm_{i}"] = applied[i]
             return row
 
+        def clamp_jammed_wheels(time_s: float) -> None:
+            nonlocal state
+            jammed = {
+                self._fault_wheel_index(fault, num_wheels)
+                for fault in active_faults_at(time_s)
+                if fault.get("fault_type") == "rw_jamming"
+            }
+            if jammed:
+                state = ReactionWheelState(tuple(
+                    0.0 if index in jammed else speed
+                    for index, speed in enumerate(state.wheel_speeds_rad_s)
+                ))
+
         initial_command = torque_profile[0] if torque_profile else tuple(0.0 for _ in range(num_wheels))
         if command_override is not None:
             initial_command = command_override(initial_command)
         initial_eff, initial_applied, initial_fault_active, initial_constraint_active = effective_config_and_torque(0.0, initial_command)
+        clamp_jammed_wheels(0.0)
         yield make_row(0.0, 0, initial_command, initial_applied, initial_eff, initial_fault_active, initial_constraint_active), False
 
         t = 0.0
@@ -427,14 +449,7 @@ class ReactionWheelAdapter:
             command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else tuple(0.0 for _ in range(num_wheels))
             if command_override is not None:
                 command = command_override(command)
-            eff, applied, fault_active, constraint_active = effective_config_and_torque(t, command)
-            # A jamming fault clamps the wheel speed to zero while active.
-            if fault_active:
-                speeds = list(state.wheel_speeds_rad_s)
-                for fault in self._active_faults(faults, t):
-                    if str(fault.get("fault_type")) == "rw_jamming":
-                        speeds[self._fault_wheel_index(fault, num_wheels)] = 0.0
-                state = ReactionWheelState(tuple(speeds))
+            eff, applied, _, _ = effective_config_and_torque(t, command)
             state = step_wheel_speed(state, applied, eff, dt, coulomb_nm=params.get("rw_coulomb_friction_nm", 0))
             # Enforce the configured physical speed limit.  Reaching the limit is
             # an operational constraint activation, not a hardware fault.
@@ -449,6 +464,7 @@ class ReactionWheelAdapter:
             if command_override is not None:
                 next_command = command_override(next_command)
             next_eff, next_applied, next_fault_active, next_constraint_active = effective_config_and_torque(t, next_command)
+            clamp_jammed_wheels(t)
             yield make_row(t, sample_index, next_command, next_applied, next_eff, next_fault_active, next_constraint_active), hit_speed_limit
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
@@ -627,6 +643,9 @@ if __name__ == "__main__":
 
     @staticmethod
     def _fault_wheel_index(fault: Mapping[str, Any], count: int) -> int:
+        parameters = fault.get("parameters")
+        if isinstance(parameters, Mapping) and parameters.get("wheel_index") is not None:
+            return max(0, min(count - 1, int(parameters["wheel_index"])))
         text = str(fault.get("target") or fault.get("target_id") or "rw_0")
         idx = 0
         for token in reversed(text.replace("-", "_").split("_")):

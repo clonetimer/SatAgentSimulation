@@ -65,6 +65,29 @@ class CommandCatalog:
                     units={str(key): str(value) for key, value in raw["units"].items()},
                     effect_fields=tuple(str(value) for value in raw["effect_fields"]),
                 ))
+        from .sampled_component_runtime import SAMPLED_ADAPTERS, sampled_fault_target, sampled_fault_templates
+
+        for capability_id in SAMPLED_ADAPTERS:
+            effects = sampled_fault_templates(capability_id)
+            if not effects:
+                continue
+            target = sampled_fault_target(capability_id)
+            contracts.append(CommandContract(
+                operation=target + ".temporary.fault.inject",
+                target=target,
+                required_role=ActorRole("fault_operator"),
+                parameter_schema={
+                    "type": "object", "additionalProperties": False, "required": ["effect", "duration_s"],
+                    "properties": {
+                        "effect": {"type": "string", "enum": list(effects)},
+                        "duration_s": {"type": "number", "minimum": 1, "maximum": 86400},
+                        "magnitude": {"type": "number", "minimum": 0, "maximum": 1},
+                        "fault_parameters": {"type": "object"},
+                    },
+                },
+                units={"duration_s": "s"},
+                effect_fields=("label.fault_active", "event.active_fault_ids"),
+            ))
         return cls(tuple(contracts))
 
     @classmethod

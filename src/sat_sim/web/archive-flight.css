@@ -30,6 +30,13 @@
   .archive-flight :is(.live-earth,.live-attitude-3d){min-height:230px}
 }
 sat-archive-replay [data-source]{font-size:.8rem;overflow-wrap:anywhere;margin:6px 0;color:var(--muted,#566d7b)}
+.archive-fault-events{margin-block:8px;min-width:0}
+.archive-fault-events h3{margin:0 0 4px;font-size:1rem}
+.archive-fault-events ol{list-style:none;padding:0;margin:0}
+.archive-fault-events li{padding:8px 0;border-bottom:1px solid #d9e5e9;overflow-wrap:anywhere}
+.archive-fault-events li p{margin:3px 0;font-size:.83rem;color:#3a5665}
+.archive-fault-events li button{padding:4px 8px;font-size:.83rem}
+sat-archive-replay pre.archive-fault-frame{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:8px 10px;background:#f0f6f7;border-radius:5px}
 .archive-window-controls{display:flex;gap:6px 12px;align-items:end;flex-wrap:wrap;margin:8px 0}
 .archive-window-controls label{display:grid;gap:3px;white-space:nowrap;font-size:.83rem;min-width:0}
 .archive-window-controls input{width:8rem;max-width:100%}

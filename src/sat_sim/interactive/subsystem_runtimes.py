@@ -1,18 +1,111 @@
 """Persistent runtimes for the focused EPS and Comm/Data main capabilities."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import replace
 from typing import Any
 
 from .models import Telecommand
 
 
+class NativeFaultSchedule:
+    def __init__(self, specs=()):
+        self.specs = specs
+        self.active = {}
+        self.records = deque()
+        self.temporary = None
+        self.event_ids = {row["event_name"]: row.get("fault_event_id") for row in specs}
+
+    def attach(self, context):
+        if self.specs:
+            self._register(context, self.specs)
+
+    @staticmethod
+    def _register(context, specs):
+        from subsystems.runtime_injection import attach_fault_runtime_events, partition_direct_runtime_specs_with_scope
+
+        supported, unsupported, out_of_scope = partition_direct_runtime_specs_with_scope(context, specs)
+        if unsupported or out_of_scope or len(supported) != len(specs):
+            raise ValueError("当前分系统配置不支持所选故障的全部作用项")
+        return attach_fault_runtime_events(context, specs)
+
+    def inject(self, context, command, start_s, config, continuous, compile_fault):
+        if context is None:
+            raise ValueError("分系统尚未启动")
+        end_s = round(start_s + command.parameters["duration_s"], 9)
+        if end_s - start_s <= config.step_s:
+            raise ValueError("故障持续时间须大于积分步长")
+        if not continuous and end_s > config.duration_s + 1e-9:
+            raise ValueError("故障结束时刻超过限时会话时长")
+        if self.temporary is not None:
+            raise ValueError("上一条临时故障尚未解除")
+        pending_starts = [row["time_s"] for row in self.specs if row["phase"] == "start"]
+        pending_ends = [row["time_s"] for row in self.specs if row["phase"] == "end"]
+        for start, end in zip(sorted(set(pending_starts)),
+                              [*sorted(set(pending_ends)), float("inf")]):
+            if start <= end_s and end >= start_s:
+                raise ValueError("临时故障与预设故障时间重叠")
+        specs = compile_fault([{**command.parameters, "start_s": start_s, "end_s": end_s}], None)
+        if context.subsystem == "propulsion":
+            specs = tuple(row for row in specs if row["component"] == "thruster")
+        prefix = "interactive:" + command.command_id
+        specs = tuple({**row, "event_name": prefix + "." + row["event_name"]} for row in specs)
+        names = self._register(context, specs)
+        self.event_ids.update((row["event_name"], prefix) for row in specs)
+        self.temporary = (prefix, end_s, names)
+
+    def start_batch(self, context):
+        if self.specs or self.temporary:
+            records = context.base_parameters.get("runtime_injection_records", [])
+            self.records.extend(records)
+            records.clear()
+
+    def fields_at(self, time_s, legacy_active=False):
+        # Basilisk checks timed events after recording the frame at the same time.
+        while self.records and self.records[0].time_s < time_s - 1e-9:
+            event = self.records.popleft()
+            key = (event.scenario, event.component, event.target_id)
+            if not event.applied_to_basilisk:
+                raise RuntimeError(f"分系统故障未生效: {event.event_name}")
+            if event.phase == "start":
+                self.active[key] = event.event_name
+            else:
+                self.active.pop(key, None)
+        return {
+            "label.fault_active": bool(self.active) or legacy_active,
+            "event.active_fault_ids": list(dict.fromkeys(
+                event_id for name in self.active.values() if (event_id := self.event_ids.get(name))
+            )),
+        }
+
+    def retire(self, context, stop_time_s):
+        if self.temporary is None or stop_time_s <= self.temporary[1] + 1e-9:
+            return
+        prefix, _, names = self.temporary
+        if any(name.startswith(prefix + ".") for name in self.active.values()) or self.records:
+            return
+        for name in names:
+            context.simulation.eventMap.pop(name, None)
+        for name in tuple(self.event_ids):
+            if name.startswith(prefix + "."):
+                del self.event_ids[name]
+        params = context.base_parameters
+        params["registered_fault_runtime_events"] = tuple(
+            name for name in params["registered_fault_runtime_events"] if name not in names
+        )
+        params["fault_event_specs"] = tuple(
+            row for row in params["fault_event_specs"] if not row["event_name"].startswith(prefix + ".")
+        )
+        self.temporary = None
+
+
 class EpsPersistentRuntime:
     capability_id = "subsystem.eps.unified_native.v1"
 
-    def __init__(self, config: Any, *, continuous: bool = False) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=()) -> None:
         self.config = config
         self.continuous = continuous
+        self._faults = NativeFaultSchedule(fault_specs)
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -32,11 +125,12 @@ class EpsPersistentRuntime:
         from subsystems.eps.builder import build_eps_basilisk_sim
 
         self._ctx = build_eps_basilisk_sim(self.config)
+        self._faults.attach(self._ctx)
         self._ctx.simulation.InitializeSimulation()
         self._macros = macros
 
     @staticmethod
-    def _public(row: Any, fault_active: bool) -> dict[str, Any]:
+    def _public(row: Any) -> dict[str, Any]:
         return {
             "time_s": row.time_s,
             "eps.battery_storage_j": row.battery_storage_j,
@@ -51,7 +145,6 @@ class EpsPersistentRuntime:
             "eps.net_power_w": row.net_power_w,
             "eps.load_shed_active": row.load_shed_active,
             "eps.shed_reason": row.shed_reason,
-            "label.fault_active": fault_active,
         }
 
     def advance_to(self, stop_time_s: float) -> tuple[dict[str, Any], ...]:
@@ -65,7 +158,10 @@ class EpsPersistentRuntime:
         from subsystems.eps.runner import _eps_rows_from_recorders
 
         rows = _eps_rows_from_recorders(self._ctx.recorders, self.config, self._ctx.modules["pdu"])
-        self._pending_delta = tuple(self._public(row, self._fault_active) for row in rows[self._emitted:])
+        self._faults.start_batch(self._ctx)
+        self._pending_delta = tuple({**self._public(row), **self._faults.fields_at(row.time_s, self._fault_active)}
+                                    for row in rows[self._emitted:])
+        self._faults.retire(self._ctx, stop_time_s)
         if self.continuous:
             for recorder in self._ctx.recorders.values():
                 recorder.clear()
@@ -94,7 +190,15 @@ class EpsPersistentRuntime:
                 )
             else:
                 pdu.config = replace(pdu.config, payload_min_soc=0.0, comm_min_soc=0.0, heater_min_soc=0.0, adcs_min_soc=0.0)
+        elif command.operation == "eps.temporary.fault.inject":
+            from sat_sim.adapters.subsystem_eps_unified_native import eps_fault_specs
+
+            if self._fault_active:
+                raise ValueError("当前有持续故障")
+            self._faults.inject(self._ctx, command, self._time_s, self.config, self.continuous, eps_fault_specs)
         elif command.operation == "eps.fault.inject":
+            if self._faults.temporary:
+                raise ValueError("上一条临时故障尚未解除")
             severity = max(0.0, min(float(params["severity"]), 1.0))
             if params["fault_id"] == "battery_capacity_loss":
                 self._ctx.modules["battery"].storageCapacity = float(self.config.battery_capacity_wh) * 3600.0 * (1.0 - severity)
@@ -126,9 +230,10 @@ class EpsPersistentRuntime:
 class CommDataPersistentRuntime:
     capability_id = "subsystem.comm_data.unified_native.v1"
 
-    def __init__(self, config: Any, *, continuous: bool = False) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=()) -> None:
         self.config = config
         self.continuous = continuous
+        self._faults = NativeFaultSchedule(fault_specs)
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -149,11 +254,12 @@ class CommDataPersistentRuntime:
         from subsystems.comm_data.builder import build_comm_data_basilisk_sim
 
         self._ctx = build_comm_data_basilisk_sim(self.config)
+        self._faults.attach(self._ctx)
         self._ctx.simulation.InitializeSimulation()
         self._macros = macros
 
     @staticmethod
-    def _public(row: Any, fault_active: bool) -> dict[str, Any]:
+    def _public(row: Any) -> dict[str, Any]:
         return {
             "time_s": row.time_s,
             **row.radio,
@@ -163,7 +269,6 @@ class CommDataPersistentRuntime:
             "comm_data.transmitter_baud_bps": row.transmitter_baud_bps,
             "comm_data.native_storage_drain_enabled": row.native_storage_drain_enabled,
             "comm_data.transmitter_storage_node_baud_bps": row.transmitter_storage_node_baud_bps,
-            "label.fault_active": fault_active,
         }
 
     def advance_to(self, stop_time_s: float) -> tuple[dict[str, Any], ...]:
@@ -184,7 +289,10 @@ class CommDataPersistentRuntime:
 
         transmitter_baud = float(self._ctx.base_parameters["transmitter_storage_node_baud_bps"])
         rows = _comm_rows_from_recorders(self._ctx.recorders, self.config, transmitter_baud)
-        self._pending_delta = tuple(self._public(row, self._fault_active) for row in rows[self._emitted:])
+        self._faults.start_batch(self._ctx)
+        self._pending_delta = tuple({**self._public(row), **self._faults.fields_at(row.time_s, self._fault_active)}
+                                    for row in rows[self._emitted:])
+        self._faults.retire(self._ctx, stop_time_s)
         if self.continuous:
             for recorder in self._ctx.recorders.values():
                 recorder.clear()
@@ -227,7 +335,15 @@ class CommDataPersistentRuntime:
             startup = self._ctx.modules.get("transmitter_startup")
             if startup is not None:
                 startup.requested = startup.drain_enabled = enabled
+        elif command.operation == "comm_data.temporary.fault.inject":
+            from sat_sim.adapters.subsystem_comm_data_unified_native import comm_data_fault_specs
+
+            if self._fault_active:
+                raise ValueError("当前有持续故障")
+            self._faults.inject(self._ctx, command, self._time_s, self.config, self.continuous, comm_data_fault_specs)
         elif command.operation == "comm_data.fault.inject":
+            if self._faults.temporary:
+                raise ValueError("上一条临时故障尚未解除")
             self._ctx.modules["transmitter"].nodeBaudRate = 0.0
             self._fault_active = True
         else:
@@ -252,7 +368,7 @@ class CommDataPersistentRuntime:
 class PropulsionPersistentRuntime:
     capability_id = "subsystem.propulsion.unified_native.v1"
 
-    def __init__(self, spec, continuous):
+    def __init__(self, spec, continuous, fault_specs=()):
         from sat_sim.adapters.subsystem_propulsion_unified_native import PropulsionUnifiedNativeAdapter, propulsion_config
 
         issues = PropulsionUnifiedNativeAdapter().validate(spec)
@@ -263,11 +379,13 @@ class PropulsionPersistentRuntime:
         self.current_time_s = 0.
         self.ctx = None
         self.pending = ()
+        self._faults = NativeFaultSchedule(fault_specs)
 
     def prepare(self):
         from subsystems.propulsion.builder import build_propulsion_basilisk_sim
 
         self.ctx = build_propulsion_basilisk_sim(native_config=self.config)
+        self._faults.attach(self.ctx)
         self.ctx.simulation.InitializeSimulation()
 
     def advance_to(self, stop_time_s):
@@ -278,10 +396,13 @@ class PropulsionPersistentRuntime:
             raise ValueError("invalid propulsion runtime advance")
         self.ctx.simulation.ConfigureStopTime(macros.sec2nano(stop_time_s))
         self.ctx.simulation.ExecuteSimulation()
+        self._faults.start_batch(self.ctx)
         self.pending = tuple({
             "time_s": row.time_s,
             **{"propulsion." + key: value for key, value in vars(row).items() if key != "time_s"},
+            **self._faults.fields_at(row.time_s),
         } for row in propulsion_recorder_rows(self.ctx))
+        self._faults.retire(self.ctx, stop_time_s)
         for rec in self.ctx.recorders.values():
             rec.clear()
         self.current_time_s = stop_time_s
@@ -292,7 +413,11 @@ class PropulsionPersistentRuntime:
         return rows
 
     def apply_command(self, command):
-        raise ValueError("推进分系统暂未接入实时遥控指令")
+        if command.operation != "propulsion.temporary.fault.inject":
+            raise ValueError("推进分系统仅支持临时故障指令")
+        from sat_sim.adapters.subsystem_propulsion_unified_native import propulsion_fault_specs
+
+        self._faults.inject(self.ctx, command, self.current_time_s, self.config, self.continuous, propulsion_fault_specs)
 
     def abort(self):
         self.ctx = None

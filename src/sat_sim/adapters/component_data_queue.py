@@ -12,6 +12,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from components.data_queue import multi_queue
+from sat_sim.adapter_effects import sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.adapters.component_source_native_misc import (
     _degradation_fraction,
@@ -124,7 +125,7 @@ class DataQueueAdapter:
             "trace_rows": len(rows),
         }
         labels = {"run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}]}
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id, "modifiers_applied_by_adapter": True})
 
     def iter_samples(self, spec, n_steps, times):
         from dataclasses import replace
@@ -156,7 +157,7 @@ class DataQueueAdapter:
         packet_state = initialize_packet_queue(initial_queue_bits, packet_bits) if packet_bits and not configs else None
         if packet_state is not None:
             state = packet_state.queue
-        faults = _normalized_events(spec, "faults", "fault_type")
+        faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
 
         previous_time = 0.0
@@ -170,7 +171,7 @@ class DataQueueAdapter:
             degradation_active = False
             reverse_priority = False
             for event in faults:
-                if not _event_active(event, time_s):
+                if not _event_active(event, time_s, include_end=False):
                     continue
                 fault_active = True
                 effect = _event_name(event, "fault")

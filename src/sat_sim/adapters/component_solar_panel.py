@@ -11,7 +11,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import effect_parameter, runtime_effects
+from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -281,7 +281,9 @@ class SolarPanelAdapter:
             "fault_labels": [dict(f) for f in faults],
         }
         summary["physics_backend"] = "project_reference"
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id, "physics_backend": "project_reference"})
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={
+            "capability_id": self.capability_id, "physics_backend": "project_reference", "modifiers_applied_by_adapter": True,
+        })
 
     def iter_samples(self, spec, n_steps, times):
         from components.solar_panel.degradation import SolarPanelDegradation
@@ -315,10 +317,12 @@ class SolarPanelAdapter:
         )
         state = SolarPanelState(self._unit3(params.get("initial_normal_b", (1.0, 0.0, 0.0))))
         tracking = bool(params.get("enable_tracking", False))
-        faults = self._runtime_fault_payloads(spec)
+        faults = sampled_fault_view(spec, self._runtime_fault_payloads(spec))
 
 
-        def row_at(time_s: float, sample_index: int, power_w: float, shadow: float, sun_b: tuple[float, float, float], fault_multiplier: float, fault_active: bool) -> dict[str, Any]:
+        def row_at(time_s: float, sample_index: int, base_power: float, shadow: float, sun_b: tuple[float, float, float]) -> dict[str, Any]:
+            fault_multiplier, deployed, fault_active = self._fault_multipliers(faults, time_s, panel_count)
+            power_w = max(0.0, base_power * fault_multiplier)
             incidence = max(0.0, self._dot(self._unit3(state.normal_b), self._unit3(sun_b)))
             health = "fault_active" if fault_active else ("degraded" if degradation else "nominal")
             return {
@@ -336,7 +340,7 @@ class SolarPanelAdapter:
                 "eps.solar.nominal_efficiency": nominal_efficiency,
                 "eps.solar.efficiency": config.efficiency,
                 "eps.solar.panel_count": panel_count,
-                "eps.solar.deployment_fraction": deployment_fraction,
+                "eps.solar.deployment_fraction": deployment_fraction * deployed,
                 "eps.solar.incidence_cos": incidence,
                 "eps.solar.shadow_factor": shadow,
                 "eps.solar.fault_multiplier": fault_multiplier,
@@ -355,8 +359,7 @@ class SolarPanelAdapter:
         shadow = self._shadow_factor(params, t, sample_index)
         sun_b = self._sun_vector(params, sample_index)
         base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
-        multiplier, fault_active = self._fault_multiplier(faults, t)
-        yield row_at(0.0, 0, base_power * multiplier, shadow, sun_b, multiplier, fault_active)
+        yield row_at(0.0, 0, base_power, shadow, sun_b)
 
         for next_time in times:
             dt = next_time - t
@@ -366,11 +369,9 @@ class SolarPanelAdapter:
                 state, base_power = step_solar_tracking(state, config, sun_b, shadow, dt)
             else:
                 base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
-            multiplier, fault_active = self._fault_multiplier(faults, t)
-            power_w = max(0.0, base_power * multiplier)
-            t += dt
+            t = next_time
             sample_index += 1
-            yield row_at(t, sample_index, power_w, shadow, sun_b, multiplier, self._faults_active(faults, t))
+            yield row_at(t, sample_index, base_power, shadow, sun_b)
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)
@@ -471,15 +472,25 @@ if __name__ == "__main__":
         return bool(cls._active_faults(faults, time_s))
 
     @classmethod
-    def _fault_multiplier(cls, faults: Sequence[Mapping[str, Any]], time_s: float) -> tuple[float, bool]:
+    def _fault_multipliers(cls, faults: Sequence[Mapping[str, Any]], time_s: float, panel_count: int) -> tuple[float, float, bool]:
         multiplier = 1.0
+        deployed = 1.0
+        failed_panels = 0
         active = cls._active_faults(faults, time_s)
         for fault in active:
             ftype = str(fault.get("fault_type") or "")
             mag = cls._clamp01(fault.get("magnitude", 0.0))
-            if ftype in {"solar_panel_failure", "solar_panel_degradation", "deployment_failure"}:
-                multiplier *= 1.0 - mag
-        return max(0.0, multiplier), bool(active)
+            options = fault.get("parameters") or {}
+            if ftype == "solar_panel_failure":
+                if "failed_panel_count" in options:
+                    failed_panels += max(0, int(options["failed_panel_count"]))
+                else:
+                    multiplier *= 1.0 - mag
+            elif ftype == "solar_panel_degradation":
+                multiplier *= cls._clamp01(options.get("remaining_power_ratio", 1.0 - mag))
+            elif ftype == "deployment_failure":
+                deployed *= cls._clamp01(options.get("remaining_deployment_ratio", 1.0 - mag))
+        return multiplier * deployed * max(0.0, 1.0 - failed_panels / max(1, panel_count)), deployed, bool(active)
 
     @staticmethod
     def _shadow_factor(params: Mapping[str, Any], time_s: float, sample_index: int) -> float:

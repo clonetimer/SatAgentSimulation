@@ -336,6 +336,7 @@ async function openRun(id,back='archive') {
     try{catalog=await window.loadStudioModelTree()}catch{}
     if(ticket!==request)return;
     const runSignals={...standardSignals,
+      'label.fault_active':['故障生效状态',''],
       'label.thermal_hot_flag':['高温告警',''],
       'label.thermal_cold_flag':['低温告警','']};
     if(data.rows.some(r=>Number.isFinite(r['orbit.position_m_x']) && Number.isFinite(r['orbit.position_m_y']))){
@@ -391,7 +392,7 @@ async function openRun(id,back='archive') {
       'propulsion.fuel_tank.propellant_mass_kg':['剩余推进剂质量','kg'],
       'propulsion.fuel_mass_dot_kg_s':['推进剂质量变化率','kg/s'],
       'propulsion.fuel_tank.mass_rate_kg_s':['推进剂质量变化率','kg/s'],
-      'propulsion.fuel_tank.pressure_pa':['贮箱压力','Pa'],
+      'propulsion.fuel_tank.pressure_pa':[recorded.has('propulsion.fuel_tank.true_pressure_pa')?'贮箱测得压力':'贮箱压力','Pa'],
       'propulsion.propellant_used_kg':['累计推进剂消耗','kg'],
       'propulsion.thrust_force_b_x_n':['1 号推力器推力 X（星体系）','N'],
       'adcs.sensor.gyro_bias_norm_rad_s':['陀螺零偏模长','rad/s'],
@@ -612,6 +613,30 @@ function telemetryOwner(key){
     [/^data\.|^comm_data\.storage/,'星上存储'],[/^comm\.waveform\./,'调制与纠错'],[/^comm\.fec\./,'业务下传'],[/^comm\.ground_rx\./,'地面接收'],[/^comm/,'通信数传'],[/^propulsion\.fuel/,'燃料贮箱'],[/^propulsion/,'推进'],[/^payload/,'载荷']];
   return owners.find(([pattern])=>pattern.test(key))?.[1]||'运行状态';
 }
+const replayFaultEvents=document.createElement('details');
+replayFaultEvents.className='replay-fault-events';
+byId('scrub').closest('.playbar').after(replayFaultEvents);
+function renderReplayFaultEvents(){
+  const changes=[];
+  let previous=false;
+  for(const [index,row] of rows.entries()){
+    const value=row['label.fault_active'];
+    if(![0,1,false,true].includes(value))continue;
+    const active=Boolean(value);
+    if(active!==previous)changes.push({index,time:row.time_s,active});
+    previous=active;
+  }
+  replayFaultEvents.hidden=!changes.length;replayFaultEvents.open=false;
+  const summary=document.createElement('summary'),list=document.createElement('ul');
+  summary.textContent='故障事件 · '+changes.length+' 处状态变化';
+  for(const {index,time,active} of changes){
+    const item=document.createElement('li'),button=document.createElement('button');
+    button.type='button';button.textContent=Number(time.toFixed(6))+' s · '+(active?'故障生效':'故障结束');
+    button.onclick=()=>{stopPlayback();byId('scrub').value=index;draw()};
+    item.append(button);list.append(item);
+  }
+  replayFaultEvents.replaceChildren(summary,list);
+}
 function playback(points,source,identity,back,runtimeSettings={},runId=null,observation=null,attempts=[]) {
   const available=Object.keys(signals).filter(k=>points.some(p=>Number.isFinite(p[k])));
   if(!available.length){byId('notice').textContent='该运行没有本版支持显示的遥测信号。';return}
@@ -709,6 +734,7 @@ function playback(points,source,identity,back,runtimeSettings={},runId=null,obse
   }
   filterSignals();owner.onchange=()=>{filterSignals();draw()};
   byId('scrub').max=rows.length-1; byId('scrub').value=0;
+  renderReplayFaultEvents();
   byId('play').disabled=rows.length<2;
   byId('extent').textContent=rows[0].time_s.toFixed(2)+' – '+rows.at(-1).time_s.toFixed(2)+' s';
   byId('energyReplay').hidden=back==='editor' || !rows.some(r=>Number.isFinite(r['orbit.radius_m'])) ||
@@ -965,7 +991,7 @@ function readRoute() {
     if(sessionStorage.getItem('studio.live.whole_spacecraft.'+continuous))
       sessionStorage.setItem('studio.live.whole_spacecraft.monitorMode',continuous?'continuous':'limited');
     liveMonitorRequest?.abort();liveMonitorRequest=new AbortController();
-    byId('liveArchive').href=continuous?'/#view=continuous':'/#view=interactive';
+    byId('liveArchive').href=studioArchiveHref(continuous);
     show('liveWorkspace');
     mountSessionConsole(byId('liveMonitor'),{object_id:'whole_spacecraft',name_zh:'整星'},continuous,liveMonitorRequest.signal,null,{monitorOnly:true});
     return;

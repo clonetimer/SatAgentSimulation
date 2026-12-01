@@ -100,6 +100,49 @@ def comm_data_configuration(values, duration_s, step_s):
     )
 
 
+def comm_data_fault_specs(fault_events, persistent_end_s):
+    from subsystems.comm_data.faults import build_fault_event_specs, default_fault_scenarios
+    from components.fault_base import ParameterEffect
+
+    fault_specs: list[dict[str, Any]] = []
+    for index, event in enumerate(fault_events):
+        start_s, end_s = _event_window(event)
+        severity = event_severity(event)
+        rate_fault = ParameterEffect(
+            "data_rate_bps",
+            "multiply",
+            0.35,
+            "controlled transmitter data-rate loss at the native nodeBaudRate input",
+        )
+        generated = build_fault_event_specs(default_fault_scenarios()["transmitter_power_loss"])
+        for item in generated:
+            row = dict(item)
+            row["scenario"] = "transmitter_rate_loss"
+            row["event_name"] = f"transmitter_rate_loss.transmitter.{row.get('phase', 'start')}"
+            row["fault_name"] = "TransmitterDataRateLoss"
+            row["fault_type"] = "transmitter_rate_loss"
+            row["target_id"] = "transmitter.primary"
+            row["effects"] = scale_parameter_effects((rate_fault,), severity)
+            row["basilisk_mapping"] = {
+                "module": "simpleTransmitter",
+                "parameter": "data_rate_bps",
+                "injection": "module_parameter",
+            }
+            row["parameter"] = "data_rate_bps"
+            row["severity"] = 1.0
+            row["requested_severity"] = severity
+            is_start = row.get("phase") == "start"
+            stop_s = end_s if end_s is not None else persistent_end_s
+            if not is_start and stop_s is None:
+                continue
+            row["time_s"] = start_s if is_start else stop_s
+            if index:
+                row["event_name"] = f"{row['event_name']}.{index}"
+            row["fault_event_id"] = event.get("id")
+            fault_specs.append(row)
+    return tuple(fault_specs)
+
+
 class CommDataUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
     fault_effects = ("transmitter_rate_loss",)
@@ -187,7 +230,6 @@ class CommDataUnifiedNativeAdapter:
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
         from subsystems.comm_data.degradation import build_degradation_update_specs, default_degradation_scenarios
-        from subsystems.comm_data.faults import build_fault_event_specs, default_fault_scenarios
         from subsystems.comm_data.runner import run_comm_data_basilisk_scenario
         from subsystems.runtime_injection import runtime_injection_evidence
         from components.fault_base import ParameterEffect
@@ -200,35 +242,7 @@ class CommDataUnifiedNativeAdapter:
         telemetry_streams = tuple(item for item in (outputs.get("telemetry_streams") or ()) if isinstance(item, Mapping))
         fault_events = _event_rows(spec, "fault")
         degradation_events = _event_rows(spec, "degradation")
-        fault_specs: list[dict[str, Any]] = []
-        for event in fault_events:
-            start_s, end_s = _event_window(event)
-            severity = event_severity(event)
-            rate_fault = ParameterEffect(
-                "data_rate_bps",
-                "multiply",
-                0.35,
-                "controlled transmitter data-rate loss at the native nodeBaudRate input",
-            )
-            generated = build_fault_event_specs(default_fault_scenarios()["transmitter_power_loss"])
-            for item in generated:
-                row = dict(item)
-                row["scenario"] = "transmitter_rate_loss"
-                row["event_name"] = f"transmitter_rate_loss.transmitter.{row.get('phase', 'start')}"
-                row["fault_name"] = "TransmitterDataRateLoss"
-                row["fault_type"] = "transmitter_rate_loss"
-                row["target_id"] = "transmitter.primary"
-                row["effects"] = scale_parameter_effects((rate_fault,), severity)
-                row["basilisk_mapping"] = {
-                    "module": "simpleTransmitter",
-                    "parameter": "data_rate_bps",
-                    "injection": "module_parameter",
-                }
-                row["parameter"] = "data_rate_bps"
-                row["severity"] = 1.0
-                row["requested_severity"] = severity
-                row["time_s"] = start_s if row.get("phase") == "start" else (end_s if end_s is not None else config.duration_s + config.step_s)
-                fault_specs.append(row)
+        fault_specs = comm_data_fault_specs(fault_events, config.duration_s + config.step_s)
         degradation_specs: list[dict[str, Any]] = []
         for event in degradation_events:
             start_s, _ = _event_window(event)
