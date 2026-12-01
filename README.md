@@ -9,7 +9,7 @@
 不知道该读哪份文档，先看[文档地图](docs/DOC_MAP.md)。
 
 ## 怎么跑起来
-
+快速入手：下载最新 Release的压缩包，双击 `SatAgentWorkbenchLite.exe` 即可。
 先从[仓库页面](https://github.com/clonetimer/SatAgentSimulation)下载并解压源码，或使用已有克隆；在含有本 README 的项目根目录打开终端。
 
 准备 Windows x86_64 或 Linux x86_64、Python 3.12、已加入 PATH 的 uv，以及 Node.js 22/npm。首次安装和准备三维资源需要联网；当前预编译安装入口不支持 macOS 或其他架构。
