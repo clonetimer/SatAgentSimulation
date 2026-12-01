@@ -2160,7 +2160,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
       operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
       operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
-    const command={command_id:'tc-'+crypto.randomUUID(),operation,title,parameters,angles,q,
+    const command={command_id:'tc-'+randomWorkbenchId(),operation,title,parameters,angles,q,
       execute_at_sim_time_s:scheduled,state:'RECEIVED'};
     last=command;sending=true;error.textContent='';paint();
     try{
@@ -2465,7 +2465,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const fields=[...new Set([...otherFields,...spatialFields])];
     const stream_id='scene.'+obj.object_id;
     if(!fields.length)throw Error('此对象缺少可观测的实时遥测量');
-    const sid='studio-'+crypto.randomUUID();
+    const sid='studio-'+randomWorkbenchId();
     const streams=[{stream_id,fields,sample_s:sample}];
     // A missing storage counter must not invalidate the other views' frames.
     if(whole)streams.push({stream_id:stream_id+'.observation',fields:[...new Set([...wholeObservationFields,...attitudeQuaternion,...commandMonitorFields,...installedCommandFields,...autoFields,'label.fault_active','event.active_fault_ids'])],sample_s:sample});
@@ -2490,7 +2490,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     liveMissionModeKeys.forEach((key,index)=>select.add(new Option(liveMissionModes[index],key)));
     command.append(select);actions.append(command);
     button('发送模式指令',async()=>{
-      const ack=await sendCommand('tc-'+crypto.randomUUID(),'session.mode.set','whole_spacecraft',{mode:select.value});
+      const ack=await sendCommand('tc-'+randomWorkbenchId(),'session.mode.set','whole_spacecraft',{mode:select.value});
       if(!['QUEUED','ACKED'].includes(ack.state))throw Error('切换指令：'+ack.reason_code);
       error.textContent='指令已提交，可在「任务模式与执行状态」查看生效结果。';
     },command);

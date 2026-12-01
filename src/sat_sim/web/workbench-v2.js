@@ -209,7 +209,7 @@ byId('settings').onsubmit = async e => {
           spec.parameters.values.battery_capacity_wh !== form.parameters.values.battery_capacity_wh) throw new Error('校验返回的物理参数与当前输入不一致。');
       facts.push(['执行后端', spec.simulation.backend], ['内部步长', spec.simulation.step_s+' s']);
       reviewedRun = {task_spec:spec, task_spec_json:checked.result.task_spec_json, source_request_id:checked.request_id,
-        run_id:'workbench_'+crypto.randomUUID(), execute:true, execution_mode:'async'};
+        run_id:'workbench_'+randomWorkbenchId(), execute:true, execution_mode:'async'};
       byId('start').textContent = '启动整星离线仿真';
     } catch (error) {
       if (ticket === request) byId('notice').textContent=error.message;

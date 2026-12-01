@@ -1854,7 +1854,7 @@
       if(!dialog.open || current!==draft || initialRevision!==configurationRevision || initial!==snapshot() || get('objectMode').value!=='offline')return;
       if(!result.ok)throw Error(result.result?.validation?.errors?.[0]?.message || '配置校验未通过，请检查参数和时间设置。');
       checked={task_spec:result.result.task_spec,task_spec_json:result.result.task_spec_json,source_request_id:result.request_id,
-        run_id:'workbench_'+crypto.randomUUID(),execute:true,execution_mode:'async'};
+        run_id:'workbench_'+randomWorkbenchId(),execute:true,execution_mode:'async'};
       get('objectCheck').textContent='配置已校验 · '+form.simulation.duration_s+' s · 记录间隔 '+form.simulation.sample_s+' s';
       renderConfiguration(draft,checked.task_spec,configurationRows(draft,checked.task_spec,sources));
       submit.textContent='启动离线仿真';
