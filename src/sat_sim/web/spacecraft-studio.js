@@ -12,6 +12,7 @@ window.createSpacecraftStudio = function(openDirectory) {
     mtb:'产生磁偶极矩',cmg:'通过角动量转向产生控制力矩',reaction_wheel:'交换角动量'
   };
   const systemFocus={propulsion:'推进剂贮存与推力执行',thermal:'加热与散热',payload:'载荷观测与采集',comm_data:'数据存储与无线传输'};
+  const orbitTransferPath='/assets/orbit-transfer.html';
   const keyOf=n=>n.object_id.split('.').pop();
   const devicePath=(system,item)=>'#model/'+keyOf(system)+'/'+(keyOf(item)==='reaction_wheel'?'wheel':keyOf(item));
   const views={
@@ -263,10 +264,13 @@ window.createSpacecraftStudio = function(openDirectory) {
     }
     host.replaceChildren(title,element('small','部件结构示意'),list);
     if(!items.length)list.append(element('p','目录暂无设备条目。'));
-    {
-      const a=element('a',({adcs:'查看姿控回路',eps:'查看电源功率流'})[key] || '查看'+systemFocus[key]);a.className='studio-link';
-      a.href='#model/'+key;host.append(a);
+    const actions=element('div');actions.className='actions';
+    const detail=crumb(({adcs:'查看姿控回路',eps:'查看电源功率流'})[key] || '查看'+systemFocus[key],'#model/'+key);
+    detail.className='studio-link';actions.append(detail);
+    if(key==='propulsion'){
+      const transfer=crumb('轨道转移',orbitTransferPath);transfer.className='studio-link';actions.append(transfer);
     }
+    host.append(actions);
   }
   async function populate(){
     const host=el('systemDetail');
@@ -293,11 +297,15 @@ window.createSpacecraftStudio = function(openDirectory) {
   function crumb(text,route){
     const a=element('a',text);a.href=route;return a;
   }
+  const orbitTransfer=crumb('轨道转移',orbitTransferPath);
+  orbitTransfer.className='replay-entry';orbitTransfer.hidden=true;
+  el('objectCreate').after(orbitTransfer);
   // The three existing studios keep their own DOM, controls and demonstration state.
   const panels=new Map();
   let revision=0;
   async function openView(route,part,backend) {
     const ticket=++revision,stage=el('catalogStage'),links=el('deviceLinks');
+    orbitTransfer.hidden=true;
     stage.classList.toggle('link-budget-stage',route==='comm_data/link_budget');
     el('modelStudios').before(el('objectPhysics'));
     const configured=window.configureObjectCreation(route,backend);
@@ -338,6 +346,7 @@ window.createSpacecraftStudio = function(openDirectory) {
     if(item || route==='adcs/wheel')crumbs.push(crumb(system.name_zh,'#model/'+keyOf(system)));
     const current=element('span',title);current.setAttribute('aria-current','page');
     trail.replaceChildren(...crumbs,current);
+    orbitTransfer.hidden=route!=='propulsion';
     selectSystem(system.object_id);
     const devices=system.children.filter(n=>n.kind==='equipment');
     if(!route.includes('/')){

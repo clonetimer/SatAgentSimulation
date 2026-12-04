@@ -43,7 +43,8 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
   panel.hidden = true;
   panel.setAttribute('aria-label', '推进与变轨');
   panel.innerHTML =
-    '<div class="maneuver-heading"><h2>推进与变轨</h2><strong data-maneuver-state>暂无推进遥测</strong></div>' +
+    '<div class="maneuver-heading"><h2>推进与变轨</h2><strong data-maneuver-state>暂无推进遥测</strong>' +
+    '<a class="maneuver-transfer" href="/assets/orbit-transfer.html" target="_blank" rel="noopener">轨道转移</a></div>' +
     '<div class="maneuver-grid"><section class="maneuver-block" aria-label="推进器遥测">' +
     '<h3>实际发力</h3><dl class="maneuver-readings">' +
     '<div><dt>推力器推力之和</dt><dd data-maneuver-thrust>—</dd></div>' +

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>推进与变轨 · 卫星仿真工作台</title>
+  <link rel="stylesheet" href="/assets/orbit-transfer.css">
+  <script type="module" src="/assets/orbit-transfer.js"></script>
+</head>
+<body>
+  <main>
+    <header class="transfer-header">
+      <div>
+        <a href="/assets/workbench-v2.html#model/propulsion">返回推进分系统</a>
+        <h1>推进与变轨</h1>
+        <p>地球两体 · 共面圆轨道 · 脉冲点火</p>
+      </div>
+      <label>转移归档<select id="transferArchive"><option value="">选择已完成的仿真</option></select></label>
+    </header>
+
+    <div class="transfer-layout">
+      <section class="panel" aria-labelledby="settingsTitle">
+        <h2 id="settingsTitle">轨道转移</h2>
+        <form id="transferForm">
+          <label>求解方式<select id="transferMethod">
+            <option value="hohmann">霍曼转移</option>
+            <option value="lambert">兰伯特转移（Basilisk）</option>
+          </select></label>
+          <label>初始轨道高度（km）<input id="initialAltitude" type="number" min="0.001" max="100000" step="any" value="500" required></label>
+          <label>目标轨道高度（km）<input id="targetAltitude" type="number" min="0.001" max="100000" step="any" value="900" required></label>
+          <div class="transfer-inputs" id="lambertInputs" hidden>
+            <label>飞行时间（s）<input id="transferFlightTime" type="number" min="1" max="1209600" step="any" value="2000"></label>
+            <label>目标初相角（°）<input id="transferPhase" type="number" min="0" max="359.999999" step="any" value="10" aria-describedby="phaseHelp"></label>
+            <small id="phaseHelp">取出发时刻，沿顺行方向从惯性系 +X 轴量起。</small>
+          </div>
+          <button class="primary" type="submit">求解并仿真</button>
+        </form>
+        <p id="transferStatus" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel transfer-result" id="transferResult" aria-labelledby="transferResultTitle">
+        <h2 id="transferResultTitle">轨道与原始帧</h2>
+        <p id="transferEmpty">完成求解后，可逐帧查看轨道和两次点火。</p>
+        <div id="transferReplay" hidden>
+          <canvas id="transferOrbit" role="img" aria-label="地心惯性系 XY 平面轨迹，光点表示当前原始帧位置"></canvas>
+          <div class="transfer-legend">
+            <span class="current-path">仿真轨迹</span><span class="reference-orbit">初始、目标圆轨道</span><span class="burn-point">点火</span>
+          </div>
+          <label for="transferFrame">原始帧 <output id="transferTime" for="transferFrame"></output></label>
+          <div class="transfer-frame-controls">
+            <button id="transferPrevious" type="button" aria-label="上一帧">‹</button>
+            <input id="transferFrame" type="range" min="0" max="0" value="0">
+            <button id="transferNext" type="button" aria-label="下一帧">›</button>
+          </div>
+          <dl class="transfer-data transfer-frame-data">
+            <div><dt>轨道高度</dt><dd id="frameAltitude"></dd></div>
+            <div><dt>惯性系速度大小</dt><dd id="frameSpeed"></dd></div>
+            <div id="frameBurnRow" hidden><dt>当前帧事件</dt><dd id="frameBurn"></dd></div>
+          </dl>
+          <details><summary>惯性系位置和速度分量</summary><p id="framePosition"></p><p id="frameVelocity"></p></details>
+        </div>
+      </section>
+
+      <section class="panel transfer-summary" id="transferSummary" aria-labelledby="transferSummaryTitle" hidden>
+        <header class="transfer-summary-head">
+          <h2 id="transferSummaryTitle">点火与到达</h2>
+          <a id="transferOriginal" download>下载原始帧（JSON）</a>
+        </header>
+        <dl class="transfer-data transfer-aggregate">
+          <div><dt>总 Δv</dt><dd id="transferTotalDeltaV"></dd></div>
+          <div><dt>到达位置误差</dt><dd id="transferPositionError"></dd></div>
+          <div><dt>入轨后速度误差</dt><dd id="transferVelocityError"></dd></div>
+        </dl>
+        <table>
+          <thead><tr><th scope="col">点火</th><th scope="col">时刻（s）</th><th scope="col">Δv（m/s）</th></tr></thead>
+          <tbody id="transferBurns"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

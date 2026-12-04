@@ -12,6 +12,7 @@
 .maneuver-heading{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin:8px 0 12px}
 .maneuver-heading h2{margin:0 auto 0 0;font-size:clamp(1rem,3vw,1.3rem)}
 .maneuver-heading strong{color:var(--maneuver-force);font-size:.87rem}
+.maneuver-transfer,:is(#liveDesign,#liveMonitor) .maneuver-transfer{margin:0;color:var(--maneuver-force);font-size:.87rem;text-underline-offset:3px}
 .maneuver-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px}
 .maneuver-block,.maneuver-plot{min-width:0;background:var(--maneuver-surface);border:1px solid var(--maneuver-edge);border-radius:6px;padding:10px 13px}
 .maneuver-block h3{font-size:.94rem;margin:0 0 8px}
