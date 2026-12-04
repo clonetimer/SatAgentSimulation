@@ -12,7 +12,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import effect_parameter, runtime_effects
+from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -164,6 +164,7 @@ class ThermalBasicLumpedAdapter:
         metadata_out = {
             "adapter": self.__class__.__name__,
             "capability_id": self.capability_id,
+            "modifiers_applied_by_adapter": True,
             "model_assumptions": [
                 "two lumped nodes: spacecraft bus and battery",
                 "solar heat input is a scalar profile controlled by shadow_factor/eclipse fields",
@@ -211,7 +212,7 @@ class ThermalBasicLumpedAdapter:
             if effect.effect_id == "radiator_degradation_factor":
                 radiator_deg = effect_parameter(effect, "factor", "degradation_factor", default=0.8)
         radiator_deg = max(0.0, min(1.0, radiator_deg))
-        faults = runtime_effects(spec, "fault")
+        faults = sampled_fault_view(spec, runtime_effects(spec, "fault"), parsed=True)
         conductance = float(params.get("thermal_conductance_bus_battery_w_k", 0.45))
         from subsystems.thermal.installed_routing import heat_destinations
 
@@ -245,7 +246,11 @@ class ThermalBasicLumpedAdapter:
             shadow_factor = max(0.0, min(1.0, float(shadow_factor)))
             internal_power = max(0.0, self._profile_value(internal_power_profile, i, internal_power_default))
             solar_input = max(0.0, solar_heat_w * shadow_factor)
-            fault_active = any(effect.active_at(time_s) for effect in faults)
+            fault_active = any(
+                effect.onset_time_s <= time_s
+                and (effect.end_time_s is None or time_s < effect.end_time_s)
+                for effect in faults
+            )
             effective_radiator_deg = 0.0 if fault_active else radiator_deg
             sensor_temp_c = bus_temp_c if heater_sensor == "bus" else battery_temp_c
             if i == 0 and heater_initial is not None:

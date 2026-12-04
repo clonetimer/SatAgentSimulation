@@ -980,6 +980,10 @@ def create_app(
     if web_root.is_dir():
         app.mount("/assets", StaticFiles(directory=web_root), name="workbench-assets")
 
+    from .orbit.transfer_api import create_transfer_router
+
+    app.include_router(create_transfer_router(artifact_root / "orbit_transfers"))
+
     auth_manager = AuthManager.from_env(mode=auth_mode, config_path=auth_config)
     audit_logger = AuditLogger(audit_log_path or os.getenv("SAT_SIM_AUDIT_LOG") or artifact_root / "audit" / "api_audit.jsonl")
     from .interactive import interactive_enabled

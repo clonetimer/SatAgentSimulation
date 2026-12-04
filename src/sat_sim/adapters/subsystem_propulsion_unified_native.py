@@ -84,6 +84,26 @@ def propulsion_config(spec):
     )
 
 
+def propulsion_fault_specs(fault_events, persistent_end_s):
+    from subsystems.propulsion.faults import build_fault_event_specs, default_fault_scenarios
+
+    fault_specs: list[dict[str, Any]] = []
+    for index, event in enumerate(fault_events):
+        start_s, end_s = _event_window(event)
+        for item in build_fault_event_specs(default_fault_scenarios()["feed_system_restriction"]):
+            row = dict(item)
+            is_start = row.get("phase") == "start"
+            stop_s = end_s if end_s is not None else persistent_end_s
+            if not is_start and stop_s is None:
+                continue
+            row["time_s"] = start_s if is_start else stop_s
+            if index:
+                row["event_name"] = f"{row['event_name']}.{index}"
+            row["fault_event_id"] = event.get("id")
+            fault_specs.append(row)
+    return tuple(fault_specs)
+
+
 class PropulsionUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
     fault_effects = ("thrust_or_feed_failure",)
@@ -136,19 +156,12 @@ class PropulsionUnifiedNativeAdapter:
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
         from subsystems.propulsion.degradation import build_degradation_update_specs, default_degradation_scenarios
-        from subsystems.propulsion.faults import build_fault_event_specs, default_fault_scenarios
         from subsystems.propulsion.runner import run_propulsion_basilisk_scenario
         from subsystems.runtime_injection import runtime_injection_evidence
         config = propulsion_config(spec)
         fault_events = _event_rows(spec, "fault")
         degradation_events = _event_rows(spec, "degradation")
-        fault_specs: list[dict[str, Any]] = []
-        for event in fault_events:
-            start_s, end_s = _event_window(event)
-            for item in build_fault_event_specs(default_fault_scenarios()["feed_system_restriction"]):
-                row = dict(item)
-                row["time_s"] = start_s if row.get("phase") == "start" else (end_s if end_s is not None else config.duration_s + config.step_s)
-                fault_specs.append(row)
+        fault_specs = propulsion_fault_specs(fault_events, config.duration_s + config.step_s)
         degradation_specs: list[dict[str, Any]] = []
         for event in degradation_events:
             start_s, _ = _event_window(event)

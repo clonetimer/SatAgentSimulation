@@ -53,6 +53,8 @@ outputs:
   - name: propulsion.fuel_tank.pressure_pa
     unit: Pa
     dtype: number
+  - {name: propulsion.fuel_tank.true_pressure_pa, unit: Pa, dtype: number}
+  - {name: propulsion.fuel_tank.leak_rate_kg_s, unit: kg/s, dtype: number}
   - name: propulsion.fuel_tank.commanded_mass_flow_kg_s
     unit: kg/s
     dtype: number

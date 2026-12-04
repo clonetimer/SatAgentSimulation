@@ -1,0 +1,40 @@
+.maneuver-panel{
+  --maneuver-ink:#305166;--maneuver-line:#c6d5dc;--maneuver-force:#00776e;
+  --maneuver-orbit:#a55615;--maneuver-plan:#b9dbd84a;
+  --maneuver-edge:#c6d5dc;--maneuver-surface:#f3f8fa;
+  min-width:0;font-variant-numeric:tabular-nums;
+}
+:is(#liveMonitor,#liveDesign) .maneuver-panel{
+  --maneuver-ink:#bed4de;--maneuver-line:#345366;--maneuver-force:#8ce6d4;
+  --maneuver-orbit:#ffce86;--maneuver-plan:#88d6cd24;
+  --maneuver-edge:#365568;--maneuver-surface:#0d2030;
+}
+.maneuver-heading{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin:8px 0 12px}
+.maneuver-heading h2{margin:0 auto 0 0;font-size:clamp(1rem,3vw,1.3rem)}
+.maneuver-heading strong{color:var(--maneuver-force);font-size:.87rem}
+.maneuver-transfer,:is(#liveDesign,#liveMonitor) .maneuver-transfer{margin:0;color:var(--maneuver-force);font-size:.87rem;text-underline-offset:3px}
+.maneuver-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px}
+.maneuver-block,.maneuver-plot{min-width:0;background:var(--maneuver-surface);border:1px solid var(--maneuver-edge);border-radius:6px;padding:10px 13px}
+.maneuver-block h3{font-size:.94rem;margin:0 0 8px}
+.maneuver-panel .maneuver-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr));gap:6px 12px;margin:0}
+.maneuver-panel .maneuver-readings dt,.maneuver-thrusters small,.maneuver-block p,.maneuver-plan{color:var(--maneuver-ink);font-size:.78rem}
+.maneuver-panel .maneuver-readings dd{margin:1px 0 0;overflow-wrap:anywhere}
+.maneuver-number{white-space:nowrap}
+.maneuver-block p{margin:10px 0 0}
+.maneuver-thrusters,.maneuver-plan ul{list-style:none;padding:0;margin:8px 0 0}
+.maneuver-thrusters li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,55px);gap:7px;align-items:baseline;border-top:1px solid var(--maneuver-edge);padding:4px 0;font-size:.82rem}
+.maneuver-thrusters li[data-firing=true] strong{color:var(--maneuver-force)}
+.maneuver-thruster-request{grid-column:1/-1}
+.maneuver-plot{margin:10px 0 0}
+.maneuver-plot figcaption{font-size:.86rem;font-weight:650;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.maneuver-plot figcaption small{color:var(--maneuver-ink);font-size:.73rem;font-weight:400}
+.maneuver-panel .maneuver-plot canvas{height:210px;width:100%;display:block;margin:2px 0 0;background:none}
+.maneuver-panel .maneuver-plan{margin-top:10px;padding:7px 0 0;border-color:var(--maneuver-edge)}
+.maneuver-plan ul{max-height:220px;overflow-y:auto}
+.maneuver-plan li{padding:2px 0}
+@media(max-width:680px){
+  .maneuver-grid{grid-template-columns:minmax(0,1fr)}
+  .maneuver-panel .maneuver-readings{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .maneuver-orbit dd{font-size:.88rem}
+  .maneuver-panel .maneuver-plot canvas{height:190px}
+}

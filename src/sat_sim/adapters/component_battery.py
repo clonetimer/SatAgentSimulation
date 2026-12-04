@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import effect_parameter, runtime_effects
+from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -290,7 +290,9 @@ class BatteryAdapter:
             "trace_rows": len(rows),
         }
         labels = {"fault_labels": self._fault_label_rows(task_id, case_id, faults), "run_labels": [{"task_id": task_id, "mode": mode, "capability_id": self.capability_id}]}
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={
+            "capability_id": self.capability_id, "modifiers_applied_by_adapter": True,
+        })
 
     def iter_samples(self, spec, n_steps, times):
         from components.battery.model import build_nominal_battery_config, initialize_battery, step_battery
@@ -322,10 +324,10 @@ class BatteryAdapter:
                          max_discharge_power_w=float(params.get("max_discharge_power_w", math.inf)))
         state = initialize_battery(config)
         nominal_capacity_wh = float(params.get("capacity_wh", 160.0))
-        faults = self._runtime_fault_payloads(spec)
+        faults = sampled_fault_view(spec, self._runtime_fault_payloads(spec))
         profile = self._power_profile(params, n_steps * sample_s, sample_s)
 
-        active_capacity_loss_ids: set[str] = set()
+        applied_capacity_losses: set[int] = set()
 
         from components.battery.model import battery_terminal_power_w
 
@@ -357,36 +359,48 @@ class BatteryAdapter:
                 "label.fault_active": bool(fault_active),
             }
 
-        yield row(0.0, 0, profile[0] if profile else 0.0, profile[0] if profile else 0.0, self._faults_active(faults, 0.0))
-        t = 0.0
-        sample_index = 0
-        for next_time in times:
-            dt = next_time - t
-            net_power_w = profile[min(sample_index, len(profile) - 1)] if profile else 0.0
-            active = self._active_faults(faults, t)
+        def apply_fault_state(time_s: float, net_power_w: float) -> float:
+            nonlocal state
             applied_power_w = net_power_w
-            for fault in active:
+            for index, fault in enumerate(faults):
+                if not self._fault_active(fault, time_s):
+                    continue
                 ftype = str(fault.get("fault_type", ""))
-                fid = str(fault.get("fault_id") or ftype)
-                mag = float(fault.get("magnitude", 0.0))
                 if ftype == "open_circuit":
-                    # Isolated battery: no charge or discharge can flow while active.
                     applied_power_w = 0.0
-                elif ftype == "sudden_capacity_loss" and fid not in active_capacity_loss_ids:
-                    new_capacity = max(0.0, state.capacity_wh * (1.0 - mag))
+                elif ftype == "sudden_capacity_loss" and index not in applied_capacity_losses:
+                    options = fault.get("parameters") or {}
+                    ratio = float(options.get("remaining_capacity_ratio", 1.0 - float(fault.get("magnitude", 0.0))))
+                    new_capacity = state.capacity_wh * min(1.0, max(0.0, ratio))
+                    storage = min(state.storage_wh, new_capacity * config.max_soc)
                     state = replace(
                         state,
                         capacity_wh=new_capacity,
-                        storage_wh=min(state.storage_wh, new_capacity),
-                        soc=(min(state.storage_wh, new_capacity) / new_capacity if new_capacity > 0 else 0.0),
+                        storage_wh=storage,
+                        soc=(storage / new_capacity if new_capacity > 0 else 0.0),
                     )
-                    active_capacity_loss_ids.add(fid)
-            before_wh = state.storage_wh
-            state = step_battery(state, config, applied_power_w, dt)
-            terminal_power = battery_terminal_power_w(config, before_wh, state.storage_wh, dt)
-            t += dt
-            sample_index += 1
-            yield row(t, sample_index, net_power_w, applied_power_w, self._faults_active(faults, t), terminal_power)
+                    applied_capacity_losses.add(index)
+            return applied_power_w
+
+        start = 0.0
+        net_power_w = profile[0] if profile else 0.0
+        yield row(start, 0, net_power_w, apply_fault_state(start, net_power_w), self._faults_active(faults, start))
+        for sample_index, next_time in enumerate(times, 1):
+            net_power_w = profile[min(sample_index - 1, len(profile) - 1)] if profile else 0.0
+            elapsed = next_time - start
+            applied_integral = terminal_integral = 0.0
+            boundaries = sorted({time_s for fault in faults for time_s in self._fault_boundaries(fault)})
+            for stop in (*[t for t in boundaries if start < t < next_time], next_time):
+                applied_power_w = apply_fault_state(start, net_power_w)
+                dt = stop - start
+                before_wh = state.storage_wh
+                state = step_battery(state, config, applied_power_w, dt)
+                applied_integral += applied_power_w * dt
+                terminal_integral += battery_terminal_power_w(config, before_wh, state.storage_wh, dt) * dt
+                start = stop
+            apply_fault_state(next_time, net_power_w)
+            yield row(next_time, sample_index, net_power_w, applied_integral / elapsed,
+                      self._faults_active(faults, next_time), terminal_integral / elapsed)
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)
@@ -460,7 +474,7 @@ if __name__ == "__main__":
             for effect in effects:
                 magnitude = effect.magnitude if effect.magnitude is not None else (1.0 - effect.scale if effect.scale is not None else 1.0)
                 out.append({
-                    "fault_id": effect.effect_id,
+                    "fault_id": effect.event_id or effect.effect_id,
                     "target": effect.target,
                     "target_type": "battery",
                     "fault_type": effect.effect_id,
@@ -484,14 +498,15 @@ if __name__ == "__main__":
         return raw + [raw[-1]] * (n_steps - len(raw))
 
     @staticmethod
-    def _fault_active(fault: Mapping[str, Any], time_s: float) -> bool:
+    def _fault_boundaries(fault: Mapping[str, Any]) -> tuple[float, ...]:
         onset = float(fault.get("onset_time_s", 0.0))
         duration = float(fault.get("duration_s", -1.0))
-        if time_s < onset:
-            return False
-        if duration == -1.0:
-            return True
-        return time_s < onset + duration
+        return (onset,) if duration < 0 else (onset, onset + duration)
+
+    @staticmethod
+    def _fault_active(fault: Mapping[str, Any], time_s: float) -> bool:
+        bounds = BatteryAdapter._fault_boundaries(fault)
+        return time_s >= bounds[0] and (len(bounds) == 1 or time_s < bounds[1])
 
     @classmethod
     def _active_faults(cls, faults: Sequence[Mapping[str, Any]], time_s: float) -> list[Mapping[str, Any]]:

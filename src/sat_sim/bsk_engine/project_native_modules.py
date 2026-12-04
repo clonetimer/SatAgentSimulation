@@ -51,7 +51,9 @@ def _seconds(nanos: int) -> float:
 
 
 def _active(events: Sequence[BSKEventSpec], nanos: int, effects: set[str] | None = None) -> list[BSKEventSpec]:
-    now = _seconds(nanos)
+    # Division rounds the scheduler's integer time to the same value as a
+    # decimal event boundary. Multiplying by NANO2SEC can round 63 s upward.
+    now = nanos / 1_000_000_000
     return [event for event in events if event.active_at(now) and (effects is None or event.effect in effects)]
 
 

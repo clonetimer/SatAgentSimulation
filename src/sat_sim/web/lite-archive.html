@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN" data-lite-workbench>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实时归档 · 卫星仿真工作台</title>
+<link rel="stylesheet" href="workbench-v2.css">
+<link rel="stylesheet" href="archive-flight.css">
+<link rel="stylesheet" href="configuration-preview.css">
+<link rel="stylesheet" href="propulsion-maneuver.css">
+<script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
+<header><strong>卫星仿真工作台</strong><a href="workbench-v2.html#model">返回整星</a></header>
+<main>
+  <h1>实时归档回放</h1>
+  <section class="sheet">
+    <label>归档会话 <select id="liteArchiveSession"></select></label>
+    <p id="liteArchiveStatus" role="status"></p>
+    <sat-archive-replay id="liteArchiveReplay" hidden></sat-archive-replay>
+  </section>
+</main>
+<script src="live-scenes.js?v=propulsion-maneuver-1" defer></script>
+<script src="live-object-view.js?v=propulsion-maneuver-1" defer></script>
+<script src="archive-scene-chart.js" defer></script>
+<script src="archive-replay.js?v=propulsion-maneuver-1" defer></script>
+<script src="lite-archive.js" defer></script>
+</html>

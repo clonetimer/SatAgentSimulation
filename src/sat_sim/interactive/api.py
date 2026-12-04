@@ -10,17 +10,19 @@ import os
 import threading
 import time
 from collections import deque
+from collections.abc import Mapping
 from typing import Any, Literal
 import sys
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from sat_sim.nominal_schedule import schedule_rows
 from sat_sim.security import AuditLogger, AuthManager, AuthPrincipal
 
 from .manager import InteractiveSessionManager
 from .command_catalog import CommandCatalog
 from .models import ActorRole, InteractiveSessionSpec, StreamGap, Telecommand
-from .runtime_factory import build_persistent_runtime
+from .runtime_factory import WHOLE_UNIFIED_CAPABILITY_ID, _simulation_number, _values, build_persistent_runtime
 from .continuous_initial_config import ContinuousInitialConfiguration, initial_configuration_catalog
 
 MAX_WEBSOCKET_MESSAGE_BYTES = 65_536
@@ -71,6 +73,42 @@ def _audit(audit: AuditLogger, event: str, principal: AuthPrincipal, **details: 
         "principal_id": principal.principal_id,
         **details,
     })
+
+
+def _propulsion_plan(spec: InteractiveSessionSpec) -> dict[str, Any] | None:
+    """Initial requested windows, independent of command receipts and actual thrust."""
+    if spec.capability_id != WHOLE_UNIFIED_CAPABILITY_ID:
+        return None
+    values = _values(spec.task_spec)
+    if not values.get("propulsion_enabled", values.get("enable_propulsion", False)):
+        return None
+    count = values.get("propulsion_thruster_count", 2)
+    try:
+        duration = min(
+            max(_simulation_number(spec.task_spec, "duration_s", spec.max_sim_time_s), spec.quantum_s),
+            spec.max_sim_time_s,
+        )
+        default_step = 0.1 if spec.quantum_s == 0.5 else min(spec.quantum_s, 0.2)
+        step = _simulation_number(spec.task_spec, "step_s", default_step)
+        if not math.isfinite(duration) or not math.isfinite(step) or step <= 0.0:
+            return None
+        rows = schedule_rows(values, "pulse_schedule", duration, step)
+        if not rows:
+            start = float(values.get("propulsion_burn_start_s", 30.0))
+            width = float(values.get("propulsion_burn_on_time_s", 0.5))
+            if not all(math.isfinite(number) for number in (start, width, start + width)):
+                return None
+            if start >= 0 and width > 0 and (spec.continuous or start < duration):
+                rows = ((start, *(width,) * count),)
+    except (TypeError, ValueError, OverflowError):
+        # A recovered legacy session may have incomplete or unrecognized parameters.
+        return None
+    windows = [
+        {"thruster_index": index, "start_s": start, "end_s": start + width}
+        for start, *widths in rows
+        for index, width in enumerate(widths) if width > 0
+    ]
+    return {"source": "initial_configuration", "thruster_count": count, "windows": windows}
 
 
 def create_interactive_router(
@@ -139,6 +177,7 @@ def create_interactive_router(
         return {
             **session.snapshot().model_dump(mode="json"),
             **orbit_visualization_metadata(session),
+            "propulsion_plan": _propulsion_plan(session.spec),
             "continuous": session.spec.continuous,
             "telemetry_streams": session.allowed_telemetry_streams,
             "telemetry_catalog": session.telemetry_catalog,
@@ -608,7 +647,80 @@ def create_interactive_router(
         session = get_session(session_id)
         if session.snapshot().archive_status != "SEALED":
             raise HTTPException(409, detail={"reason_code": "ARCHIVE_NOT_SEALED"})
-        return {"session_id": session_id, "rows": session.spec.configuration_preview}
+        from sat_sim.bsk_engine.event_manager import parse_bsk_events
+        from sat_sim.form_schema import EFFECT_LABELS_ZH, capability_form_schema
+        from .workspace import SessionWorkspace
+        templates = {row["effect"]: row for row in capability_form_schema(session.spec.capability_id)
+                     ["event_catalog"]["faults"]}
+
+        def sampled_reading(field, value, owner):
+            name = field["name"]
+            if name == "wheel_index" and type(value) is int:
+                return f"{value + 1} 号反作用轮"
+            if name == "axis_index" and type(value) is int and 0 <= value < 3:
+                return f"目标磁棒 {value + 1} 号" if owner == "mtb" else f"目标轴 {'XYZ'[value]} 轴"
+            if name == "branch":
+                value = {"bus": "平台", "adcs": "姿控", "payload": "载荷",
+                         "comm": "数传", "heater": "加热器"}.get(value, value)
+            if name == "position":
+                value = {"on": "接通", "off": "断开"}.get(value, value)
+            return f"{field['label']} {value}" + (f" {field['unit']}" if field.get("unit") else "")
+
+        def fault_summary(effect, start_s, end_s, parameters, *, event_id, command_id=None):
+            wheel = parameters.get("wheel_index")
+            template = templates.get(effect)
+            fields = {field["name"]: field for field in template["parameter_fields"]} if template else {}
+            fault_parameters = {**parameters, **parameters.get("fault_parameters", {})}
+            return {
+                "effect": effect,
+                "label": template["label"] if template else EFFECT_LABELS_ZH.get(effect, (effect, ""))[0],
+                "start_s": start_s,
+                "end_s": end_s,
+                "event_id": event_id,
+                "command_id": command_id,
+                "readings": [
+                    text for key, text in (
+                        ("wheel_index", f"{wheel + 1 if type(wheel) is int else wheel} 号反作用轮"),
+                        ("brake_torque_nm", f"制动力矩 {parameters.get('brake_torque_nm')} N·m"),
+                        ("bias_step_deg_s", f"三轴偏置 {parameters.get('bias_step_deg_s')} °/s"),
+                        ("remaining_capacity_ratio", f"剩余容量比例 {parameters.get('remaining_capacity_ratio')}"),
+                        ("magnitude", f"故障幅值 {parameters.get('magnitude')}"),
+                    ) if key in parameters and key not in fields
+                ] + [
+                    sampled_reading(field, fault_parameters[field["name"]], template["owner"])
+                    for field in fields.values()
+                    if field["name"] in fault_parameters
+                ],
+            }
+
+        magnitudes = {row["id"]: row["magnitude"] for row in session.spec.task_spec.get("events", {}).get("faults", ())
+                      if isinstance(row, Mapping) and "id" in row and row.get("magnitude") is not None}
+        faults = [
+            fault_summary(event.effect, event.start_s, event.end_s, {
+                **event.parameters, **({"magnitude": magnitudes[event.event_id]} if event.event_id in magnitudes else {}),
+            }, event_id=event.event_id)
+            for event in parse_bsk_events(session.spec.task_spec) if event.category == "fault"
+        ]
+        if session._workspace is not None:
+            execution_times = {}
+            for row in SessionWorkspace.iter_hash_chain(session._workspace.commands_path):
+                operation = row["operation"]
+                if operation not in {"session.fault.inject", "wheel.fault.inject"} and not operation.endswith(".temporary.fault.inject"):
+                    continue
+                if row["ack"]["state"] == "EXECUTING":
+                    execution_times[row["command_id"]] = row["ack"]["sim_time_s"]
+                if row["ack"]["state"] != "ACKED":
+                    continue
+                parameters = row["command"]["parameters"]
+                start = row["ack"]["sim_time_s"]
+                if operation not in {"session.fault.inject", "adcs.temporary.fault.inject"}:
+                    start = execution_times.get(row["command_id"], start)
+                faults.append(fault_summary(parameters["effect"], start, round(start + parameters["duration_s"], 9),
+                                            parameters, command_id=row["command_id"], event_id="interactive:" + row["command_id"]))
+        faults.sort(key=lambda fault: fault["start_s"])
+        return {"session_id": session_id, "rows": session.spec.configuration_preview,
+                "continuous": session.spec.continuous, "faults": faults,
+                "propulsion_plan": _propulsion_plan(session.spec)}
 
     @router.get("/sessions/{session_id}/telemetry-history/{stream}")
     def read_verified_telemetry_history(

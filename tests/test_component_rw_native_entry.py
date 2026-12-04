@@ -51,6 +51,30 @@ def test_reference_default_path_remains_project_owned():
     assert r.metadata["model_source_boundary"]["basilisk_physics_executed"] is False
 
 
+@pytest.mark.parametrize("effect", ["rw_jamming", "rw_motor_failure"])
+def test_reference_fault_changes_only_selected_wheel_on_first_active_frame(effect):
+    spec = _spec(physics_backend="project_reference", num_wheels=2,
+                 initial_wheel_speeds_rad_s=[10, 20], command_torque_nm=.004)
+    nominal = ReactionWheelAdapter().run(spec).trace_rows
+    spec["target"]["mode"] = "fault"
+    spec["modifiers"] = {"faults": [{
+        "modifier_id": "test-fault", "effect": effect, "target": "reaction_wheel",
+        "onset_time_s": .1, "duration_s": .2,
+        "parameters": {"wheel_index": 1, "remaining_torque_ratio": 0},
+    }]}
+    trace = ReactionWheelAdapter().run(spec).trace_rows
+    wheel_1 = "adcs.reaction_wheel.speed_rad_s_0"
+    wheel_2 = "adcs.reaction_wheel.speed_rad_s_1"
+    wheel_2_torque = "adcs.reaction_wheel.applied_torque_nm_1"
+    assert trace[0][wheel_2] == nominal[0][wheel_2]
+    assert trace[1]["label.fault_active"] is True
+    assert trace[1][wheel_2_torque] == 0
+    assert [row[wheel_1] for row in trace] == [row[wheel_1] for row in nominal]
+    assert trace[1][wheel_2] == (0 if effect == "rw_jamming" else nominal[1][wheel_2])
+    assert trace[3]["label.fault_active"] is False
+    assert trace[3][wheel_2_torque] == nominal[3][wheel_2_torque]
+
+
 def test_component_rw_opt_in_real_basilisk_physics():
     pytest.importorskip("Basilisk")
     adapter = ReactionWheelAdapter()

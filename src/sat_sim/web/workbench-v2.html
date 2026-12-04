@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>卫星工作台 · 整星总览</title><link rel="stylesheet" href="mission-icons.css"><link rel="stylesheet" href="workbench-v2.css?v=carrier-replay-1"><link rel="stylesheet" href="spacecraft-composition.css"><link rel="stylesheet" href="spacecraft-studio.css?v=queue-ack-1"><link rel="stylesheet" href="configuration-preview.css?v=1">
+<title>卫星工作台 · 整星总览</title><link rel="stylesheet" href="mission-icons.css"><link rel="stylesheet" href="workbench-v2.css?v=carrier-replay-1"><link rel="stylesheet" href="spacecraft-composition.css"><link rel="stylesheet" href="spacecraft-studio.css?v=fault-ui-dialog-1"><link rel="stylesheet" href="configuration-preview.css?v=named-configuration-2">
 <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
 <link rel="stylesheet" href="archive-flight.css?v=2">
+<link rel="stylesheet" href="propulsion-maneuver.css">
 <header><strong>◉　卫星仿真工作台</strong><nav aria-label="工作区"><button id="modelNav" aria-current="page">卫星浏览</button><button id="tasksNav">任务库</button><button id="library">仿真回放</button></nav><a href="/">完整工作台 ↗</a></header>
 <main>
 <section id="create" hidden><div class="heading"><h1>新建任务</h1><button id="cancelNew">返回任务库</button></div>
@@ -23,7 +24,7 @@
 <div class="heading"><div><nav id="modelTrail" aria-label="模型层级" hidden></nav><h1 id="modelTitle">整星工作台</h1></div><div class="actions"><button id="editModelParameters" type="button">模型配置</button><button id="objectCreate" class="primary" disabled>创建仿真</button><a id="resumeLiveMonitor" class="replay-entry" hidden>打开实时监控</a><a class="replay-entry" href="#archive">▷　打开仿真回放</a></div></div>
 <div id="wholeOverview" class="columns"><article class="viewport">
 <div class="viewport-head"><strong>整星数字样机</strong><div id="aspectControls" aria-label="整星示意视角"><button id="assembledView" aria-pressed="false">外观</button><button id="insideView" aria-pressed="true">剖视</button><button id="topView" aria-pressed="false">俯视</button></div></div>
-<div class="stage"><img id="craft" src="spacecraft-structure.webp" alt="整星内部与太阳翼结构示意图"><button id="wheelPick" class="craft-callout">反作用轮</button><button id="batteryPick" class="craft-callout">蓄电池</button></div>
+<div class="stage" id="wholeCraftStage"><img id="craft" src="spacecraft-structure.webp" alt="整星内部与太阳翼结构示意图"><div id="wholeCraftCallouts" role="group" aria-label="图中可见设备"></div></div>
 <div class="caption"><span>结构示意</span><button class="assembly-trigger" id="wholePartsBtn" type="button">整星组成</button></div>
 <div id="subsystems"><h2>分系统导航</h2><div id="systemRail" role="group" aria-label="选择分系统"></div></div></article>
 <aside id="inspector"><div id="systemDetail" aria-live="polite"></div></aside></div>
@@ -81,4 +82,4 @@
 </section>
 <dialog id="physicsDialog" aria-labelledby="physicsTitle"><header class="heading"><h2 id="physicsTitle">模型配置</h2><button type="button" id="closePhysics">完成</button></header><div id="physicsBody"></div></dialog><dialog id="objectDialog" aria-labelledby="creationTitle"><form id="objectTiming"><div class="heading"><h2 id="creationTitle">创建仿真</h2><button type="button" id="dismissObject">关闭</button></div><strong id="createTarget"></strong><label>运行模式<select id="objectMode"><option value="offline">离线仿真</option><option value="limited">限时实时</option><option value="continuous">持续实时</option></select></label><small id="modeNote" role="status"></small><div id="timeFields"></div><section id="liveDesign" hidden></section><output id="objectCheck" role="status"></output><section id="confirmedValues"></section><button class="primary" id="checkObject">检查配置</button></form></dialog>
 <dialog id="wholeAssembly" aria-labelledby="wholeTitle"><div class="dialog-head"><h2 id="wholeTitle">整星模型组成</h2><button id="closeWhole" class="comp-close">关闭</button></div><div id="wholeTree" class="comp-view"></div></dialog><p id="notice" role="status"></p>
-</main><script src="spacecraft-composition.js"></script><script src="adcs-studio.js"></script><script src="power-studio.js"></script><script src="wheel-studio.js"></script><script src="replay-field-roles.js"></script><script src="spacecraft-studio.js?v=transmitter-link-budget-2"></script><script src="live-scenes.js?v=archive-config-2"></script><script src="live-object-view.js?v=pdu-shedding-1"></script><script src="object-creation.js?v=antenna-pointing-1"></script><script src="workbench-v2.js?v=pdu-shedding-1"></script></html>
+</main><script src="spacecraft-composition.js"></script><script src="adcs-studio.js"></script><script src="power-studio.js"></script><script src="wheel-studio.js"></script><script src="replay-field-roles.js"></script><script src="spacecraft-studio.js?v=transmitter-link-budget-2"></script><script src="live-scenes.js?v=propulsion-maneuver-1"></script><script src="live-object-view.js?v=propulsion-maneuver-1"></script><script src="object-creation.js?v=lite-lan-1"></script><script src="workbench-v2.js?v=propulsion-maneuver-1"></script></html>

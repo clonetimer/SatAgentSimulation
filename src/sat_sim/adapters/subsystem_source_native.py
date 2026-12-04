@@ -11,6 +11,7 @@ import math
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
+from sat_sim.adapter_effects import sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -83,12 +84,17 @@ def _effect_id(event: Mapping[str, Any], kind: str) -> str:
     return str(event.get(f"{kind}_type") or event.get("modifier_type") or event.get("effect") or event.get("type") or "")
 
 
-def _event_active(event: Mapping[str, Any], time_s: float) -> bool:
+def _event_active(event: Mapping[str, Any], time_s: float, *, include_end: bool = True) -> bool:
     start = _float(event.get("start_s", event.get("onset_time_s")), 0.0)
     end = event.get("end_s")
     if end is None and event.get("duration_s") is not None and _float(event.get("duration_s"), -1.0) >= 0.0:
         end = start + _float(event.get("duration_s"), 0.0)
-    return time_s >= start and (end is None or time_s <= _float(end, time_s))
+    if time_s < start:
+        return False
+    if end is None:
+        return True
+    end_s = _float(end, time_s)
+    return time_s < end_s or (include_end and time_s == end_s)
 
 
 def _degradation_fraction(event: Mapping[str, Any], time_s: float) -> float:
@@ -322,7 +328,9 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
         times = ((i + 1) * sample_s for i in range(n_steps))
         rows = list(self.iter_samples(spec, n_steps, times))
         qoi = {"payload.enabled_count": sum(1 for r in rows if r["payload.source_native.enabled"]), "payload.total_data_bits": rows[-1]["payload.source_native.cumulative_data_bits"], "payload.max_power_w": max(r["payload.source_native.power_w"] for r in rows)}
-        return self._result(spec, rows, qoi)
+        result = self._result(spec, rows, qoi)
+        result.metadata["modifiers_applied_by_adapter"] = True
+        return result
 
     def iter_samples(self, spec, n_steps, times):
         from dataclasses import replace as dc_replace
@@ -346,13 +354,13 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
         requested = _bool_profile(params, "payload_requested_profile", "payload_requested", True, n_steps)
         eps_ok = _bool_profile(params, "eps_allows_payload_profile", "eps_allows_payload", True, n_steps)
         th_ok = _bool_profile(params, "thermal_allows_payload_profile", "thermal_allows_payload", True, n_steps)
-        faults = _event_rows(spec, "fault")
+        faults = sampled_fault_view(spec, _event_rows(spec, "fault"))
         degradations = _event_rows(spec, "degradation")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         state = initialize_payload_state(cfg)
         for idx, time_s in enumerate(times):
             profile_index = min(idx, n_steps - 1)
-            fault_active = any(_event_active(event, time_s) for event in faults)
+            fault_active = any(_event_active(event, time_s, include_end=False) for event in faults)
             fraction = max((_degradation_fraction(event, time_s) for event in degradations), default=0.0)
             degradation_active = fraction > 0.0
             effective_cfg = dc_replace(

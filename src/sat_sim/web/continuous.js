@@ -78,6 +78,7 @@
     renderChart(); renderVerifiedHistory();
   }
   function selectSession(sessionId) {
+    if (state.selectedId !== sessionId) $('continuousArchiveReplay')?.setSession?.(null, api);
     state.selectedId = sessionId;
     const createDisclosure = $('continuousCreateDetails');
     if (createDisclosure) createDisclosure.open = false;
@@ -209,14 +210,15 @@
     host.replaceChildren();
     const eyebrow = element('span', '当前会话');
     const title = element('strong', session?.session_id || '尚未选择会话');
+    const level = {whole_spacecraft:'整星', subsystem:'分系统', component:'单机'}[session?.capability_id?.split('.')[0]];
     const detail = element('small', session
       ? [
-          '整星',
+          level,
           '持续实时',
           sessionStateLabels[session.state] || session.state || '状态未知',
           valueText(session.sim_time_s, 2) + ' s',
           valueText(session.rate || 1, 1) + '×',
-        ].join(' · ')
+        ].filter(Boolean).join(' · ')
       : '创建新会话或从列表中选择已有会话。');
     if (session?.terminal_error || session?.archive_error) detail.title = session.terminal_error || session.archive_error;
     host.append(eyebrow, title, detail);

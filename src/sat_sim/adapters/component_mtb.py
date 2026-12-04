@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from sat_sim.adapter_effects import sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -67,13 +68,18 @@ def _normalized_events(spec: Mapping[str, Any], key: str, type_key: str) -> list
     return out
 
 
-def _event_active(event: Mapping[str, Any], time_s: float) -> bool:
+def _event_active(event: Mapping[str, Any], time_s: float, *, include_end: bool = True) -> bool:
     start = _float(event.get("start_s", event.get("onset_time_s", 0.0)), 0.0)
     end_raw = event.get("end_s")
     if end_raw is None and event.get("duration_s") is not None:
         duration = _float(event.get("duration_s"), -1.0)
         end_raw = None if duration < 0 else start + duration
-    return time_s >= start and (end_raw is None or time_s <= _float(end_raw, time_s))
+    if time_s < start:
+        return False
+    if end_raw is None:
+        return True
+    end_s = _float(end_raw, time_s)
+    return time_s <= end_s if include_end else time_s < end_s
 
 
 def _params(event: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -126,7 +132,9 @@ class MtbAdapter:
             "trace_rows": len(rows),
         }
         labels = {"run_labels": [{"task_id": summary["task_id"], "mode": mode, "capability_id": self.capability_id}]}
-        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={"capability_id": self.capability_id})
+        return SimulationResult(summary=summary, trace_rows=tuple(rows), labels=labels, metadata={
+            "capability_id": self.capability_id, "modifiers_applied_by_adapter": True,
+        })
 
     def iter_samples(self, spec, n_steps, times):
         from components.mtb.builder import (
@@ -147,7 +155,7 @@ class MtbAdapter:
         command_mode = str(params.get("command_mode") or "direct_dipole")
         profile_raw = params.get("command_profile_am2")
         profile = list(profile_raw) if isinstance(profile_raw, list) and profile_raw else []
-        faults = _normalized_events(spec, "faults", "fault_type")
+        faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
 
         state = MtbState(_vector3(params.get("initial_dipole_am2"), (0.0, 0.0, 0.0)))
@@ -160,8 +168,9 @@ class MtbAdapter:
             fault_active = False
             degradation_active = False
             communication_loss = False
+            open_coils = set()
             for event in faults:
-                if not _event_active(event, time_s):
+                if not _event_active(event, time_s, include_end=False):
                     continue
                 fault_active = True
                 effect = str(event.get("fault_type") or event.get("effect") or "")
@@ -169,6 +178,7 @@ class MtbAdapter:
                 axis = max(0, min(2, int(_float(ep.get("axis_index"), 0))))
                 if effect == "mtb_coil_open":
                     limits[axis] = 0.0
+                    open_coils.add(axis)
                 elif effect == "mtb_communication_loss":
                     communication_loss = True
                 elif effect == "mtb_coil_short":
@@ -191,6 +201,8 @@ class MtbAdapter:
                 desired = previous_command
             if i > 0:
                 state = update_mtb_dipole(desired, state, cfg, sample_s)
+            if open_coils:
+                state = MtbState(tuple(0.0 if index in open_coils else value for index, value in enumerate(state.dipole_am2)))
             previous_command = desired
             torque = compute_mtb_torque_nm(alignment @ state.dipole_am2, field_t)
             saturated = any(abs(state.dipole_am2[j]) >= max(limits[j] - 1.0e-12, 0.0) and abs(desired[j]) > limits[j] for j in range(3))

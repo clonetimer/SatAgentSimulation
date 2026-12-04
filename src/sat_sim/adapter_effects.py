@@ -7,7 +7,27 @@ flat fields can use these helpers without re-interpreting the original request.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Mapping, Sequence
+
+
+class SampledFaults:
+    """A live view of normalized faults read by a persistent sample iterator."""
+
+    def __init__(self, preset, injected):
+        self.preset = preset
+        self.injected = injected
+
+    def __iter__(self):
+        return chain(self.preset, self.injected)
+
+    def __len__(self):
+        return len(self.preset) + len(self.injected)
+
+
+def sampled_fault_view(spec, preset, *, parsed=False):
+    source = spec.get("_sampled_live_faults")
+    return preset if source is None else SampledFaults(preset, source["parsed" if parsed else "raw"])
 
 
 @dataclass(frozen=True)
@@ -20,6 +40,7 @@ class RuntimeEffect:
     magnitude: float | None
     scale: float | None
     parameters: dict[str, Any]
+    event_id: str | None = None
 
     @property
     def end_time_s(self) -> float | None:
@@ -84,6 +105,7 @@ def runtime_effects(spec: Mapping[str, Any], kind: str) -> tuple[RuntimeEffect, 
             magnitude=None if magnitude_raw is None else _number(magnitude_raw, 0.0),
             scale=None if scale_raw is None else _number(scale_raw, 1.0),
             parameters=dict(raw.get("parameters") or {}) if isinstance(raw.get("parameters"), Mapping) else {},
+            event_id=raw.get("modifier_id") or raw.get("fault_id") or raw.get("event_id") or raw.get("id"),
         ))
     return tuple(out)
 

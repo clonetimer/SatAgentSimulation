@@ -2,6 +2,25 @@
 const archiveOrbitFields=['orbit.position_m_x','orbit.position_m_y','orbit.position_m_z'];
 const archiveSceneBatches=[[...archiveOrbitFields,'orbit.eclipse_factor'],attitudeQuaternion,
   [...wholeGroundLinkFields,groundStationHeightField]];
+const archiveManeuverFields=[
+  'propulsion.enabled','propulsion.thruster_count','propulsion.burn_active','propulsion.burn_permitted',
+  'propulsion.burn_request_status','propulsion.total_thrust_n','propulsion.fuel_mass_kg',
+  'propulsion.propellant_used_kg','propulsion.fuel_mass_dot_kg_s','propulsion.electrical_power_w',
+  ...[0,1].flatMap(i=>['propulsion.thrust_force_n_'+i,'propulsion.thruster_command_on_time_s_'+i,
+    'propulsion.thruster_authorized_'+i,'propulsion.thrust_factor_'+i]),
+  'orbit.semi_major_axis_m','orbit.eccentricity','orbit.perigee_altitude_m',
+  'orbit.apogee_altitude_m','orbit.inclination_deg','orbit.altitude_m','orbit.speed_m_s',
+];
+
+function archiveManeuverChoice(catalog){
+  let choice=null;
+  for(const stream of catalog??[]){
+    const fields=archiveManeuverFields.filter(field=>stream.fields?.includes(field));
+    if(!fields.some(field=>field==='propulsion.total_thrust_n'||field.startsWith('propulsion.thrust_force_n_')))continue;
+    if(!choice||fields.length>choice.fields.length)choice={stream,fields};
+  }
+  return choice;
+}
 
 function joinArchiveScene(records,sessionId,streamId){
   const first=records[0];
@@ -18,6 +37,9 @@ function joinArchiveScene(records,sessionId,streamId){
 customElements.define('sat-archive-replay', class extends HTMLElement {
   disconnectedCallback(){this.archiveController?.abort();this.sessionId=null}
   setSession(session, api, catalog = session?.telemetry_catalog) {
+    // Once a sealed session is mounted, a concurrent status poll can return
+    // an earlier snapshot of that same session without its stream catalog.
+    if(session?.session_id&&session.session_id===this.sessionId)return;
     const stream = catalog?.find(item => item.stream_id === 'whole.orbit')
       || catalog?.find(item => item.fields?.length);
     const id = session?.archive_status === 'SEALED' && stream?.fields?.length ? session.session_id : null;
@@ -30,7 +52,8 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     const controller=new AbortController();this.archiveController=controller;
     const {signal}=controller;
     this.innerHTML = `<details><summary>回放已封存遥测</summary>
-      <p data-source></p><section class="archive-window-controls">
+      <p data-source></p><section class="archive-fault-events" hidden aria-label="本次故障事件"></section>
+      <section class="archive-window-controls">
       <label>起始时间（秒） <input type="number" min="0" step="any" value="0"></label>
       <button class="button button-secondary" type="button">读取时间窗</button></section>
       <p role="status"></p><section class="archive-scene-transport" hidden>
@@ -40,6 +63,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         <output data-frame-label></output></section>
       <label class="archive-time-cursor" hidden>时间游标 <input type="range" min="0" step="1"></label>
       <section class="archive-flight is-overview" hidden></section>
+      <section class="archive-maneuver" hidden aria-label="推进与变轨"></section>
       <section class="archive-scene-chart" hidden aria-label="原始帧遥测曲线">
         <dl class="archive-attitude-readouts" aria-label="三轴姿态（ZYX 欧拉角）">
           <div><dt>滚转</dt><dd data-scene-angle>—</dd></div>
@@ -54,12 +78,50 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       </section>
       <pre></pre></details>`;
     this.querySelector('[data-source]').textContent = id + ' · ' + stream.stream_id;
+    const faultList=this.querySelector('.archive-fault-events');
+    const replay=this.querySelector('details');
+    const faultNames=new Map();
+    let jumpFaultId=null;
+    let maneuverPlan=session.propulsion_plan??null;
     api('/interactive/sessions/'+encodeURIComponent(id)+'/configuration-preview').then(record=>{
-      if(signal.aborted||record.session_id!==id||!record.rows?.length)return;
-      const details=document.createElement('details'),summary=document.createElement('summary');
-      summary.textContent='查看本次仿真配置';
-      details.append(summary,renderConfigurationRows(record.rows,'会话初始配置'));
-      this.prepend(details);
+      if(signal.aborted||record.session_id!==id)return;
+      if(Object.hasOwn(record,'propulsion_plan'))maneuverPlan=record.propulsion_plan;
+      if(selector.value==='propulsion-maneuver'&&frames.length)showFrame();
+      if(record.rows?.length){
+        const details=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent='查看本次仿真配置';
+        details.append(summary,renderConfigurationRows(record.rows,'会话初始配置',null,session.capability_id));
+        this.append(details);
+      }
+      if(!record.faults?.length)return;
+      const heading=document.createElement('h3'),list=document.createElement('ol');
+      heading.textContent='本次故障事件';
+      faultList.append(heading,list);
+      for(const fault of record.faults){
+        const shortName=(list.children.length+1)+' 号 · '+fault.label;
+        if(fault.event_id)faultNames.set(fault.event_id,shortName);
+        const item=document.createElement('li'),title=document.createElement('strong'),info=document.createElement('p');
+        title.textContent=shortName;
+        const interval=fault.start_s+' s'+(fault.end_s==null?' 起，持续至结束':' 至 '+fault.end_s+' s');
+        const readings=fault.readings.map(reading=>reading.replace(/ deg\/s$/, ' °/s'));
+        info.textContent=[fault.command_id?'运行中注入':'预设',interval,...readings].join(' · ');
+        item.append(title,info);list.append(item);
+        if(fault.event_id&&choices.has('fault-ids')){
+          const locate=document.createElement('button');
+          locate.type='button';locate.className='button button-secondary';locate.textContent='定位生效帧';
+          locate.setAttribute('aria-label','定位'+shortName+'的生效帧');
+          locate.onclick=()=>{
+            if(button.disabled)return;
+            jumpFaultId=fault.event_id;
+            start.value=String(Math.max(0,Math.min(session.sim_time_s,fault.start_s)));
+            button.click();
+          };
+          item.append(locate);
+        }
+      }
+      if(selector.value==='default'&&!frames.length&&!button.disabled&&(choices.has('fault-ids')||choices.has('fault-status')))
+        selector.value=choices.has('fault-ids')?'fault-ids':'fault-status';
+      updateFaultView();
     }).catch(()=>{});
     const start = this.querySelector('input[type=number]');
     const slider = this.querySelector('input[type=range]');
@@ -67,6 +129,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     const status = this.querySelector('[role=status]');
     const output = this.querySelector('pre');
     const viewport=this.querySelector('.archive-flight'),transport=this.querySelector('.archive-scene-transport');
+    const maneuverViewport=this.querySelector('.archive-maneuver');
     const chartPanel=this.querySelector('.archive-scene-chart'),readouts=chartPanel.querySelectorAll('[data-scene-angle]');
     const play=transport.querySelector('[data-scene-play]'),frameLabel=transport.querySelector('output');
     const [previous,next]=transport.querySelectorAll('[data-step]');
@@ -78,10 +141,22 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       choices.set('scene',{stream:sceneStream});
       selector.add(new Option('整星三维回放','scene'));
     }
+    const maneuverChoice=archiveManeuverChoice(catalog);
+    if(maneuverChoice){
+      choices.set('propulsion-maneuver',maneuverChoice);
+      selector.add(new Option('推进与变轨','propulsion-maneuver'));
+    }
     for (const [key, label, fields] of [
       ['flight', '轨道与三轴姿态', ['orbit.position_m_x', 'orbit.position_m_y',
         ...[0, 1, 2, 3].map(i => 'attitude.truth.quaternion_BN_q' + i)]],
       ['orbit_xyz', '三维轨道', ['orbit.position_m_x', 'orbit.position_m_y', 'orbit.position_m_z']],
+      ['fault-ids','故障回放',['label.fault_active','event.active_fault_ids']],
+      ['fault-status','故障回放',['label.fault_active']],
+      ...[0,1,2,3].flatMap(i=>[
+        ['component-wheel-speed-'+i,(i+1)+' 号反作用轮 · 轮速',['adcs.reaction_wheel.speed_rad_s_'+i]],
+        ['component-wheel-torque-'+i,(i+1)+' 号反作用轮 · 指令与实际力矩',[
+          'adcs.reaction_wheel.command_torque_nm_'+i,'adcs.reaction_wheel.applied_torque_nm_'+i]],
+      ]),
       ['solar', '光照与发电', ['orbit.eclipse_factor', 'eps.solar_array_power_w']],
       ['actuator-handover', '姿控执行机构切换', actuatorFields],
       ...[0,1,2,3].map(i=>['wheel-drive-'+i,(i+1)+' 号反作用轮驱动',[
@@ -158,6 +233,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       ['observation', '载荷观测与写入', ['payload.active', 'payload.generated_bps', 'data.storage_bits',
         'data.storage_capacity_bits', 'data.cumulative_admitted_bits']],
     ]) {
+      if(key==='fault-status'&&choices.has('fault-ids'))continue;
       const available = catalog?.find(item => fields.every(field => item.fields?.includes(field)) &&
         (key!=='actuator-handover'||item.fields.includes(cmgInstallField)));
       if (!available) continue;
@@ -176,17 +252,40 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       label.append('回放遥测 ', selector);
       start.parentElement.before(label);
     }
-    let frames=[],angles=[],flight=null,chart=null,player=null;
+    let frames=[],angles=[],flight=null,chart=null,player=null,maneuverPanel=null,maneuverHistory=[];
     function stop(){clearTimeout(player);player=null;play.textContent='逐帧播放'}
     function clearWindow(){
       stop();flight?.clear();viewport.hidden=true;transport.hidden=true;slider.parentElement.hidden=true;
       slider.removeAttribute('aria-valuetext');
-      chartPanel.hidden=true;chart?.load([],[]);output.hidden=false;output.textContent='';frames=[];angles=[];
+      chartPanel.hidden=maneuverViewport.hidden=true;chart?.load([],[]);output.hidden=false;output.textContent='';
+      maneuverPanel?.select?.(false);
+      frames=[];angles=[];maneuverHistory=[];
     }
-    signal.addEventListener('abort',stop,{once:true});
-    this.querySelector('details').addEventListener('toggle',event=>{if(!event.target.open)stop()});
+    signal.addEventListener('abort',()=>{stop();maneuverPanel?.dispose?.()},{once:true});
+    replay.addEventListener('toggle',event=>{if(!event.target.open)stop()});
     function showFrame() {
       const index=Number(slider.value),frame=frames[index];
+      if(isFaultView()&&frame){
+        const {sim_time_s:t,sequence,quality,values}=frame;
+        const ids=values['event.active_fault_ids']??[];
+        const active=values['label.fault_active'];
+        const known=ids.map(id=>faultNames.get(id)).filter(Boolean);
+        const state=quality!=='GOOD'||active==null?'故障状态缺测':active?'故障生效':'当前无生效故障';
+        const name=known.length?known.join('、'):'';
+        output.textContent=[t.toFixed(2)+' s · 原始帧 #'+sequence,state,
+          name,active&&known.length<Math.max(1,ids.length)?'此帧有故障未能对应到归档事件':'' ].filter(Boolean).join('\n');
+        slider.setAttribute('aria-valuetext',t.toFixed(2)+' s，'+state);
+        return;
+      }
+      if(selector.value==='propulsion-maneuver'&&frame&&maneuverPanel){
+        const {values,sim_time_s:time,sequence,quality}=frame;
+        const missing=quality!=='GOOD';
+        frameLabel.textContent=Number(time.toPrecision(9))+' s · 原始帧 #'+sequence+(missing?' · 遥测缺测':'');
+        slider.setAttribute('aria-valuetext',frameLabel.textContent);
+        previous.disabled=index===0;next.disabled=index===frames.length-1;play.disabled=frames.length<2;
+        maneuverPanel.paint({values:missing?{}:values,time,history:maneuverHistory,plan:maneuverPlan});
+        return;
+      }
       if(selector.value==='scene'&&frame){
         const {values,sim_time_s:t,sequence,quality}=frame;
         const position=archiveOrbitFields.map(key=>values[key]);
@@ -469,8 +568,15 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       }
       tick();
     };
+    const isFaultView=()=>selector.value==='fault-ids'||selector.value==='fault-status';
+    const updateFaultView=()=>{
+      faultList.hidden=!isFaultView()||!faultList.children.length;
+      output.classList.toggle('archive-fault-frame',isFaultView());
+      this.querySelector('[data-source]').hidden=isFaultView();
+    };
     selector.addEventListener('change', () => {
       clearWindow();
+      updateFaultView();
       status.textContent = '';
     });
     button.addEventListener('click', async () => {
@@ -482,6 +588,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       }
       const { stream: selectedStream, fields } = choices.get(selector.value);
       const scene=selector.value==='scene';
+      const maneuver=selector.value==='propulsion-maneuver';
       const windowSeconds = Math.min(60, (selectedStream.sample_s || 1) * 1000);
       const readFields=keys=>{
         const query=new URLSearchParams({start_s:from,end_s:from+windowSeconds,fields:keys.join(','),max_rows:3000});
@@ -492,11 +599,25 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       this.querySelector('[data-source]').textContent = id + ' · ' + selectedStream.stream_id;
       status.textContent = '正在核验归档…';
       try {
-        const record=scene?joinArchiveScene(await Promise.all(archiveSceneBatches.map(readFields)),id,selectedStream.stream_id):
+        const batches=maneuver?Array.from({length:Math.ceil(fields.length/6)},(_,i)=>fields.slice(i*6,i*6+6)):
+          scene?archiveSceneBatches:null;
+        const record=batches?joinArchiveScene(await Promise.all(batches.map(readFields)),id,selectedStream.stream_id):
           await readFields(fields);
         if(signal.aborted)return;
         if (record.session_id !== id || !record.exact_original_samples) throw new Error('归档来源不一致');
+        if(maneuver&&record.frames.length&&!maneuverPanel){
+          const {mountManeuverPanel}=await import('./propulsion-maneuver-view.js');
+          if(signal.aborted)return;
+          maneuverPanel=mountManeuverPanel(maneuverViewport);
+        }
         frames = record.frames;
+        if(maneuver&&frames.length){
+          maneuverHistory=frames.map(({values,sim_time_s:time,sequence,quality})=>({
+            time,sequence,values:quality==='GOOD'?values:{},
+          }));
+          maneuverViewport.hidden=false;transport.hidden=false;output.hidden=true;
+          maneuverPanel.select?.(true);
+        }
         if(scene&&frames.length){
           flight??=mountLiveFlightView(viewport,signal);
           chart??=mountArchiveSceneChart(chartPanel,signal,index=>{stop();move(index)});
@@ -509,10 +630,16 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         slider.max = String(Math.max(0, frames.length - 1));
         slider.value = '0';
         slider.parentElement.hidden = !frames.length;
+        if(jumpFaultId){
+          const index=frames.findIndex(frame=>frame.values['event.active_fault_ids']?.includes(jumpFaultId));
+          if(index>=0)slider.value=String(index);
+          else status.textContent='当前时间窗内没有该事件的生效原始帧。';
+        }
         showFrame();
       } catch (error) {
         status.textContent = '读取失败：' + error.message;
       } finally {
+        jumpFaultId=null;
         button.disabled = false;
         selector.disabled = false;
       }

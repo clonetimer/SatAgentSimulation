@@ -7802,6 +7802,10 @@
   async function selectInteractiveSession(sessionId) {
     const selectionVersion = ++state.interactiveSelectionVersion;
     closeInteractiveSocket(false);
+    if (state.interactiveSession?.session_id !== sessionId) {
+      state.interactiveSession = null;
+      el('boundedArchiveReplay')?.setSession?.(null, api);
+    }
     const snapshot = await api(`/interactive/sessions/${encodeURIComponent(sessionId)}`);
     if (selectionVersion !== state.interactiveSelectionVersion) return;
     state.interactiveSession = snapshot;

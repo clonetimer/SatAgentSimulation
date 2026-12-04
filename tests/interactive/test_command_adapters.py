@@ -375,6 +375,99 @@ def test_safe_mode_consumes_manual_propulsion_request_without_delayed_ignition()
         runtime.finalize()
 
 
+def test_propulsion_overlapping_request_is_rejected_without_losing_active_status() -> None:
+    runtime = UnifiedPersistentRuntime(_propulsion_config())
+    runtime.prepare()
+    try:
+        runtime.advance_to(.5)
+        runtime.apply_command(_command("propulsion.burn.set", "whole_spacecraft",
+                                       {"action": "start", "thruster_index": 0, "duration_s": 2.0}, "first-pulse"))
+        assert runtime.advance_to(1.0)[-1]["propulsion.burn_request_status"] == 2
+        runtime.apply_command(_command("propulsion.burn.set", "whole_spacecraft",
+                                       {"action": "start", "thruster_index": 1, "duration_s": 1.0}, "overlap"))
+        firing = runtime.advance_to(1.5)[-1]
+        assert "正在" in runtime.take_command_rejections()["overlap"]
+        assert firing["propulsion.burn_request_status"] == 2
+        assert firing["propulsion.thrust_force_n_0"] > 0
+        assert firing["propulsion.thrust_force_n_1"] == 0
+        assert runtime.advance_to(3.0)[-1]["propulsion.burn_request_status"] == 5
+        runtime.apply_command(_command("propulsion.burn.set", "whole_spacecraft",
+                                       {"action": "start", "thruster_index": 0, "duration_s": .01}, "too-short"))
+        after_rejection = runtime.advance_to(3.5)[-1]
+        assert "最短脉宽" in runtime.take_command_rejections()["too-short"]
+        assert after_rejection["propulsion.total_thrust_n"] == 0
+        assert after_rejection["propulsion.burn_request_status"] == 5
+    finally:
+        runtime.finalize()
+
+
+def test_propulsion_manual_request_conflicting_with_plan_is_rejected_without_aborting() -> None:
+    from dataclasses import replace
+
+    config = _propulsion_config()
+    config = replace(config, values={**config.values, "pulse_schedule": [[1.0, .7, 0.0]]})
+    runtime = UnifiedPersistentRuntime(config)
+    runtime.prepare()
+    try:
+        runtime.advance_to(.5)
+        runtime.apply_command(_command("propulsion.burn.set", "whole_spacecraft",
+                                       {"action": "start", "thruster_index": 1, "duration_s": .5}, "plan-conflict"))
+        firing = runtime.advance_to(1.5)[-1]
+        assert "逐台点火计划" in runtime.take_command_rejections()["plan-conflict"]
+        assert firing["propulsion.thrust_force_n_0"] > 0
+        assert firing["propulsion.thrust_force_n_1"] == 0
+        assert runtime.advance_to(2.0)[-1]["propulsion.total_thrust_n"] == 0
+    finally:
+        runtime.finalize()
+
+
+def test_propellant_used_carries_across_realtime_batches_and_archive(tmp_path) -> None:
+    import json
+    from dataclasses import replace
+
+    config = _propulsion_config()
+    installed_fuel_kg = .8
+    config = replace(config, values={
+        **config.values, "propulsion_initial_propellant_kg": installed_fuel_kg,
+        "propulsion_burn_on_time_s": 0.,
+    })
+    spec = InteractiveSessionSpec(
+        session_id="adapter-session", capability_id=WHOLE_UNIFIED_CAPABILITY_ID,
+        task_spec={}, quantum_s=.5, paced=False, max_sim_time_s=config.duration_s,
+    )
+    manager = InteractiveSessionManager(enabled=True, workspace_root=tmp_path)
+    session = manager.create(spec, UnifiedPersistentRuntime(config), end_time_s=config.duration_s)
+    session.prepare()
+    start = _command("propulsion.burn.set", "whole_spacecraft",
+                     {"action": "start", "thruster_index": 0, "duration_s": 1.5}, "fuel-pulse")
+    assert session.submit_command(start).state is CommandState.QUEUED
+    session.start()
+    assert session.wait(10.)
+    assert session.state is SessionState.COMPLETED
+    assert session.command_acks("fuel-pulse")[-1].state is CommandState.ACKED
+    workspace = tmp_path / spec.session_id
+    assert SessionWorkspace.inspect(workspace).valid
+
+    archived = [entry["frame"] for entry in SessionWorkspace.inspect_hash_chain(workspace / "telemetry.jsonl")
+                if entry["frame"]["stream"] == "runtime.trace"]
+    assert archived == [frame.model_dump(mode="json") for frame in session.telemetry.read_after("runtime.trace").frames]
+    values = [frame["values"] for frame in archived]
+    assert sum(row["propulsion.burn_active"] for row in values) >= 2
+    used = [row["propulsion.propellant_used_kg"] for row in values]
+    assert used[0] == pytest.approx(0.)
+    assert used[-1] > 0.
+    assert used == sorted(used)
+    for row in values:
+        assert row["propulsion.initial_propellant_kg"] == pytest.approx(installed_fuel_kg)
+        assert row["propulsion.propellant_used_kg"] == pytest.approx(
+            installed_fuel_kg - row["propulsion.fuel_mass_kg"], abs=1e-12,
+        )
+    payload = json.loads((workspace / "runtime_result.json").read_text(encoding="utf-8"))
+    summary = payload["result"]["summary"]
+    assert summary["initial_propellant_kg"] == pytest.approx(installed_fuel_kg)
+    assert summary["propellant_used_kg"] == pytest.approx(used[-1], abs=1e-12)
+
+
 def test_repeated_timeline_pause_returns_two_receipts_and_archives_later_frames(tmp_path):
     spec = InteractiveSessionSpec(
         session_id="adapter-session", capability_id=WHOLE_UNIFIED_CAPABILITY_ID,
