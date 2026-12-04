@@ -124,6 +124,19 @@ def test_native_thruster_direction_ab_changes_trajectory_without_changing_fuel_r
     # The 5 N +X/+X vs +X/-X net force difference is propagated through
     # the Basilisk ThrusterDynamicEffector into real orbit/attitude dynamics.
     assert abs(a.summary["final_orbit_radius_m"] - b.summary["final_orbit_radius_m"]) > .1
+    from Basilisk.utilities import simIncludeGravBody
+
+    earth = simIncludeGravBody.gravBodyFactory().createEarth()
+    for result in (a, b):
+        row = result.trace_rows[-1]
+        speed_squared = sum(row[f"orbit.velocity_m_s_{axis}"] ** 2 for axis in "xyz")
+        semimajor_axis = 1 / (2 / row["orbit.radius_m"] - speed_squared / earth.mu)
+        assert row["orbit.speed_m_s"] == pytest.approx(speed_squared ** .5)
+        assert row["orbit.semi_major_axis_m"] == pytest.approx(semimajor_axis, rel=1e-12)
+        assert row["orbit.apogee_altitude_m"] >= row["orbit.perigee_altitude_m"]
+    assert a.trace_rows[-1]["orbit.semi_major_axis_m"] != pytest.approx(
+        b.trace_rows[-1]["orbit.semi_major_axis_m"], abs=.001, rel=0,
+    )
 
 
 def test_low_soc_blocks_propulsion_burn_inside_runtime() -> None:

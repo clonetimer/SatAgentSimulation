@@ -752,7 +752,7 @@ function liveAttitudeTarget(angles){
 function mountLiveOverview(host,openDetail){
   const panel=document.createElement('nav');
   panel.className='live-overview-status';panel.setAttribute('aria-label','分系统状态与详情');panel.hidden=true;
-  const rows=[['mission','任务'],['power','电源'],['thermal','热控'],['downlink','数传'],['spacecraft-attitude','三轴姿态']].map(([kind,label])=>{
+  const rows=[['mission','任务'],['power','电源'],['thermal','热控'],['downlink','数传'],['spacecraft-attitude','三轴姿态'],['maneuver','推进与变轨']].map(([kind,label])=>{
     const button=document.createElement('button');button.type='button';button.dataset.overviewDetail=kind;
     button.innerHTML='<span>'+label+'</span><strong>—</strong><small hidden></small>';
     button.onclick=()=>openDetail(kind);
@@ -763,11 +763,15 @@ function mountLiveOverview(host,openDetail){
   return {
     select(visible){panel.hidden=!visible;this.paint(null)},
     setAvailable(kinds){
-      for(const {button,kind} of rows)button.disabled=!kinds.has(kind);
+      for(const {button,kind} of rows){
+        button.disabled=!kinds.has(kind);
+        if(kind==='maneuver')button.hidden=button.disabled;
+      }
     },
     paint(values){
       if(panel.hidden)return;
-      const {mode,observation,protection,soc,batteryState,temperature,heater,rate,downlink,quaternion}=values??{};
+      const {mode,observation,protection,soc,batteryState,temperature,heater,rate,downlink,quaternion,
+        propulsionThrust,propulsionActive,propulsionPermitted}=values??{};
       const angles=quaternion?liveEulerAngles(quaternion):null;
       const readings=[
         [Number.isFinite(mode)?(liveMissionModes[mode]??'未知模式'):null,protection?'供电保护':observation?'正在观测':null],
@@ -775,6 +779,8 @@ function mountLiveOverview(host,openDetail){
         [Number.isFinite(temperature)?temperature.toFixed(2)+' °C':null,heater==null?null:heater?'加热器开':'加热器关'],
         [Number.isFinite(rate)?(rate>0?(rate/1000).toFixed(1)+' kbit/s':downlink):null,null],
         [angles?.map((value,index)=>['滚转','俯仰','偏航'][index]+' '+value.toFixed(1)+'°').join('　'),angles?'ZYX 欧拉角':null],
+        [Number.isFinite(propulsionThrust)?(propulsionThrust>0?propulsionThrust.toPrecision(4)+' N':
+          propulsionPermitted===0?'点火受限':propulsionActive?'等待实际推力':'未发力'):null,null],
       ];
       rows.forEach(({primary,secondary},index)=>{
         const [value,detail]=readings[index];
@@ -793,10 +799,12 @@ function readLiveOverview(values,sequence,last){
     quaternion:attitudeQuaternion.map(field=>values[field]),
     mode:values['mission.mode_code'],observation:values['payload.active'],protection:values['label.power_safe_mode_engaged'],
     soc:values['eps.battery_soc'],temperature:values['thermal.battery_temp_c'],heater:values['thermal.heater.heater_on'],
-    rate:values['comm.downlink_rate_bps'],downlink:liveDownlinkStatus(values)};
+    rate:values['comm.downlink_rate_bps'],downlink:liveDownlinkStatus(values),
+    propulsionThrust:values['propulsion.total_thrust_n'],propulsionActive:values['propulsion.burn_active'],
+    propulsionPermitted:values['propulsion.burn_permitted']};
 }
 
-function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publishTime,showOverview=false,publishFrame,publishFaultFrame){
+function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publishTime,showOverview=false,publishFrame,publishFaultFrame,openPropulsionCommand){
   const picker=document.createElement('select'),canvas=document.createElement('canvas'),status=document.createElement('p');
   const whole=object.object_id==='whole_spacecraft';
   picker.setAttribute('aria-label','观测对象与遥测量');
@@ -845,9 +853,10 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
   const narrow=matchMedia('(max-width:540px)'),reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
   const ctx=canvas.getContext('2d');
   let timer,animation,generation=0,snapshot=initialSnapshot,syncView=()=>{};
+  const propulsionPlan=initialSnapshot.propulsion_plan;
   const stopAnimation=()=>cancelAnimationFrame(animation);
   signal.addEventListener('abort',()=>{clearTimeout(timer);stopAnimation()},{once:true});
-  function initialize(){
+  async function initialize(){
     const streams=initialSnapshot.telemetry_catalog||[];
     const legacyPower=!streams.some(stream=>wholePowerFields.every(field=>stream.fields.includes(field)));
     const legacyThermal=!streams.some(stream=>wholeThermalFields.every(field=>stream.fields.includes(field)));
@@ -855,6 +864,12 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     const sceneStream=streams.find(stream=>stream.stream_id==='scene.'+object.object_id);
     const choices=scenes.map(scene=>({scene,stream:[sceneStream,...streams]
       .find(stream=>stream&&scene.fields.every(field=>stream.fields.includes(field)))})).filter(choice=>choice.stream);
+    let maneuver;
+    if(choices.some(({scene})=>scene.kind==='maneuver')){
+      const {mountManeuverPanel}=await import('./propulsion-maneuver-view.js');
+      if(signal.aborted)return;
+      maneuver=mountManeuverPanel(host,{openCommand:openPropulsionCommand,signal});
+    }
     if(!choices.length){picker.hidden=true;status.textContent='此会话未发布对应的状态通道。';return}
     const flightChoice=choices.find(({scene})=>scene.kind==='orbit');
     if(overview&&flightChoice)choices.unshift({...flightChoice,scene:{...flightChoice.scene,name:'总览',overview:true}});
@@ -878,10 +893,11 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
       const powerScene=scene.kind==='power';
       const thermalScene=scene.kind==='thermal';
       const actuatorScene=scene.kind==='actuators';
+      const maneuverScene=scene.kind==='maneuver';
       const transfer=transferCards.get(scene.kind);
       const showGroundLink=orbit&&wholeGroundLinkFields.every(field=>stream.fields.includes(field));
       const showSolar=!summarizing&&flightScene&&wholeSolarFields.every(field=>stream.fields.includes(field));
-      stage.hidden=Boolean(transfer)||flightScene||missionScene||powerScene||thermalScene||actuatorScene;
+      stage.hidden=Boolean(transfer)||flightScene||missionScene||powerScene||thermalScene||actuatorScene||maneuverScene;
       actuators.hidden=!actuatorScene;paintActuators(null);
       display.hidden=!flightScene;display.classList.toggle('is-overview',summarizing);
       back.hidden=summarizing||overviewIndex<0;
@@ -891,6 +907,8 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
       mission?.select(missionScene);
       power?.select(powerScene);
       thermal?.select(thermalScene);
+      maneuver?.select(maneuverScene);
+      if(maneuverScene)maneuver.paint({plan:propulsionPlan});
       clearTimeout(timer);stopAnimation();canvas.hidden=true;status.textContent='等待有效遥测帧';
       publishTime(null);
       let seq=-1,phase=0,previous=null,history=[],last=null,polling=false,urgent=false;
@@ -910,6 +928,9 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
         if(powerScene)power.paint(frame,samples);
         if(thermalScene)thermal.paint(frame,samples);
         if(actuatorScene)paintActuators(frame);
+        if(maneuverScene)maneuver.paint({values:frame.values,time:frame.t,
+          history:samples.map(({t,sequence,values})=>({time:t,sequence,values})),plan:propulsionPlan,
+          canCommand:frame.values['propulsion.enabled']===1&&['RUNNING','PAUSED'].includes(snapshot.state)});
         const caption=whole?(label?label+' · ':'')+(raw?'原始帧 #'+frame.sequence:'帧间过渡'):
           label+'　'+Number(frame.t.toPrecision(9))+' s';
         if(status.textContent!==caption)status.textContent=caption;
@@ -949,6 +970,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
             if(actuatorScene)paintActuators(null);
             previous=null;phase=0;history=[];last=null;stopAnimation();
             chartHistory.length=0;flight?.clear();overview?.paint(null);mission?.paint(null,[]);power?.paint(null,[]);thermal?.paint(null,[]);transfer?.paint(null,[],false);
+            if(maneuverScene)maneuver.paint({plan:propulsionPlan});
             canvas.hidden=true;status.textContent='遥测缺测';publishTime(null);
           }
           const from=last;
@@ -965,6 +987,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
               if(actuatorScene)paintActuators(null);
               last=null;previous=null;phase=0;history=[];stopAnimation();
               chartHistory.length=0;flight?.clear();overview?.paint(null);mission?.paint(null,[]);power?.paint(null,[]);thermal?.paint(null,[]);transfer?.paint(null,[],false);
+              if(maneuverScene)maneuver.paint({plan:propulsionPlan});
               canvas.hidden=true;status.textContent='遥测缺测';publishTime(null);continue;
             }
             if(scene.kind==='wheel'&&previous)phase+=(v[0]+previous[1])*(t-previous[0])/2;
@@ -976,7 +999,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
             const groundLink=showGroundLink?readLiveGroundLink(f.values):null;
             const summary=summarizing?readLiveOverview(f.values,seq,last):null;
             last={t,v,sequence:seq,solar,groundLink,overview:summary,orbitPosition,values:f.values};
-            if(showSolar||transfer||powerScene||thermalScene||missionScene){
+            if(showSolar||transfer||powerScene||thermalScene||missionScene||maneuverScene){
               chartHistory.push(last);
               if(chartHistory.length>1201)chartHistory.shift();
             }
@@ -1015,7 +1038,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     reduceMotion.addEventListener('change',()=>syncView(),{signal});
     chooseDefault();
   }
-  try{initialize()}catch{if(!signal.aborted)status.textContent='无法读取实时会话'}
+  initialize().catch(()=>{if(!signal.aborted)status.textContent='无法读取实时会话'});
   return next=>{
     const changed=next.state!==snapshot.state||(next.state!=='RUNNING'&&next.sim_time_s!==snapshot.sim_time_s);
     snapshot=next;
@@ -2130,7 +2153,17 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     write(receipt,'回执 · '+last.title+' · '+state+scheduled+time);
     write(effect,last.state==='FAILED'?(last.detail||last.reason_code||''):actual(last));
   }
-  openButton.onclick=()=>{render();dialog.showModal();picker.focus()};
+  function openOperation(operation){
+    if(operation){
+      const option=[...picker.options].find(item=>item.value===operation);
+      if(!option||option.hidden||option.disabled)return;
+      picker.value=operation;
+    }
+    render();
+    if(!dialog.open)dialog.showModal();
+    picker.focus();
+  }
+  openButton.onclick=()=>openOperation();
   dialog.querySelector('[data-close-command]').onclick=()=>dialog.close();
   picker.onchange=render;
   form.onsubmit=async event=>{
@@ -2173,7 +2206,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   };
   signal.addEventListener('abort',()=>{if(dialog.open)dialog.close();dialog.remove()},{once:true});
   return {
-    openButton,
+    openButton,openOperation,
     observe(next){
       snapshot=next;
       const temporary=picker.querySelector('option[value="'+faultOperation+'"]');
@@ -2405,7 +2438,12 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
       ...[...'xyz'].map(axis=>'eps.solar_tracker.normal_b_'+axis),'eps.solar_array_power_w');
     if(form.parameters.values.propulsion_enabled){
       installedCommandFields.push(...tankFeedFields,'propulsion.burn_active','propulsion.burn_permitted',
-        'propulsion.burn_command_on_time_s','propulsion.total_thrust_n','propulsion.fuel_mass_kg');
+        'propulsion.burn_command_on_time_s','propulsion.total_thrust_n','propulsion.fuel_mass_kg',
+        'propulsion.propellant_used_kg');
+      if(whole){
+        const {maneuverOrbitFields}=await import('./propulsion-maneuver-view.js');
+        installedCommandFields.push(...maneuverOrbitFields);
+      }
       for(let i=0;i<(form.parameters.values.propulsion_thruster_count??2);i++)
         installedCommandFields.push('propulsion.thruster_authorized_'+i,
           'propulsion.thruster_command_on_time_s_'+i,'propulsion.thrust_force_n_'+i);
@@ -2545,7 +2583,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
           if(whole){displayedTime=time;updateStatus()}
         },monitorOnly&&whole,frame=>{
           activeFault=Boolean(frame.values?.['label.fault_active']);updateStatus();commands?.publishFrame(frame);
-        },(t,sequence,ids,gap)=>commands?.publishFaultFrame(t,sequence,ids,gap));
+        },(t,sequence,ids,gap)=>commands?.publishFaultFrame(t,sequence,ids,gap),
+        commands?()=>commands.openOperation('propulsion.burn.set'):null);
       }
       if(active||(archiveLink&&['NOT_READY','SEALING'].includes(s.archive_status)))timer=setTimeout(refresh,650);
     }catch(e){

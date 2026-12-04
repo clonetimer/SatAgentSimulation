@@ -235,6 +235,7 @@ function liveScenes(objectId,params={}){
       ['推进 · 模型启用状态','propulsion.enabled','','推进']
     ])add(name,field==='propulsion.enabled'?'switch':'trend',[field],unit,group);
     if(params.propulsion_enabled||params.enable_propulsion){
+      add('推进与变轨','maneuver',['propulsion.enabled','propulsion.total_thrust_n'],'','推进');
       add('贮箱 · 剩余推进剂','trend',['propulsion.fuel_mass_kg'],'kg','推进');
       add('推力器组 · 总推力','trend',['propulsion.total_thrust_n'],'N','推进');
     }
@@ -262,7 +263,8 @@ function liveScenes(objectId,params={}){
     payload_sensor:[['观测质量','trend','payload.sensor.quality_score','1'],['累计生成数据','trend','payload.sensor.cumulative_generated_bits','bit']],
     radiator:[['排热功率','trend','thermal.radiator.rejected_heat_w','W']],
     thermal_node:[['节点温度','trend','thermal.node.temp_c','°C']],
-    thruster:[['累计冲量','trend','propulsion.thruster.cumulative_impulse_ns','N·s'],['累计工作时间','trend','propulsion.thruster.on_time_s','s']],
+    thruster:[['实际推力','trend','propulsion.thruster.actual_thrust_n','N'],
+      ['累计冲量','trend','propulsion.thruster.cumulative_impulse_ns','N·s'],['累计工作时间','trend','propulsion.thruster.on_time_s','s']],
     solar_panel:[['输出功率','trend','eps.solar.array_power_w','W']],
     antenna:[['离轴角','angle','comm.antenna.off_boresight_deg','°'],['天线增益','trend','comm.antenna.gain_dbi','dBi']],
     cmg:[['框架转角','gimbal','adcs.cmg.gimbal_angle_rad','rad'],['飞轮转速','wheel','adcs.cmg.wheel_speed_rad_s','rad/s']],

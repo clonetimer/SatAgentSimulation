@@ -16,12 +16,13 @@ import sys
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from sat_sim.nominal_schedule import schedule_rows
 from sat_sim.security import AuditLogger, AuthManager, AuthPrincipal
 
 from .manager import InteractiveSessionManager
 from .command_catalog import CommandCatalog
 from .models import ActorRole, InteractiveSessionSpec, StreamGap, Telecommand
-from .runtime_factory import build_persistent_runtime
+from .runtime_factory import WHOLE_UNIFIED_CAPABILITY_ID, _simulation_number, _values, build_persistent_runtime
 from .continuous_initial_config import ContinuousInitialConfiguration, initial_configuration_catalog
 
 MAX_WEBSOCKET_MESSAGE_BYTES = 65_536
@@ -72,6 +73,42 @@ def _audit(audit: AuditLogger, event: str, principal: AuthPrincipal, **details: 
         "principal_id": principal.principal_id,
         **details,
     })
+
+
+def _propulsion_plan(spec: InteractiveSessionSpec) -> dict[str, Any] | None:
+    """Initial requested windows, independent of command receipts and actual thrust."""
+    if spec.capability_id != WHOLE_UNIFIED_CAPABILITY_ID:
+        return None
+    values = _values(spec.task_spec)
+    if not values.get("propulsion_enabled", values.get("enable_propulsion", False)):
+        return None
+    count = values.get("propulsion_thruster_count", 2)
+    try:
+        duration = min(
+            max(_simulation_number(spec.task_spec, "duration_s", spec.max_sim_time_s), spec.quantum_s),
+            spec.max_sim_time_s,
+        )
+        default_step = 0.1 if spec.quantum_s == 0.5 else min(spec.quantum_s, 0.2)
+        step = _simulation_number(spec.task_spec, "step_s", default_step)
+        if not math.isfinite(duration) or not math.isfinite(step) or step <= 0.0:
+            return None
+        rows = schedule_rows(values, "pulse_schedule", duration, step)
+        if not rows:
+            start = float(values.get("propulsion_burn_start_s", 30.0))
+            width = float(values.get("propulsion_burn_on_time_s", 0.5))
+            if not all(math.isfinite(number) for number in (start, width, start + width)):
+                return None
+            if start >= 0 and width > 0 and (spec.continuous or start < duration):
+                rows = ((start, *(width,) * count),)
+    except (TypeError, ValueError, OverflowError):
+        # A recovered legacy session may have incomplete or unrecognized parameters.
+        return None
+    windows = [
+        {"thruster_index": index, "start_s": start, "end_s": start + width}
+        for start, *widths in rows
+        for index, width in enumerate(widths) if width > 0
+    ]
+    return {"source": "initial_configuration", "thruster_count": count, "windows": windows}
 
 
 def create_interactive_router(
@@ -140,6 +177,7 @@ def create_interactive_router(
         return {
             **session.snapshot().model_dump(mode="json"),
             **orbit_visualization_metadata(session),
+            "propulsion_plan": _propulsion_plan(session.spec),
             "continuous": session.spec.continuous,
             "telemetry_streams": session.allowed_telemetry_streams,
             "telemetry_catalog": session.telemetry_catalog,
@@ -681,7 +719,8 @@ def create_interactive_router(
                                             parameters, command_id=row["command_id"], event_id="interactive:" + row["command_id"]))
         faults.sort(key=lambda fault: fault["start_s"])
         return {"session_id": session_id, "rows": session.spec.configuration_preview,
-                "continuous": session.spec.continuous, "faults": faults}
+                "continuous": session.spec.continuous, "faults": faults,
+                "propulsion_plan": _propulsion_plan(session.spec)}
 
     @router.get("/sessions/{session_id}/telemetry-history/{stream}")
     def read_verified_telemetry_history(

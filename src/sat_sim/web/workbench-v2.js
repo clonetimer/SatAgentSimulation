@@ -388,6 +388,7 @@ async function openRun(id,back='archive') {
       if(recorded.has(key))signals[key]=['光强辅助太阳方向 '+axis.toUpperCase()+'（星体系）',''];
     }
     const propulsionFields={
+      'propulsion.total_thrust_n':['推力器组 · 总推力','N'],
       'propulsion.fuel_mass_kg':['剩余推进剂质量','kg'],
       'propulsion.fuel_tank.propellant_mass_kg':['剩余推进剂质量','kg'],
       'propulsion.fuel_mass_dot_kg_s':['推进剂质量变化率','kg/s'],
@@ -395,9 +396,16 @@ async function openRun(id,back='archive') {
       'propulsion.fuel_tank.pressure_pa':[recorded.has('propulsion.fuel_tank.true_pressure_pa')?'贮箱测得压力':'贮箱压力','Pa'],
       'propulsion.propellant_used_kg':['累计推进剂消耗','kg'],
       'propulsion.thrust_force_b_x_n':['1 号推力器推力 X（星体系）','N'],
+      'orbit.semi_major_axis_m':['轨道半长轴','m'],
+      'orbit.eccentricity':['轨道偏心率',''],
+      'orbit.perigee_altitude_m':['近地点高度','m'],
+      'orbit.apogee_altitude_m':['远地点高度','m'],
+      'orbit.inclination_deg':['轨道倾角','°'],
+      'orbit.speed_m_s':['惯性速度','m/s'],
       'adcs.sensor.gyro_bias_norm_rad_s':['陀螺零偏模长','rad/s'],
       'adcs.sensor.gyro_noise_norm_rad_s':['陀螺噪声模长','rad/s'],
     };
+    const installedThrusters=data.rows.find(row=>Number.isInteger(row['propulsion.thruster_count']))?.['propulsion.thruster_count'];
     for(const key of recorded){
       if(Object.hasOwn(propulsionFields,key))signals[key]=propulsionFields[key];
       const motion=key.match(/^propulsion\.(position|velocity)_([xyz])_(?:m|m_s)$/);
@@ -414,7 +422,11 @@ async function openRun(id,back='archive') {
       if(cmg)signals[key]=cmg[1]==='angle_rad'?[(Number(cmg[2])+1)+' 号 CMG · 框架角','rad']:
         [(Number(cmg[2])+1)+' 号 CMG · 框架角速度','rad/s'];
       const thrust=key.match(/^propulsion\.thrust_force_n_(\d+)$/);
-      if(thrust)signals[key]=[(Number(thrust[1])+1)+' 号推力器 · 实际推力','N'];
+      if(thrust){
+        const i=Number(thrust[1]);
+        if(installedThrusters===undefined||i<installedThrusters)signals[key]=[(i+1)+' 号推力器 · 实际推力','N'];
+        else delete signals[key];
+      }
       const quaternion=key.match(/^(adcs\.star_tracker\.(raw_)?q|attitude\.truth\.quaternion_BN_q)([0-3])$/);
       if(quaternion){
         const label=key.startsWith('attitude.truth')?'星体姿态真值四元数':quaternion[2]?'星敏原始四元数（惯性系→壳体系）':'星敏处理后四元数（惯性系→参考壳体系）';
@@ -449,9 +461,17 @@ async function openRun(id,back='archive') {
       if(ticket!==request)return;
       attempts=[...data.rows,...pages.flatMap(page=>page.rows)].flatMap(row=>row['comm.waveform.packet_attempts']||[]);
     }
+    let maneuverPlan=null;
+    if(data.capability_id==='whole_spacecraft.unified_native.v1'&&data.rows.some(hasReplayThrust)){
+      try{
+        const task=await json('/runs/'+encodeURIComponent(id)+'/artifacts/input/task_spec.json');
+        maneuverPlan=readOfflineManeuverPlan(task);
+      }catch{/* Older runs may not have an accessible original configuration. */}
+      if(ticket!==request)return;
+    }
     const replayCount=data.rows.length===data.total?data.total+' 条原始记录':'前 '+data.rows.length+' 条记录';
     playback(data.rows,'运行记录 · '+replayCount,sourceDetails.join(' · '),back,data.runtime_settings,
-      data.source?id:null,observation,attempts);
+      data.source?id:null,observation,attempts,maneuverPlan);
   } catch(e){if(ticket===request)byId('notice').textContent=e.message}
 }
 byId('library').onclick=archive;
@@ -616,6 +636,76 @@ function telemetryOwner(key){
 const replayFaultEvents=document.createElement('details');
 replayFaultEvents.className='replay-fault-events';
 byId('scrub').closest('.playbar').after(replayFaultEvents);
+
+function hasReplayThrust(row){
+  return ['propulsion.total_thrust_n','propulsion.thrust_force_n_0','propulsion.thrust_force_n_1']
+    .some(key=>Number.isFinite(row[key]));
+}
+function readOfflineManeuverPlan(task){
+  const values=task?.parameters?.values??task?.parameters;
+  const count=values?.propulsion_thruster_count??2;
+  if(!(values?.propulsion_enabled??values?.enable_propulsion)||![1,2].includes(count))return null;
+  let pulses=values.pulse_schedule;
+  if(pulses!=null&&!Array.isArray(pulses))return null;
+  if(!pulses?.length){
+    const start=values.propulsion_burn_start_s,width=values.propulsion_burn_on_time_s;
+    if(!Number.isFinite(start)||!Number.isFinite(width))return null;
+    pulses=width===0||start>=task.simulation?.duration_s?[]:[[start,...Array(count).fill(width)]];
+  }
+  if(pulses.some(pulse=>!Array.isArray(pulse)||pulse.length!==count+1||
+      pulse.some(value=>!Number.isFinite(value)||value<0)||pulse.slice(1).some(width=>!Number.isFinite(pulse[0]+width))))return null;
+  return {source:'initial_configuration',thruster_count:count,
+    windows:pulses.flatMap(([start,...widths])=>widths.flatMap((width,index)=>width>0?
+      [{thruster_index:index,start_s:start,end_s:start+width}]:[]))};
+}
+
+const replayViewSwitch=document.createElement('div');
+replayViewSwitch.className='actions archive-replay-views';
+replayViewSwitch.setAttribute('role','group');
+replayViewSwitch.setAttribute('aria-label','回放视图');
+const [genericReplayButton,maneuverReplayButton]=['遥测曲线','推进与变轨'].map(label=>{
+  const button=document.createElement('button');button.type='button';button.textContent=label;
+  replayViewSwitch.append(button);return button;
+});
+const maneuverReplayTime=document.createElement('output');
+replayViewSwitch.append(maneuverReplayTime);
+byId('scrub').closest('.playbar').after(replayViewSwitch);
+const offlineManeuverHost=document.createElement('div');
+offlineManeuverHost.hidden=true;
+byId('plot').after(offlineManeuverHost);
+let offlineManeuverPanel=null,offlineManeuverHistory=[],offlineManeuverPlan=null,showOfflineManeuver=false;
+let replayEnergyAvailable=false,replayWaveformAvailable=false;
+function setOfflineReplayView(maneuver){
+  showOfflineManeuver=maneuver;
+  genericReplayButton.setAttribute('aria-pressed',String(!maneuver));
+  maneuverReplayButton.setAttribute('aria-pressed',String(maneuver));
+  genericReplayButton.classList.toggle('primary',!maneuver);
+  maneuverReplayButton.classList.toggle('primary',maneuver);
+  const header=byId('signal').closest('.chart-head');
+  header.hidden=byId('plot').hidden=maneuver;
+  offlineManeuverHost.hidden=maneuverReplayTime.hidden=!maneuver;
+  byId('energyReplay').hidden=maneuver||!replayEnergyAvailable;
+  byId('waveformReplay').hidden=maneuver||!replayWaveformAvailable;
+  offlineManeuverPanel?.select(!offlineManeuverHost.hidden);
+  if(maneuver){
+    byId('attitudeSource').hidden=true;
+    signalContext.hidden=true;
+  }
+}
+genericReplayButton.onclick=()=>{stopPlayback();setOfflineReplayView(false);draw()};
+maneuverReplayButton.onclick=async()=>{
+  stopPlayback();
+  const currentRows=rows;
+  try{
+    if(!offlineManeuverPanel){
+      const {mountManeuverPanel}=await import('./propulsion-maneuver-view.js');
+      if(currentRows!==rows||byId('replay').hidden)return;
+      offlineManeuverPanel??=mountManeuverPanel(offlineManeuverHost);
+    }
+    setOfflineReplayView(true);draw();
+  }catch(error){byId('notice').textContent='无法打开推进回放。'+error.message}
+};
+
 function renderReplayFaultEvents(){
   const changes=[];
   let previous=false;
@@ -637,10 +727,15 @@ function renderReplayFaultEvents(){
   }
   replayFaultEvents.replaceChildren(summary,list);
 }
-function playback(points,source,identity,back,runtimeSettings={},runId=null,observation=null,attempts=[]) {
+function playback(points,source,identity,back,runtimeSettings={},runId=null,observation=null,attempts=[],maneuverPlan=null) {
   const available=Object.keys(signals).filter(k=>points.some(p=>Number.isFinite(p[k])));
   if(!available.length){byId('notice').textContent='该运行没有本版支持显示的遥测信号。';return}
   rows=points.filter(p=>Number.isFinite(p.time_s)); if(!rows.length)return;
+  replayViewSwitch.hidden=!rows.some(hasReplayThrust);
+  offlineManeuverPlan=maneuverPlan;
+  offlineManeuverHistory=replayViewSwitch.hidden?[]:rows.map(row=>({
+    time:row.time_s,sequence:row.sample_index,values:row,
+  }));
   const exporter=byId('telemetryExport');
   exporter.open=false;exporter.hidden=!runId;
   if(runId){
@@ -650,7 +745,7 @@ function playback(points,source,identity,back,runtimeSettings={},runId=null,obse
   packetWaveforms=attempts;
   waveformObservation=observation;
   const packetMode=observation?.scope==='business_packet';
-  byId('waveformReplay').hidden=!packetMode&&!rows.some(row=>Array.isArray(row['comm.waveform.rx_i']));
+  replayWaveformAvailable=packetMode||rows.some(row=>Array.isArray(row['comm.waveform.rx_i']));
   byId('waveformPacketPicker').hidden=!packetWaveforms.length;
   byId('waveformPacket').replaceChildren(...packetWaveforms.map((packet,index)=>new Option(
     packet.packet_sequence+' 号包 · 第 '+packet.attempt+' 次发送',index)));
@@ -737,9 +832,10 @@ function playback(points,source,identity,back,runtimeSettings={},runId=null,obse
   renderReplayFaultEvents();
   byId('play').disabled=rows.length<2;
   byId('extent').textContent=rows[0].time_s.toFixed(2)+' – '+rows.at(-1).time_s.toFixed(2)+' s';
-  byId('energyReplay').hidden=back==='editor' || !rows.some(r=>Number.isFinite(r['orbit.radius_m'])) ||
-    !rows.some(r=>Number.isFinite(r['eps.battery_soc']) || Number.isFinite(r['eps.solar_array_power_w']));
-  if(!byId('energyReplay').hidden)selectEnergyView('whole');
+  replayEnergyAvailable=back!=='editor' && rows.some(r=>Number.isFinite(r['orbit.radius_m'])) &&
+    rows.some(r=>Number.isFinite(r['eps.battery_soc']) || Number.isFinite(r['eps.solar_array_power_w']));
+  setOfflineReplayView(false);
+  if(replayEnergyAvailable)selectEnergyView('whole');
   show('replay'); draw();
 }
 const energyViews={
@@ -897,23 +993,31 @@ byId('waveformSide').onchange=()=>draw();
 byId('waveformPacket').onchange=()=>draw();
 function draw() {
   if(byId('replay').hidden || !rows.length)return;
-  const key=byId('signal').value,point=rows[Number(byId('scrub').value)];
+  const index=Number(byId('scrub').value),point=rows[index];
+  byId('prevFrame').disabled=index===0;
+  byId('nextFrame').disabled=index===rows.length-1;
+  const frameLabel=Number(point.time_s.toPrecision(9))+' s · 第 '+(index+1)+' 条原始记录';
+  byId('scrub').setAttribute('aria-valuetext',frameLabel);
+  for(const value of byId('referenceFields').querySelectorAll('[data-field]')){
+    const k=value.dataset.field;value.textContent=Number.isFinite(point[k])?Number(point[k].toPrecision(7))+' '+signals[k][1]:'缺测';
+  }
+  if(showOfflineManeuver){
+    maneuverReplayTime.textContent=frameLabel;
+    offlineManeuverPanel.paint({values:point,time:point.time_s,history:offlineManeuverHistory,plan:offlineManeuverPlan});
+    return;
+  }
+  const key=byId('signal').value;
   drawRadioFrame(point);
   signalContext.textContent=explainSignal(key);
   signalContext.hidden=!signalContext.textContent;
   const modeKey='adcs.fusion.source_mode',mode=point[modeKey],badge=byId('attitudeSource');
   badge.hidden=!rows.some(r=>Number.isFinite(r[modeKey]));
   badge.textContent='当前定姿方式 · '+(attitudeModes[mode]??'缺测');
-  for(const value of byId('referenceFields').querySelectorAll('[data-field]')){
-    const k=value.dataset.field;value.textContent=Number.isFinite(point[k])?Number(point[k].toPrecision(7))+' '+signals[k][1]:'缺测';
-  }
   byId('plot').hidden=!key;
   if(!key){byId('reading').textContent=point.time_s+' s';return}
   const unit=signals[key][1];
   byId('signal').title=key==='orbit.eclipse_factor'?'太阳可见比例：0 为全食，1 为全照，中间值为部分遮挡。':key;
   drawEnergy(point);
-  byId('prevFrame').disabled=Number(byId('scrub').value)===0;
-  byId('nextFrame').disabled=Number(byId('scrub').value)===rows.length-1;
   const format=v=>Number(v.toPrecision(6)).toString();
   const ratio=['eps.battery_soc','comm.waveform.ber','comm.waveform.post_fec_ber',
     'comm.fec.pre_fec_ber','comm.fec.post_fec_ber'].includes(key);

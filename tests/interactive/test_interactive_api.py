@@ -53,6 +53,49 @@ def test_feature_flag_off_preserves_openapi_and_creates_no_manager(monkeypatch, 
     assert not hasattr(app.state, "interactive_manager")
 
 
+def test_whole_propulsion_plan_survives_sealing_without_preview(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
+    app = create_app(artifacts_root=tmp_path / "artifacts", runs_root=tmp_path / "runs", embedded_worker=False)
+    spec = _session_spec("whole-propulsion-plan")
+    spec["capability_id"] = "whole_spacecraft.unified_native.v1"
+    spec["task_spec"] = {
+        "simulation": {"duration_s": 1.0, "sample_s": 0.125, "solver": {"step_s": 0.125}},
+        "parameters": {"values": {
+            "propulsion_enabled": True,
+            "propulsion_thruster_count": 2,
+            "pulse_schedule": [[0.125, 0.125, 0.0], [0.5, 0.0, 0.25]],
+        }},
+        "outputs": {"telemetry_streams": [{
+            "stream_id": "whole.propulsion", "sample_s": 0.125, "fields": ["propulsion.total_thrust_n"],
+        }]},
+    }
+    expected = {
+        "source": "initial_configuration",
+        "thruster_count": 2,
+        "windows": [
+            {"thruster_index": 0, "start_s": 0.125, "end_s": 0.25},
+            {"thruster_index": 1, "start_s": 0.5, "end_s": 0.75},
+        ],
+    }
+    with TestClient(app) as client:
+        created = client.post("/interactive/sessions", json=spec)
+        assert created.status_code == 201, created.text
+        path = "/interactive/sessions/whole-propulsion-plan"
+        assert client.get(path).json()["propulsion_plan"] == expected
+        assert client.post(path + "/control", json={"action": "start"}).status_code == 200
+        assert _wait_terminal(client, "whole-propulsion-plan")["state"] == "COMPLETED"
+        deadline = time.monotonic() + 5.0
+        archive_status = client.get(path).json()["archive_status"]
+        while archive_status in {"NOT_READY", "SEALING"} and time.monotonic() < deadline:
+            time.sleep(0.02)
+            archive_status = client.get(path).json()["archive_status"]
+        assert archive_status == "SEALED"
+        archived = client.get(path + "/configuration-preview")
+        assert archived.status_code == 200, archived.text
+        assert archived.json()["rows"] == []
+        assert archived.json()["propulsion_plan"] == expected
+
+
 def test_rest_command_telemetry_and_websocket_use_real_session(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
     app = create_app(artifacts_root=tmp_path / "artifacts", runs_root=tmp_path / "runs", embedded_worker=False)

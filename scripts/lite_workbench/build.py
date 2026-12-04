@@ -23,6 +23,7 @@ LITE_FILES = {
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
     "lite-archive.html", "lite-archive.js", "live-scenes.js", "live-object-view.js",
+    "propulsion-maneuver.css", "propulsion-maneuver-view.js",
     "live-camera-input.js", "live-attitude.js", "live-earth.js", "replay-field-roles.js",
     "adcs-studio.html", "adcs-studio.css", "adcs-studio.js", "adcs-plan.webp", "adcs-equipment.webp",
     "power-studio.html", "power-studio.css", "power-studio.js", "studio-embedded.css",

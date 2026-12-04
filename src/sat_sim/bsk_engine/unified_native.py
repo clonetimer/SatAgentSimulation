@@ -16,6 +16,7 @@ import numpy as np
 
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.interactive.runtime import CommandExecutionRejected
+from sat_sim.orbit.osculating import osculating_orbit_fields
 from sat_sim.task_validator import ValidationIssue
 from sat_sim.fault_environment import BSKRLStyleFaultAdapter
 from integration.resource_feedback import (
@@ -895,6 +896,8 @@ def _build_unified_rows(
     start_index: int = 0,
     installed_rf_power_w: float | None = None,
     altitude_reference_radius_m: float | None = None,
+    orbit_earth_reference: tuple[float, float] | None = None,
+    propulsion_initial_mass_kg: float | None = None,
 ) -> list[dict[str, Any]]:
     from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
     recorder_map = {name: _RecorderSnapshot(recorder) for name, recorder in recorder_map.items()}
@@ -902,6 +905,8 @@ def _build_unified_rows(
     from components.link_budget.builder import free_space_path_loss_db
     from components.pdu.native_branch_limits import branch_power_trace
     if "propulsion_fuel" in recorder_map:
+        if propulsion_initial_mass_kg is None:
+            raise RuntimeError("NATIVE_PROPULSION_INITIAL_FUEL_MASS_UNAVAILABLE")
         pressure_config = installed_tank_config(cfg.values, float(cfg.values.get("propulsion_tank_capacity_kg", 2.0)))
     rows: list[dict[str, Any]] = []
     times = recorder_map["state"].times()
@@ -935,6 +940,7 @@ def _build_unified_rows(
         guide = recorder_map["guid"]
         rw_rec = recorder_map["rw"]
         position = state.r_BN_N[index]
+        velocity = state.v_BN_N[index]
         attitude_truth = _attitude_truth_from_mrp(state.sigma_BN[index])
         row: dict[str, Any] = {
             "time_s": float(nanos) / 1.0e9,
@@ -1073,11 +1079,14 @@ def _build_unified_rows(
         row.update(attitude_truth)
         if altitude_reference_radius_m is not None:
             row["orbit.altitude_m"] = row["orbit.radius_m"] - altitude_reference_radius_m
+        if orbit_earth_reference is not None:
+            mu, reference_radius = orbit_earth_reference
+            row.update(osculating_orbit_fields(position, velocity, mu_m3_s2=mu, reference_radius_m=reference_radius))
         for axis, component in enumerate('xyz'):
             row[f"attitude.truth.omega_BN_B_{component}"] = float(state.omega_BN_B[index][axis])
         for axis, component in enumerate('xyz'):
             row[f'orbit.position_m_{component}'] = float(position[axis])
-            row[f'orbit.velocity_m_s_{component}'] = float(state.v_BN_N[index][axis])
+            row[f'orbit.velocity_m_s_{component}'] = float(velocity[axis])
             if 'sun_ephemeris' in recorder_map:
                 row[f'orbit.sun_position_m_{component}'] = float(recorder_map['sun_ephemeris'].PositionVector[index][axis])
         if eclipse_input is not None:
@@ -1544,6 +1553,7 @@ def _build_unified_rows(
             })
             if "propulsion_fuel" in recorder_map:
                 fuel_rec = recorder_map["propulsion_fuel"]
+                fuel_mass_kg = float(fuel_rec.fuelMass[index])
                 thrust_forces = []
                 thrust_factors = []
                 for key in sorted(name for name in recorder_map if name.startswith("propulsion_thruster_")):
@@ -1571,11 +1581,11 @@ def _build_unified_rows(
                         float(cfg.values.get("propulsion_burn_on_time_s", 0.0)),
                         0.0,
                     ),
-                    "propulsion.fuel_mass_kg": float(fuel_rec.fuelMass[index]),
-                    "propulsion.fuel_tank.usable_mass_kg": max(0., float(fuel_rec.fuelMass[index]) - pressure_config.unusable_residual_kg),
-                    "propulsion.fuel_tank.pressure_pa": pressure_from_mass(float(fuel_rec.fuelMass[index]), pressure_config),
-                    "propulsion.initial_propellant_kg": float(fuel_rec.fuelMass[0]),
-                    "propulsion.propellant_used_kg": max(0.0, float(fuel_rec.fuelMass[0]) - float(fuel_rec.fuelMass[index])),
+                    "propulsion.fuel_mass_kg": fuel_mass_kg,
+                    "propulsion.fuel_tank.usable_mass_kg": max(0., fuel_mass_kg - pressure_config.unusable_residual_kg),
+                    "propulsion.fuel_tank.pressure_pa": pressure_from_mass(fuel_mass_kg, pressure_config),
+                    "propulsion.initial_propellant_kg": propulsion_initial_mass_kg,
+                    "propulsion.propellant_used_kg": max(0.0, propulsion_initial_mass_kg - fuel_mass_kg),
                     "propulsion.fuel_mass_dot_kg_s": float(fuel_rec.fuelMassDot[index]),
                     "propulsion.total_thrust_n": sum(thrust_forces),
                     "propulsion.max_thrust_factor": max(thrust_factors, default=0.0),
@@ -2782,6 +2792,7 @@ class UnifiedNativeRuntime:
 
         recorder_map: dict[str, Any] = {}
         whole_modules: dict[str, Any] = {}
+        propulsion_initial_mass_kg: float | None = None
         if not cfg.adcs_only:
             from components.pdu.branch_limits import branch_limits
             from components.pdu.native_branch_limits import BranchPowerLimiter
@@ -3348,6 +3359,9 @@ class UnifiedNativeRuntime:
                     propulsion_cfg,
                     on_time_s=tuple(0.0 for _ in range(thruster_count)),
                 )
+                # The installed tank's propMassInit is the run-wide reference.
+                # Interactive recorders keep only the current segment.
+                propulsion_initial_mass_kg = float(propulsion_cfg.fuel_tank.initial_mass_kg)
                 sc.addDynamicEffector(propulsion_graph.thruster_effector)
                 propulsion_graph.fuel_tank.addThrusterSet(propulsion_graph.thruster_effector)
                 sc.addStateEffector(propulsion_graph.fuel_tank)
@@ -4253,10 +4267,10 @@ class UnifiedNativeRuntime:
                     raise CommandExecutionRejected(str(exc)) from exc
             elif operation == "propulsion.burn.set":
                 if cfg.adcs_only:
-                    raise ValueError("推进点火遥控需要整星实时会话")
+                    raise CommandExecutionRejected("推进点火遥控需要整星实时会话")
                 propulsion_controller = whole_modules.get("propulsion_controller")
                 if propulsion_controller is None:
-                    raise ValueError("当前整星模型未装载推进分系统")
+                    raise CommandExecutionRejected("当前整星模型未装载推进分系统")
                 action = str(parameters["action"])
                 if action == "stop":
                     propulsion_controller.cancel_burn()
@@ -4268,14 +4282,25 @@ class UnifiedNativeRuntime:
                         raise CommandExecutionRejected("当前会话未装载此编号的推力器")
                     if not propulsion_controller.thruster_authorized[index]:
                         raise CommandExecutionRejected(f"{index + 1} 号推力器禁止点火，请先恢复授权")
-                    propulsion_controller.request_manual_burn(
+                    duration_s = parameters["duration_s"]
+                    if duration_s < propulsion_controller.min_pulse_s:
+                        raise CommandExecutionRejected(f"点火时长不得小于最短脉宽 {propulsion_controller.min_pulse_s:g} s")
+                    if propulsion_controller.schedule:
+                        raise CommandExecutionRejected("已配置逐台点火计划，请先停止推进并清除剩余计划")
+                    if propulsion_controller.burn_in_progress(current_time_s):
+                        raise CommandExecutionRejected("推进脉冲正在执行、等待点火或正在停止，请稍后重试")
+                    previous_status = propulsion_controller.manual_request_status
+                    accepted = propulsion_controller.request_manual_burn(
                         thruster_index=index,
-                        duration_s=parameters["duration_s"],
+                        duration_s=duration_s,
                         execute_at_s=current_time_s + cfg.step_s,
                         current_time_s=current_time_s,
                     )
+                    if not accepted:
+                        propulsion_controller.manual_request_status = previous_status
+                        raise CommandExecutionRejected("当前推进点火请求无法执行")
                 else:
-                    raise ValueError("推进点火操作仅支持 start 或 stop")
+                    raise CommandExecutionRejected("推进点火操作仅支持 start 或 stop")
             elif operation == "comm_data.generate":
                 if cfg.adcs_only:
                     raise ValueError("Comm/Data command requires whole-spacecraft runtime")
@@ -4589,6 +4614,9 @@ class UnifiedNativeRuntime:
 
         gravity_source = self._orbital_environment.gravity_asset
         altitude_radius = float(gravity_source["reference_radius_m"]) if gravity_source else None
+        orbit_earth_reference = None if cfg.adcs_only else (
+            float(earth.mu), altitude_radius if altitude_radius is not None else float(earth.radEquator),
+        )
         if cfg.execution_controller is not None:
             cfg.execution_controller.runtime_prepared()
             emitted_count = 0
@@ -4728,6 +4756,8 @@ class UnifiedNativeRuntime:
                     start_index=emitted_count,
                     installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"),
                     altitude_reference_radius_m=altitude_radius,
+                    orbit_earth_reference=orbit_earth_reference,
+                    propulsion_initial_mass_kg=propulsion_initial_mass_kg,
                 )
                 if not cfg.adcs_only:
                     _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
@@ -4762,6 +4792,8 @@ class UnifiedNativeRuntime:
 
         rows = _build_unified_rows(
             recorder_map, cfg, cfg.sample_s, altitude_reference_radius_m=altitude_radius,
+            orbit_earth_reference=orbit_earth_reference,
+            propulsion_initial_mass_kg=propulsion_initial_mass_kg,
             installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"),
         )
         if cfg.execution_controller is not None and not rows:
@@ -4777,6 +4809,8 @@ class UnifiedNativeRuntime:
         for group in recorder_groups.values():
             stream_rows = _build_unified_rows(group.recorders, cfg, group.spec.sample_s,
                                               altitude_reference_radius_m=altitude_radius,
+                                              orbit_earth_reference=orbit_earth_reference,
+                                              propulsion_initial_mass_kg=propulsion_initial_mass_kg,
                                               installed_rf_power_w=whole_modules.get("comm_antenna_tx_power_w"))
             if not cfg.adcs_only:
                 _overlay_pdu_decisions(stream_rows, whole_modules["pdu"])
@@ -5171,12 +5205,10 @@ class UnifiedNativeRuntime:
                 "propulsion_enabled": bool(final.get("propulsion.enabled", 0)),
             })
             if bool(final.get("propulsion.enabled", 0)):
-                initial_fuel = float(rows[0]["propulsion.fuel_mass_kg"])
-                final_fuel = float(final["propulsion.fuel_mass_kg"])
                 summary.update({
-                    "initial_propellant_kg": initial_fuel,
-                    "final_propellant_kg": final_fuel,
-                    "propellant_used_kg": max(0.0, initial_fuel - final_fuel),
+                    "initial_propellant_kg": final["propulsion.initial_propellant_kg"],
+                    "final_propellant_kg": final["propulsion.fuel_mass_kg"],
+                    "propellant_used_kg": final["propulsion.propellant_used_kg"],
                     "max_total_thrust_n": max(float(row.get("propulsion.total_thrust_n", 0.0)) for row in rows),
                     "propulsion_burn_observed": any(bool(row.get("propulsion.burn_active", 0)) for row in rows),
                     "propulsion_permission_observed": any(bool(row.get("propulsion.burn_permitted", 0)) for row in rows),
