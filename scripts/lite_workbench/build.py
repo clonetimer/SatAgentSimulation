@@ -1,4 +1,7 @@
-"""Build the Windows x64 portable app and matching lightweight source archive."""
+"""用途：构建 Windows x64 简版工作台便携运行包及匹配的轻量源码包。
+参数：--version 指定产品版本；--output 指定新建制品目录。要求 Windows x64、CPython 3.12 和已安装锁定依赖的项目虚拟环境。
+输出：含 SatAgentWorkbenchLite.exe、嵌入式 runtime、source 目录的运行包 ZIP、独立源码 ZIP 与 SHA256SUMS.txt。
+"""
 import argparse
 from collections import deque
 import hashlib
