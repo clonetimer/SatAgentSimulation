@@ -69,7 +69,14 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             page.mouse.down()
             page.mouse.move(box["x"] + box["width"] / 2 + 120, box["y"] + 20)
             page.mouse.up()
-            assert 35 <= int(splitter.get_attribute("aria-valuenow")) <= 78
+            assert 68 < int(splitter.get_attribute("aria-valuenow")) <= 78
+            page.evaluate("window.liteWorkspaceLayout.setRatio(55)")
+            ratio = page.evaluate("""() => {const a=document.querySelector("#wholeOverview > article").getBoundingClientRect().width; const b=document.querySelector("#inspector").getBoundingClientRect().width; return a/(a+b)}""")
+            assert abs(ratio - 0.55) < 0.02, ratio
+            page.locator("#toggleInspector").click()
+            page.reload()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 55
+            assert page.locator("#inspector").is_hidden()
             page.locator("#resetWorkspaceLayout").click()
             assert splitter.get_attribute("aria-valuenow") == "68"
             page.locator("#modelZoomIn").click()
