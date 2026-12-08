@@ -59,10 +59,10 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
             page = browser.new_page(viewport={"width": 1440, "height": 900}, locale="zh-CN")
             page.set_content(html, wait_until="load")
             page.wait_for_function(
-                "() => {
+                '''() => {
                     const image = document.querySelector('#craft');
                     return image && image.complete && image.naturalWidth > 0;
-                }"
+                }'''
             )
 
             for width, height in (
@@ -78,7 +78,7 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
                     "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
                 )
                 metrics = page.evaluate(
-                    """() => {
+                    '''() => {
                         const rect = selector => {
                             const r = document.querySelector(selector).getBoundingClientRect();
                             return {x:r.x, y:r.y, width:r.width, height:r.height,
@@ -94,7 +94,7 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
                             callouts: rect('#wholeCraftCallouts'),
                             inspector: rect('#inspector'),
                         };
-                    }"""
+                    }'''
                 )
                 assert metrics["documentWidth"] <= metrics["viewportWidth"] + 1, (width, metrics)
                 assert metrics["main"]["width"] >= width * 0.95, (width, metrics)
