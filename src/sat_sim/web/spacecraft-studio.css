@@ -513,14 +513,15 @@ main:has(#model:not([hidden])) {
 }
 
 
-/* Keep the callout percentage coordinates aligned with the full rendered image. */
+/* Keep the stage at the source artwork ratio so percentage callouts never drift. */
 #model #wholeCraftStage {
   width: 100%;
   height: auto;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   align-self: stretch;
+  margin-block: auto;
   aspect-ratio: 2;
-  min-height: 320px;
+  min-height: 0;
   max-width: 100%;
 }
 #model #wholeCraftStage #craft {
@@ -530,13 +531,24 @@ main:has(#model:not([hidden])) {
   object-fit: fill;
 }
 #model #wholeCraftStage[data-view=outer] { aspect-ratio: 1350 / 691; }
+@media (max-width: 900px) {
+  #model > .columns { grid-template-columns: minmax(0, 1fr); }
+  #model #inspector {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+  }
+  #model #wholeCraftStage { margin-block: 0; }
+}
 @media (max-width: 760px) {
   #model #wholeCraftStage {
     width: 100%;
     height: auto;
-    min-height: 0;
     flex: none;
     align-self: stretch;
+    margin-block: 0;
     aspect-ratio: 2;
   }
   #model #wholeCraftStage #craft {
