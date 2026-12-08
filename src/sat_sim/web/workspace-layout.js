@@ -31,6 +31,7 @@
   }
   function render(save) {
     overview.style.setProperty('--workspace-model-ratio', state.ratio + 'fr');
+    overview.style.setProperty('--workspace-inspector-ratio', (100 - state.ratio) + 'fr');
     overview.classList.toggle('inspector-collapsed', state.inspectorCollapsed);
     inspector.hidden = state.inspectorCollapsed;
     splitter.hidden = state.inspectorCollapsed;
