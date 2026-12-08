@@ -37,6 +37,43 @@ jobs:
         run: python scripts/setup_uv.py --without-environment
       - name: Build the Windows x64 Lite package
         run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.9-r1.1-preview --output .tmp\lite-r1.1
+      - name: Smoke test the extracted Windows Lite executable
+        shell: pwsh
+        run: |
+          $root = ".tmp\lite-r1.1"
+          $stage = Get-ChildItem $root -Directory -Filter "*windows-x64" | Select-Object -First 1
+          if (-not $stage) { throw "Windows x64 package directory is missing." }
+          $exe = Join-Path $stage.FullName "SatAgentWorkbenchLite.exe"
+          if (-not (Test-Path $exe)) { throw "SatAgentWorkbenchLite.exe is missing." }
+          $stdout = Join-Path $env:RUNNER_TEMP "lite-r1.1.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "lite-r1.1.stderr.log"
+          $data = Join-Path $env:RUNNER_TEMP "lite-r1.1-data"
+          $process = Start-Process -FilePath $exe -ArgumentList @("--no-browser", "--port", "18765", "--data-dir", $data) -WorkingDirectory $stage.FullName -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              if ($process.HasExited) {
+                Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+                throw "Lite EXE exited before the HTTP server became ready (exit $($process.ExitCode))."
+              }
+              try {
+                $page = Invoke-WebRequest "http://127.0.0.1:18765/assets/workbench-v2.html" -TimeoutSec 3
+                if ($page.StatusCode -eq 200 -and $page.Content.Contains("lite-r1.1-responsive-1")) { $ready = $true; break }
+              } catch { }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
+              Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+              throw "Lite EXE did not serve the responsive workbench within 60 seconds."
+            }
+            $css = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-studio.css?v=lite-r1.1-responsive-1" -TimeoutSec 10
+            if ($css.StatusCode -ne 200 -or -not $css.Content.Contains("max-width: none;")) { throw "R1.1 responsive CSS was not served by the EXE." }
+            $image = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-structure.webp" -TimeoutSec 10
+            if ($image.StatusCode -ne 200) { throw "Spacecraft artwork is unavailable from the EXE." }
+            "EXE smoke test PASS: homepage, responsive stylesheet and spacecraft artwork served."
+          } finally {
+            if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
+          }
       - name: Verify package files and checksums
         shell: pwsh
         run: |
