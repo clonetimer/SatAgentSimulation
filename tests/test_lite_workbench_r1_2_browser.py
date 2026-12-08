@@ -78,6 +78,7 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             page.locator("#modelFit").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1
             page.locator("#modelZoomIn").click()
+            page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.5
             page.locator("#modelZoomOut").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
