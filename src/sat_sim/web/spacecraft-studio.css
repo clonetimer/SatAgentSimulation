@@ -528,7 +528,7 @@ main:has(#model:not([hidden])) {
 #model #wholeOverview.columns {
   --workspace-model-ratio: 68%;
   display: grid;
-  grid-template-columns: minmax(0, var(--workspace-model-ratio)) 14px minmax(280px, 1fr);
+  grid-template-columns: minmax(320px, var(--workspace-model-ratio, 68fr)) 14px minmax(280px, 32fr);
   align-items: stretch;
 }
 #workspaceSplitter {
@@ -558,7 +558,7 @@ main:has(#model:not([hidden])) {
 #workspaceSplitter:hover::after,
 #workspaceSplitter:focus-visible::after { background: var(--accent); }
 #workspaceSplitter:focus-visible { outline: 2px solid var(--accent); }
-#model #wholeOverview.inspector-collapsed { grid-template-columns: minmax(0,1fr) 0 minmax(0,0fr); }
+#model #wholeOverview.inspector-collapsed { grid-template-columns: minmax(0,1fr) 0 0; }
 #model #wholeOverview.inspector-collapsed #inspector { display: none; }
 #model #wholeOverview.inspector-collapsed #workspaceSplitter { display: none; }
 .workspace-controls { display:flex; justify-content:flex-end; gap:8px; padding:10px 0 0; }
