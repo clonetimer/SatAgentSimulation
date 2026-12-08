@@ -6,8 +6,8 @@
 
 | 脚本 | 类别 | 状态 | 处理结论 |
 |---|---|---|---|
-| `lite_workbench/build.py` | Windows 简版工作台产品化 | active | 用途：构建 Windows x64 EXE 便携运行包与匹配源码包；参数：--version、--output；输出：运行包 ZIP、源码 ZIP 和 SHA256SUMS.txt，要求 CPython 3.12 与锁定依赖环境。 |
-| `lite_workbench/serve.py` | Windows 简版工作台产品化 | active | 用途：启动本机或指定私人 Wi-Fi 的简版工作台服务；参数：--port、--data-dir、--no-browser、--lan；输出：本机 URL、可选局域网 URL/一次性口令及运行数据目录。 |
+| `scripts/lite_workbench/build.py` | Windows 简版工作台产品化 | active | 用途：构建 Windows x64 EXE 便携运行包与匹配源码包；参数：--version、--output；输出：运行包 ZIP、源码 ZIP 和 SHA256SUMS.txt，要求 CPython 3.12 与锁定依赖环境。 |
+| `scripts/lite_workbench/serve.py` | Windows 简版工作台产品化 | active | 用途：启动本机或指定私人 Wi-Fi 的简版工作台服务；参数：--port、--data-dir、--no-browser、--lan；输出：本机 URL、可选局域网 URL/一次性口令及运行数据目录。 |
 | `read_windows_workbench_config.ps1` | 工作台配置和仿真核对 | active | 用途：解析 Windows 工作台的服务启动配置；参数：Root、HostName、Port；输出：运行目录、制品目录和交互服务开关。 |
 | `verify_catalog_parameter_effects.py` | 工作台配置和仿真核对 | active | 用途：Run paired, one-parameter perturbations against satellite-browser model adapters.；参数：scope、output、--keys、--model、--backend、--sealed；输出：对照结果及指定的验证记录。 |
 | `verify_cmg_mtb_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Exercise browser edits, then compare sealed CMG and MTB replay curves.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
