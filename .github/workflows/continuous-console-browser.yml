@@ -47,4 +47,17 @@ jobs:
       - name: Exercise browser journeys in real Chromium
         env:
           PYTHONPATH: "src:."
-        run: python -m pytest -q tests/interactive/test_continuous_console_browser.py tests/test_p9b_evaluation_workspace_browser.py tests/test_lite_workbench_responsive_browser.py
+        run: |
+          mkdir -p test-results
+          python -m pytest -q \
+            tests/interactive/test_continuous_console_browser.py \
+            tests/test_p9b_evaluation_workspace_browser.py \
+            tests/test_lite_workbench_responsive_browser.py \
+            --junitxml=test-results/browser-regression.xml
+      - name: Preserve browser regression report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lite-workbench-r1.1-browser-regression
+          path: test-results/browser-regression.xml
+          if-no-files-found: ignore
