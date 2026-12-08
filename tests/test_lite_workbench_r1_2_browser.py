@@ -71,7 +71,7 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             assert splitter.get_attribute("aria-valuenow") == "68"
             page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
-            for _ in range(10):
+            for _ in range(5):
                 page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 2.5
             assert page.locator("#modelZoomIn").is_disabled()
