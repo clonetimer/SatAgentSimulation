@@ -41,6 +41,7 @@ jobs:
         name: Run responsive layout contract and Chromium viewport tests
         env:
           PYTHONPATH: "src:."
+          SAT_SIM_EVIDENCE_DIR: test-results
         run: |
           mkdir -p test-results
           python -m pytest -q \
