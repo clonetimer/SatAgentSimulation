@@ -27,7 +27,7 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile(tmp_path):
         assert response.status_code == 200
         html = response.text.replace(
             '<html lang="zh-CN">',
-            '<html lang="zh-CN"><head><base href="http://127.0.0.1/"></head>',
+            '<html lang="zh-CN"><head><base href="http://127.0.0.1/assets/"></head>',
             1,
         )
         browser = pw.chromium.launch(
