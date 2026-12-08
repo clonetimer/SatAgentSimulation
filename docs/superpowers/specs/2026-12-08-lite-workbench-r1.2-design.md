@@ -1,7 +1,7 @@
 # SatAgentSimulation Lite Workbench R1.2 Design
 
 ## Status
-Proposed design — awaiting product-owner approval. No R1.2 production implementation is authorized until this design is approved.
+Approved by product owner; native implementation authorized. Final acceptance remains pending.
 
 ## Intent
 Build on the frozen R1.1 Lite Workbench release (`v0.7.11`) to make the existing simplified workbench more adaptable during real engineering use. Workspace layout interaction and whole-spacecraft model browsing have equal priority. The objective is not another viewport-only CSS pass: users should be able to arrange the workspace around their task and inspect the spacecraft model more effectively, while retaining the R1.1 responsive behavior and all existing simulation capabilities.
