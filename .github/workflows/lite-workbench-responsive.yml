@@ -17,11 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - id: checkout
+        uses: actions/checkout@v4
+      - id: python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install browser and application test dependencies
+      - id: deps
+        name: Install browser and application test dependencies
         run: >-
           python -m pip install
           pytest==9.0.3 pydantic==2.13.4 jsonschema==4.26.0
@@ -30,16 +33,19 @@ jobs:
           psutil==7.2.2 numba==0.63.1
           fastapi==0.139.2 starlette==1.3.1 httpx==0.28.1
           "playwright>=1.56,<2"
-      - name: Install Chromium
+      - id: chromium
+        name: Install Chromium
         run: python -m playwright install chromium
-      - name: Set Chromium executable
+      - id: executable
+        name: Set Chromium executable
         run: |
           python - <<'PY' >> "$GITHUB_ENV"
           from playwright.sync_api import sync_playwright
           with sync_playwright() as playwright:
               print(f"SAT_SIM_BROWSER_EXECUTABLE={playwright.chromium.executable_path}")
           PY
-      - name: Run responsive layout contract and Chromium viewport tests
+      - id: tests
+        name: Run responsive layout contract and Chromium viewport tests
         env:
           PYTHONPATH: "src:."
         run: |
@@ -48,10 +54,22 @@ jobs:
             tests/test_lite_workbench_responsive_layout.py \
             tests/test_lite_workbench_responsive_browser.py \
             --junitxml=test-results/lite-workbench-r1.1.xml
+      - name: Capture workflow step outcomes
+        if: always()
+        run: |
+          mkdir -p test-results
+          {
+            echo "checkout=${{ steps.checkout.outcome }}"
+            echo "python=${{ steps.python.outcome }}"
+            echo "dependencies=${{ steps.deps.outcome }}"
+            echo "chromium=${{ steps.chromium.outcome }}"
+            echo "browser_executable=${{ steps.executable.outcome }}"
+            echo "tests=${{ steps.tests.outcome }}"
+          } > test-results/workflow-steps.txt
       - name: Upload isolated responsive regression report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lite-workbench-r1.1-isolated-report
-          path: test-results/lite-workbench-r1.1.xml
-          if-no-files-found: ignore
+          path: test-results/
+          if-no-files-found: error
