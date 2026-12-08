@@ -49,6 +49,8 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
 </main>
 </html>"""
 
+    evidence = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", "test-results"))
+    evidence.mkdir(parents=True, exist_ok=True)
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(
             headless=True,
@@ -96,6 +98,7 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
                         };
                     }'''
                 )
+                page.screenshot(path=str(evidence / f"lite-r1.1-{width}x{height}.png"), full_page=True)
                 assert metrics["documentWidth"] <= metrics["viewportWidth"] + 1, (width, metrics)
                 assert metrics["main"]["width"] >= width * 0.95, (width, metrics)
                 assert metrics["stage"]["width"] > 0 and metrics["stage"]["height"] > 0, (width, metrics)
