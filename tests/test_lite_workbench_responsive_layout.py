@@ -28,6 +28,6 @@ def test_lite_whole_spacecraft_layout_keeps_artwork_and_callouts_together():
 
 def test_lite_whole_spacecraft_layout_has_tablet_and_mobile_fallbacks():
     css = (WEB / "spacecraft-studio.css").read_text(encoding="utf-8")
-    assert "@media (max-width: 1100px) and (min-width: 761px)" in css
+    assert "@media (max-width: 900px)" in css
     assert "@media (max-width: 760px)" in css
     assert "@media (max-width: 420px)" in css
