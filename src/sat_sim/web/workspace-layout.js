@@ -30,7 +30,7 @@
     } catch (_) { /* Invalid or blocked storage falls back to defaults. */ }
   }
   function render(save) {
-    overview.style.setProperty('--workspace-model-ratio', state.ratio + '%');
+    overview.style.setProperty('--workspace-model-ratio', state.ratio + 'fr');
     overview.classList.toggle('inspector-collapsed', state.inspectorCollapsed);
     inspector.hidden = state.inspectorCollapsed;
     splitter.hidden = state.inspectorCollapsed;
@@ -62,7 +62,7 @@
   splitter.addEventListener('pointermove', event => {
     if (!dragging) return;
     const bounds = overview.getBoundingClientRect();
-    if (bounds.width > 0) setRatio(((event.clientX - bounds.left) / bounds.width) * 100);
+    if (bounds.width > 14) setRatio(((event.clientX - bounds.left - 7) / (bounds.width - 14)) * 100);
   });
   function stopDrag(event) {
     if (!dragging) return;
