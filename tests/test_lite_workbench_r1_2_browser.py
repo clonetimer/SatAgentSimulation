@@ -75,6 +75,15 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
                 page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 2.5
             assert page.locator("#modelZoomIn").is_disabled()
+            geometry = page.evaluate("""() => {
+                const image = document.querySelector('#craft').getBoundingClientRect();
+                const callouts = document.querySelector('#wholeCraftCallouts').getBoundingClientRect();
+                return {dx:Math.abs(image.x-callouts.x), dy:Math.abs(image.y-callouts.y),
+                        dw:Math.abs(image.width-callouts.width), dh:Math.abs(image.height-callouts.height)};
+            }""")
+            assert max(geometry.values()) <= 1, geometry
+            page.locator("#wholeCraftStage").evaluate("(node) => node.dataset.view = 'outer'")
+            page.wait_for_function("window.liteSpacecraftModel.getState().scale === 1")
             page.locator("#modelFit").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1
             page.locator("#modelZoomIn").click()
