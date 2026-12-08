@@ -528,7 +528,7 @@ main:has(#model:not([hidden])) {
 #model #wholeOverview.columns {
   --workspace-model-ratio: 68fr;
   display: grid;
-  grid-template-columns: minmax(320px, var(--workspace-model-ratio, 68fr)) 14px minmax(280px, 32fr);
+  grid-template-columns: minmax(320px, var(--workspace-model-ratio, 68fr)) 14px minmax(280px, var(--workspace-inspector-ratio, 32fr));
   align-items: stretch;
 }
 #workspaceSplitter {
