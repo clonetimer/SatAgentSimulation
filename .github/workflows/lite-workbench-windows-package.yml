@@ -38,7 +38,7 @@ jobs:
           PYTHONIOENCODING: "utf-8"
         run: python scripts/setup_uv.py --without-environment
       - name: Build the Windows x64 Lite package
-        run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.9-r1.1-preview --output .tmp\lite-r1.1
+        run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.12-r1.2-preview --output .tmp\lite-r1.1
       - name: Smoke test the extracted Windows Lite executable
         shell: pwsh
         run: |
