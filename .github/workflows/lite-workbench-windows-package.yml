@@ -70,7 +70,11 @@ jobs:
             if ($css.StatusCode -ne 200 -or -not $css.Content.Contains("max-width: none;")) { throw "R1.1 responsive CSS was not served by the EXE." }
             $image = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-structure.webp" -TimeoutSec 10
             if ($image.StatusCode -ne 200) { throw "Spacecraft artwork is unavailable from the EXE." }
-            "EXE smoke test PASS: homepage, responsive stylesheet and spacecraft artwork served."
+            foreach ($module in @("workspace-layout.js", "spacecraft-model-interaction.js")) {
+              $script = Invoke-WebRequest ("http://127.0.0.1:18765/assets/" + $module + "?v=r1.2-1") -TimeoutSec 10
+              if ($script.StatusCode -ne 200 -or $script.Content.Length -lt 100) { throw "R1.2 interaction module is unavailable: $module" }
+            }
+            "EXE smoke test PASS: homepage, R1.1 stylesheet/artwork and both R1.2 interaction modules served."
           } finally {
             if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
           }
