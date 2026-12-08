@@ -49,6 +49,12 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             splitter.focus()
             page.keyboard.press("ArrowRight")
             assert splitter.get_attribute("aria-valuenow") == "70"
+            page.keyboard.press("Home")
+            assert splitter.get_attribute("aria-valuenow") == "35"
+            page.keyboard.press("End")
+            assert splitter.get_attribute("aria-valuenow") == "78"
+            page.keyboard.press("ArrowLeft")
+            assert splitter.get_attribute("aria-valuenow") == "76"
             page.locator("#toggleInspector").click()
             assert page.locator("#inspector").is_hidden()
             page.locator("#toggleInspector").click()
@@ -65,6 +71,12 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             assert splitter.get_attribute("aria-valuenow") == "68"
             page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
+            for _ in range(10):
+                page.locator("#modelZoomIn").click()
+            assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 2.5
+            assert page.locator("#modelZoomIn").is_disabled()
+            page.locator("#modelFit").click()
+            assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1
             page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.5
             page.locator("#modelZoomOut").click()
@@ -83,8 +95,41 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             page.evaluate("localStorage.setItem('satagent.lite.workspace-layout.v1', JSON.stringify({version:1,ratio:99,inspectorCollapsed:false}))")
             page.reload()
             assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
+            page.evaluate("localStorage.setItem('satagent.lite.workspace-layout.v1', JSON.stringify({version:7,ratio:55,inspectorCollapsed:true}))")
+            page.reload()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
+            assert page.evaluate("window.liteWorkspaceLayout.getState().inspectorCollapsed") is False
             for width, height in ((1920,1080),(1440,900),(1280,800),(1024,768),(768,1024),(390,844)):
                 page.set_viewport_size({"width":width,"height":height})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        finally:
+            browser.close()
+
+
+
+def test_workspace_layout_survives_blocked_local_storage():
+    playwright = pytest.importorskip("playwright.sync_api")
+    executable = os.environ.get("SAT_SIM_BROWSER_EXECUTABLE")
+    if not executable or not Path(executable).is_file():
+        pytest.skip("Set SAT_SIM_BROWSER_EXECUTABLE to installed Chromium")
+    workspace_js = (WEB / "workspace-layout.js").read_text(encoding="utf-8")
+    html = """<!doctype html><html><body>
+    <div id="wholeOverview"></div><div id="workspaceSplitter" role="separator" tabindex="0"></div>
+    <aside id="inspector"></aside><button id="toggleInspector"></button><button id="resetWorkspaceLayout"></button>
+    </body></html>"""
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=executable, args=["--no-sandbox"])
+        try:
+            page = browser.new_page()
+            page.add_init_script("Object.defineProperty(window, 'localStorage', {get(){throw new DOMException('blocked','SecurityError')}})")
+            page.set_content(html)
+            page.add_script_tag(content=workspace_js)
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
+            page.evaluate("window.liteWorkspaceLayout.setRatio(74)")
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 74
+            page.locator("#toggleInspector").click()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().inspectorCollapsed") is True
+            page.locator("#resetWorkspaceLayout").click()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
         finally:
             browser.close()
