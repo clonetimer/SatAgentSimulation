@@ -21,7 +21,8 @@ def test_lite_whole_spacecraft_layout_keeps_artwork_and_callouts_together():
     css = (WEB / "spacecraft-studio.css").read_text(encoding="utf-8")
     assert "#model #wholeCraftStage" in css
     assert "#model #wholeCraftStage #craft" in css
-    assert "object-fit: contain;" in css
+    assert "align-self: stretch;" in css
+    assert "object-fit: fill;" in css
     assert "#wholeCraftCallouts" in css
 
 
