@@ -89,13 +89,21 @@ def test_accelerated_continuous_180_seconds_tc_tm_beyond_initial_horizon(tmp_pat
         )
         assert session.submit_command(command).state is CommandState.QUEUED
         session.start()
-        deadline = time.monotonic() + max(90.0, target_s / 20.0)
+        started = time.monotonic()
+        deadline = started + max(90.0, target_s / 20.0)
         while session.current_time_s < target_s:
             if session.state is SessionState.FAILED:
                 raise AssertionError(f"native continuous session failed: {session.terminal_error}")
             if time.monotonic() > deadline:
-                raise AssertionError(f"continuous native simulation failed {target_s}s accelerated deadline")
+                raise AssertionError(
+                        f"continuous native simulation failed {target_s}s accelerated deadline; "
+                        f"progress_s={session.current_time_s:.1f}, "
+                        f"elapsed_s={time.monotonic()-started:.1f}, "
+                        f"rss_kib={_current_rss_kib()}, state={session.state}"
+                    )
             time.sleep(0.02)
+        elapsed_s = time.monotonic() - started
+        print(f"CONTINUOUS_SOAK_TIMING elapsed_s={elapsed_s:.3f} sim_time_s={session.current_time_s:.1f}")
         session.pause()
         assert session.state is SessionState.PAUSED
         assert session.current_time_s >= target_s
