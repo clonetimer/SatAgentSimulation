@@ -21,7 +21,7 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[2]
 WEB = Path("src/sat_sim/web")
 LITE_FILES = {
-    "workbench-v2.html", "workbench-v2.css", "workbench-v2.js",
+    "workbench-v2.html", "workbench-v2.css", "workbench-v2.js", "workspace-layout.js", "spacecraft-model-interaction.js",
     "object-creation.js", "spacecraft-studio.css", "spacecraft-studio.js",
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
