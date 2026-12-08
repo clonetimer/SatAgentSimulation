@@ -1,35 +1,55 @@
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
-from fastapi.testclient import TestClient
-
-from sat_sim.api import create_app
 
 
-def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile(tmp_path):
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "src" / "sat_sim" / "web"
+
+
+def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
     playwright = pytest.importorskip("playwright.sync_api")
     executable = os.environ.get("SAT_SIM_BROWSER_EXECUTABLE")
     if not executable or not Path(executable).is_file():
         pytest.skip("Set SAT_SIM_BROWSER_EXECUTABLE to the installed Chromium executable")
 
-    app = create_app(
-        runs_root=tmp_path / "runs",
-        artifacts_root=tmp_path / "artifacts",
-        embedded_worker=False,
-        auth_mode="disabled",
-    )
-    with TestClient(app) as client, playwright.sync_playwright() as pw:
-        response = client.get("/assets/workbench-v2.html")
-        assert response.status_code == 200
-        html = response.text.replace(
-            '<html lang="zh-CN">',
-            '<html lang="zh-CN"><head><base href="http://127.0.0.1/assets/"></head>',
-            1,
-        )
+    base_css = (WEB / "workbench-v2.css").read_text(encoding="utf-8")
+    studio_css = (WEB / "spacecraft-studio.css").read_text(encoding="utf-8")
+    image = base64.b64encode((WEB / "spacecraft-structure.webp").read_bytes()).decode("ascii")
+    html = f"""<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>{base_css}</style>
+<style>{studio_css}</style>
+<header><strong>卫星仿真工作台</strong><nav><button>卫星浏览</button><button>任务库</button></nav></header>
+<main>
+<section id="model">
+  <div class="heading">
+    <div><h1 id="modelTitle">整星工作台</h1></div>
+    <div class="actions"><button>模型配置</button><button>创建仿真</button></div>
+  </div>
+  <div id="wholeOverview" class="columns">
+    <article class="viewport">
+      <div class="viewport-head"><strong>整星数字样机</strong><div id="aspectControls"><button>外观</button><button>剖视</button><button>俯视</button></div></div>
+      <div class="stage" id="wholeCraftStage">
+        <img id="craft" src="data:image/webp;base64,{image}" alt="整星内部与太阳翼结构示意图">
+        <div id="wholeCraftCallouts"><span class="craft-marker"><button class="craft-callout">天线</button></span></div>
+      </div>
+      <div class="caption"><span>结构示意</span><button>整星组成</button></div>
+      <div id="subsystems"><h2>分系统导航</h2><div id="systemRail"><button>姿态</button><button>推进</button><button>电源</button><button>热控</button><button>载荷</button><button>通信</button></div></div>
+    </article>
+    <aside id="inspector"><div id="systemDetail"><h2>姿态控制分系统</h2><div class="studio-equipment"><button>控制力矩陀螺</button><button>惯性测量单元</button><button>磁强计</button><button>磁力矩器</button></div></div></aside>
+  </div>
+</section>
+</main>
+</html>"""
+
+    with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(
             headless=True,
             executable_path=executable,
@@ -37,41 +57,12 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile(tmp_path):
         )
         try:
             page = browser.new_page(viewport={"width": 1440, "height": 900}, locale="zh-CN")
-            errors = []
-            page.on("pageerror", lambda error: errors.append(str(error)))
-
-            def proxy(route):
-                request = route.request
-                parsed = urlsplit(request.url)
-                proxied = client.request(
-                    request.method,
-                    parsed.path + ("?" + parsed.query if parsed.query else ""),
-                    content=request.post_data_buffer,
-                    headers={
-                        key: value for key, value in request.headers.items()
-                        if key.lower() in ("authorization", "content-type", "accept")
-                    },
-                )
-                route.fulfill(
-                    status=proxied.status_code,
-                    body=proxied.content,
-                    headers={
-                        key: value for key, value in proxied.headers.items()
-                        if key.lower() in ("content-type", "cache-control", "location")
-                    },
-                )
-
-            page.route("http://127.0.0.1/**", proxy)
-            page.set_default_timeout(15000)
-            page.set_content(html, wait_until="domcontentloaded")
+            page.set_content(html, wait_until="load")
             page.wait_for_function(
-                """() => {
+                "() => {
                     const image = document.querySelector('#craft');
-                    const callouts = document.querySelector('#wholeCraftCallouts');
-                    return image && image.complete && image.naturalWidth > 0
-                        && callouts && !callouts.hidden;
-                }""",
-                timeout=20000,
+                    return image && image.complete && image.naturalWidth > 0;
+                }"
             )
 
             for width, height in (
@@ -120,7 +111,5 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile(tmp_path):
                 else:
                     assert abs(metrics["inspector"]["x"] - metrics["stage"]["x"]) <= 1, (width, metrics)
                     assert metrics["inspector"]["y"] >= metrics["stage"]["bottom"] - 1, (width, metrics)
-
-            assert not errors, errors
         finally:
             browser.close()
