@@ -35,6 +35,8 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
 <div class="actions"><button id="toggleInspector" aria-expanded="true">折叠设备面板</button><button id="resetWorkspaceLayout">恢复默认布局</button></div>
 </section></main></html>"""
 
+    html = html.replace("</html>", f"<script>{workspace_js}</script><script>{model_js}</script></html>")
+
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=executable, args=["--no-sandbox"])
         try:
