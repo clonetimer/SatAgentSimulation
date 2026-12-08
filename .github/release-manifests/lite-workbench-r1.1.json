@@ -1,0 +1,21 @@
+{
+  "product": "SatAgentSimulation Lite Workbench",
+  "release_name": "卫星仿真工作台简版 v0.7.11 · R1.1 全视口自适应",
+  "version": "0.7.11",
+  "milestone": "R1.1",
+  "tag": "workbench-lite-v0.7.11",
+  "target_branch": "main",
+  "platform": "Windows x64",
+  "assets": [
+    "SatAgent-Workbench-Lite-0.7.11-windows-x64.zip",
+    "SatAgent-Workbench-Lite-0.7.11-source.zip",
+    "SHA256SUMS.txt"
+  ],
+  "acceptance": {
+    "responsive_viewports": ["1920x1080", "1440x900", "1280x800", "1024x768", "768x1024", "390x844"],
+    "chromium_tests": "13 passed",
+    "native_basilisk_steps": "54 passed",
+    "continuous_soak_sim_seconds": [180, 3600],
+    "windows_exe_smoke_test": "passed"
+  }
+}
