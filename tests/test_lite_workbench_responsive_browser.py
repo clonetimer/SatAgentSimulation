@@ -102,6 +102,7 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
                 assert metrics["documentWidth"] <= metrics["viewportWidth"] + 1, (width, metrics)
                 assert metrics["main"]["width"] >= width * 0.95, (width, metrics)
                 assert metrics["stage"]["width"] > 0 and metrics["stage"]["height"] > 0, (width, metrics)
+                assert abs(metrics["stage"]["width"] / metrics["stage"]["height"] - 2) < 0.02, (width, metrics)
                 for layer in ("image", "callouts"):
                     assert abs(metrics[layer]["x"] - metrics["stage"]["x"]) <= 1, (width, metrics)
                     assert abs(metrics[layer]["y"] - metrics["stage"]["y"]) <= 1, (width, metrics)
