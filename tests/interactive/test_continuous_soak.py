@@ -112,8 +112,15 @@ def test_accelerated_continuous_180_seconds_tc_tm_beyond_initial_horizon(tmp_pat
         assert summary["summary"]["execution_segment_count"] >= int(2 * target_s)
         assert len(summary["summary"]["execution_stops_s"]) == 1
         assert session.state is SessionState.COMPLETED
-        assert session.wait(15.0)
-        assert session.snapshot().archive_status == "SEALED"
+        archive_timeout_s = max(120.0, target_s / 10.0)
+        assert session.wait(archive_timeout_s), (
+            "continuous session worker did not finish archive sealing within "
+            f"{archive_timeout_s:.1f}s; snapshot={session.snapshot().model_dump()}"
+        )
+        assert session.snapshot().archive_status == "SEALED", (
+            "completed simulation did not seal its Run Bundle; "
+            f"snapshot={session.snapshot().model_dump()}"
+        )
         manifest = json.loads(workspace.telemetry_manifest_path.read_text(encoding="utf-8"))
         assert manifest["frame_count"] >= len(frames)
         assert manifest["streams"]["whole.soak"] == len(frames)

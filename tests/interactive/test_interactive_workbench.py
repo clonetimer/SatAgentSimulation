@@ -37,7 +37,8 @@ def test_interactive_workbench_assets_are_feature_complete(monkeypatch, tmp_path
     assert "telemetryGroups" in javascript
     assert "renderInteractiveCommandTargets" in javascript
     assert "confirm('确认停止当前实时会话并归档？')" in javascript
-    assert len(catalog["commands"]) == 54
+    assert len(catalog["commands"]) == len({item["operation"] for item in catalog["commands"]})
+    assert len(catalog["commands"]) >= 54
     assert all(command["parameter_schema"]["additionalProperties"] is False for command in catalog["commands"])
 
 

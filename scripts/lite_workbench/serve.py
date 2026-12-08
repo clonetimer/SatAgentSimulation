@@ -1,4 +1,7 @@
-"""Serve the portable workbench locally or on a selected Wi-Fi address."""
+"""用途：启动简版工作台本地 HTTP 服务，可选在指定私人 Wi-Fi IPv4 地址开放局域网访问。
+参数：--port 指定端口；--data-dir 指定运行数据目录；--no-browser 禁止自动打开浏览器；--lan [IPv4] 启用带一次性口令的局域网访问。
+输出：工作台本机访问 URL、可选 Wi-Fi URL/访问口令；运行数据写入 data-dir 或用户默认数据目录。
+"""
 import argparse
 from contextlib import ExitStack, contextmanager
 import errno

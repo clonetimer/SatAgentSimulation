@@ -1,0 +1,95 @@
+name: Lite workbench R1.1 Windows package
+
+on:
+  pull_request:
+    paths:
+      - "src/sat_sim/web/workbench-v2.html"
+      - "src/sat_sim/web/workbench-v2.css"
+      - "src/sat_sim/web/spacecraft-studio.css"
+      - "src/sat_sim/web/spacecraft-studio.js"
+      - "scripts/lite_workbench/**"
+      - "scripts/setup_uv.py"
+      - "scripts/fetch_official_bsk_and_build_offline_bundle.py"
+      - "scripts/install_offline_bsk.py"
+      - "requirements-lock.txt"
+      - "pyproject.toml"
+      - ".github/workflows/lite-workbench-windows-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-lite-package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv==0.12.12
+      - name: Prepare the locked Windows runtime
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python scripts/setup_uv.py --without-environment
+      - name: Build the Windows x64 Lite package
+        run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.9-r1.1-preview --output .tmp\lite-r1.1
+      - name: Smoke test the extracted Windows Lite executable
+        shell: pwsh
+        run: |
+          $root = ".tmp\lite-r1.1"
+          $stage = Get-ChildItem $root -Directory -Filter "*windows-x64" | Select-Object -First 1
+          if (-not $stage) { throw "Windows x64 package directory is missing." }
+          $exe = Join-Path $stage.FullName "SatAgentWorkbenchLite.exe"
+          if (-not (Test-Path $exe)) { throw "SatAgentWorkbenchLite.exe is missing." }
+          $stdout = Join-Path $env:RUNNER_TEMP "lite-r1.1.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "lite-r1.1.stderr.log"
+          $data = Join-Path $env:RUNNER_TEMP "lite-r1.1-data"
+          $process = Start-Process -FilePath $exe -ArgumentList @("--no-browser", "--port", "18765", "--data-dir", $data) -WorkingDirectory $stage.FullName -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              if ($process.HasExited) {
+                Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+                throw "Lite EXE exited before the HTTP server became ready (exit $($process.ExitCode))."
+              }
+              try {
+                $page = Invoke-WebRequest "http://127.0.0.1:18765/assets/workbench-v2.html" -TimeoutSec 3
+                if ($page.StatusCode -eq 200 -and $page.Content.Contains("lite-r1.1-responsive-1")) { $ready = $true; break }
+              } catch { }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
+              Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+              throw "Lite EXE did not serve the responsive workbench within 60 seconds."
+            }
+            $css = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-studio.css?v=lite-r1.1-responsive-1" -TimeoutSec 10
+            if ($css.StatusCode -ne 200 -or -not $css.Content.Contains("max-width: none;")) { throw "R1.1 responsive CSS was not served by the EXE." }
+            $image = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-structure.webp" -TimeoutSec 10
+            if ($image.StatusCode -ne 200) { throw "Spacecraft artwork is unavailable from the EXE." }
+            "EXE smoke test PASS: homepage, responsive stylesheet and spacecraft artwork served."
+          } finally {
+            if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F | Out-Null }
+          }
+      - name: Verify package files and checksums
+        shell: pwsh
+        run: |
+          $root = ".tmp\lite-r1.1"
+          $binary = Get-ChildItem $root -Filter "*windows-x64.zip" | Select-Object -First 1
+          $source = Get-ChildItem $root -Filter "*-source.zip" | Select-Object -First 1
+          if (-not $binary -or -not $source) { throw "Expected binary and source archives were not produced." }
+          if (-not (Test-Path "$root\SHA256SUMS.txt")) { throw "SHA256SUMS.txt is missing." }
+          Get-Content "$root\SHA256SUMS.txt"
+          Get-FileHash $binary.FullName -Algorithm SHA256
+          Get-FileHash $source.FullName -Algorithm SHA256
+      - name: Upload Windows Lite package and source
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: satagent-workbench-lite-r1.1-windows-x64
+          path: .tmp/lite-r1.1/
+          if-no-files-found: warn
+          retention-days: 14
