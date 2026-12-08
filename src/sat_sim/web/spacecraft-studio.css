@@ -511,3 +511,34 @@ main:has(#model:not([hidden])) {
   #model .heading > .actions { width: 100%; flex-wrap: wrap; }
   #model .heading > .actions > * { flex: 1 1 auto; }
 }
+
+
+/* Keep the callout coordinate system identical to the rendered image bounds. */
+#model #wholeCraftStage {
+  width: auto;
+  height: auto;
+  flex: 1 1 0;
+  align-self: center;
+  aspect-ratio: 2;
+  max-width: 100%;
+}
+#model #wholeCraftStage #craft {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+#model #wholeCraftStage[data-view=outer] { aspect-ratio: 1350 / 691; }
+@media (max-width: 760px) {
+  #model #wholeCraftStage {
+    width: 100%;
+    height: auto;
+    flex: none;
+    align-self: stretch;
+    aspect-ratio: 2;
+  }
+  #model #wholeCraftStage #craft {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
