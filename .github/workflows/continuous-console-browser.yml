@@ -46,4 +46,4 @@ jobs:
       - name: Exercise browser journeys in real Chromium
         env:
           PYTHONPATH: "src:."
-        run: python -m pytest -q tests/interactive/test_continuous_console_browser.py tests/test_p9b_evaluation_workspace_browser.py
+        run: python -m pytest -q tests/interactive/test_continuous_console_browser.py tests/test_p9b_evaluation_workspace_browser.py tests/test_lite_workbench_responsive_browser.py
