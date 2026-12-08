@@ -522,3 +522,73 @@ main:has(#model:not([hidden])) {
     object-fit: contain;
   }
 }
+
+
+/* R1.2: adjustable workspace shell. */
+#model #wholeOverview.columns {
+  --workspace-model-ratio: 68%;
+  display: grid;
+  grid-template-columns: minmax(0, var(--workspace-model-ratio)) 14px minmax(280px, 1fr);
+  align-items: stretch;
+}
+#workspaceSplitter {
+  position: relative;
+  display: block;
+  width: 14px;
+  min-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #193548;
+  cursor: col-resize;
+  touch-action: none;
+  outline-offset: -3px;
+}
+#workspaceSplitter::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 42px;
+  border-radius: 4px;
+  background: #7594a4;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+}
+#workspaceSplitter:hover::after,
+#workspaceSplitter:focus-visible::after { background: var(--accent); }
+#workspaceSplitter:focus-visible { outline: 2px solid var(--accent); }
+#model #wholeOverview.inspector-collapsed { grid-template-columns: minmax(0,1fr) 0 minmax(0,0fr); }
+#model #wholeOverview.inspector-collapsed #inspector { display: none; }
+#model #wholeOverview.inspector-collapsed #workspaceSplitter { display: none; }
+.workspace-controls { display:flex; justify-content:flex-end; gap:8px; padding:10px 0 0; }
+.workspace-controls button { background:#102b3c; color:#dcebef; border:1px solid #344c5d; }
+#model .model-zoom-controls { display:flex; align-items:center; gap:4px; margin-left:8px; }
+#model .model-zoom-controls button { min-width:34px; padding:4px 9px; color:var(--pale); background:#102b3c; border:1px solid var(--edge); }
+#model .model-zoom-controls button:disabled { opacity:.4; cursor:not-allowed; }
+#model #wholeCraftStage { overflow:hidden; }
+#model #modelTransform {
+  position:relative;
+  width:100%;
+  transform:scale(1);
+  transform-origin:center center;
+  transition:transform 120ms ease-out;
+  will-change:transform;
+}
+#model #modelTransform #craft { display:block; width:100%; height:auto; }
+#model #modelTransform #wholeCraftCallouts { position:absolute; inset:0; }
+#model .craft-callout[aria-pressed="true"] {
+  border-color:#a2f1dd;
+  background:#245064;
+  box-shadow:0 0 0 2px #87e2d255;
+  z-index:3;
+}
+@media (prefers-reduced-motion: reduce) {
+  #model #modelTransform { transition:none; }
+}
+@media (max-width: 900px) {
+  #model #wholeOverview.columns { grid-template-columns:minmax(0,1fr); }
+  #model #workspaceSplitter { display:none; }
+  #model #wholeOverview.inspector-collapsed #inspector { display:block; }
+  #model #wholeOverview.inspector-collapsed #inspector[hidden] { display:none; }
+}
