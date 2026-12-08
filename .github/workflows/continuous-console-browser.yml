@@ -8,6 +8,7 @@ on:
       - "src/sat_sim/interactive/supervised_native_runtime.py"
       - "tests/interactive/test_continuous_console_browser.py"
       - "tests/test_p9b_evaluation_workspace_browser.py"
+      - "tests/test_lite_workbench_responsive_browser.py"
       - "src/sat_sim/api.py"
       - "src/sat_sim/evaluation_service.py"
       - "src/sat_sim/evaluation_store.py"
