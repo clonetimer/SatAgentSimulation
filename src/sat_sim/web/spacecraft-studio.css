@@ -513,16 +513,18 @@ main:has(#model:not([hidden])) {
 }
 
 
-/* Keep the callout coordinate system identical to the rendered image bounds. */
+/* Keep the callout percentage coordinates aligned with the full rendered image. */
 #model #wholeCraftStage {
-  width: auto;
+  width: 100%;
   height: auto;
   flex: 1 1 0;
-  align-self: center;
+  align-self: stretch;
   aspect-ratio: 2;
+  min-height: 320px;
   max-width: 100%;
 }
 #model #wholeCraftStage #craft {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: fill;
@@ -532,6 +534,7 @@ main:has(#model:not([hidden])) {
   #model #wholeCraftStage {
     width: 100%;
     height: auto;
+    min-height: 0;
     flex: none;
     align-self: stretch;
     aspect-ratio: 2;
