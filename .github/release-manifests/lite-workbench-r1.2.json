@@ -1,0 +1,11 @@
+{
+  "version": "0.7.12",
+  "tag": "workbench-lite-v0.7.12",
+  "scope": "workbench UI",
+  "local_acceptance_pending": [
+    "3600s soak",
+    "full regression",
+    "real artwork callouts",
+    "Windows host acceptance"
+  ]
+}
