@@ -19,6 +19,8 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
     studio_css = (WEB / "spacecraft-studio.css").read_text(encoding="utf-8")
     workspace_js = (WEB / "workspace-layout.js").read_text(encoding="utf-8") if (WEB / "workspace-layout.js").exists() else ""
     model_js = (WEB / "spacecraft-model-interaction.js").read_text(encoding="utf-8") if (WEB / "spacecraft-model-interaction.js").exists() else ""
+    evidence_dir = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(tmp_path)))
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{css}</style><style>{studio_css}</style>
@@ -45,6 +47,7 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             page.route("http://r12.test/**", lambda route: route.fulfill(status=200, content_type="text/html", body=html))
             page.goto("http://r12.test/", wait_until="load")
             assert page.evaluate("Boolean(window.liteWorkspaceLayout && window.liteSpacecraftModel)")
+            page.screenshot(path=str(evidence_dir / "r1.2-workspace-desktop.png"), full_page=True)
             splitter = page.locator("#workspaceSplitter")
             splitter.focus()
             page.keyboard.press("ArrowRight")
@@ -75,6 +78,7 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
                 page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 2.5
             assert page.locator("#modelZoomIn").is_disabled()
+            page.screenshot(path=str(evidence_dir / "r1.2-model-zoom-max.png"), full_page=True)
             geometry = page.evaluate("""() => {
                 const image = document.querySelector('#craft').getBoundingClientRect();
                 const callouts = document.querySelector('#wholeCraftCallouts').getBoundingClientRect();
@@ -112,6 +116,8 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             for width, height in ((1920,1080),(1440,900),(1280,800),(1024,768),(768,1024),(390,844)):
                 page.set_viewport_size({"width":width,"height":height})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                if width in (768, 390):
+                    page.screenshot(path=str(evidence_dir / f"r1.2-responsive-{width}x{height}.png"), full_page=True)
         finally:
             browser.close()
 
