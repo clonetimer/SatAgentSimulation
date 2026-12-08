@@ -574,8 +574,10 @@ def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -641,8 +643,10 @@ def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedba
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -728,8 +732,10 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -855,8 +861,10 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -977,8 +985,10 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -1080,8 +1090,10 @@ def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path)
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
