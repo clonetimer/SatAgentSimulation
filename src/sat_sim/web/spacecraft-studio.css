@@ -526,7 +526,7 @@ main:has(#model:not([hidden])) {
 
 /* R1.2: adjustable workspace shell. */
 #model #wholeOverview.columns {
-  --workspace-model-ratio: 68%;
+  --workspace-model-ratio: 68fr;
   display: grid;
   grid-template-columns: minmax(320px, var(--workspace-model-ratio, 68fr)) 14px minmax(280px, 32fr);
   align-items: stretch;
