@@ -55,9 +55,11 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             assert not page.locator("#inspector").is_hidden()
             page.locator("#resetWorkspaceLayout").click()
             assert splitter.get_attribute("aria-valuenow") == "68"
-            splitter.dispatch_event("pointerdown", {"pointerId": 1, "clientX": 700})
-            splitter.dispatch_event("pointermove", {"pointerId": 1, "clientX": 900})
-            splitter.dispatch_event("pointerup", {"pointerId": 1, "clientX": 900})
+            box = splitter.bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 20)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] / 2 + 120, box["y"] + 20)
+            page.mouse.up()
             assert 35 <= int(splitter.get_attribute("aria-valuenow")) <= 78
             page.locator("#resetWorkspaceLayout").click()
             assert splitter.get_attribute("aria-valuenow") == "68"
