@@ -55,6 +55,12 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             assert not page.locator("#inspector").is_hidden()
             page.locator("#resetWorkspaceLayout").click()
             assert splitter.get_attribute("aria-valuenow") == "68"
+            splitter.dispatch_event("pointerdown", {"pointerId": 1, "clientX": 700})
+            splitter.dispatch_event("pointermove", {"pointerId": 1, "clientX": 900})
+            splitter.dispatch_event("pointerup", {"pointerId": 1, "clientX": 900})
+            assert 35 <= int(splitter.get_attribute("aria-valuenow")) <= 78
+            page.locator("#resetWorkspaceLayout").click()
+            assert splitter.get_attribute("aria-valuenow") == "68"
             page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
             page.locator("#modelZoomIn").click()
@@ -66,6 +72,12 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             page.locator("#deviceCallout").click()
             assert page.locator("#deviceCallout").get_attribute("aria-pressed") == "true"
             assert page.evaluate("JSON.parse(localStorage.getItem('satagent.lite.workspace-layout.v1')).ratio") == 68
+            page.reload()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
+            page.evaluate("localStorage.setItem('satagent.lite.workspace-layout.v1', '{bad json')")
+            page.reload()
+            assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
+            page.evaluate("localStorage.setItem('satagent.lite.workspace-layout.v1', JSON.stringify({version:1,ratio:99,inspectorCollapsed:false}))")
             page.reload()
             assert page.evaluate("window.liteWorkspaceLayout.getState().ratio") == 68
             for width, height in ((1920,1080),(1440,900),(1280,800),(1024,768),(768,1024),(390,844)):
