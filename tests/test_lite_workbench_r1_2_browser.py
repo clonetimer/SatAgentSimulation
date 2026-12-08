@@ -67,10 +67,11 @@ def test_workspace_and_model_interactions_in_chromium(tmp_path):
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
             page.locator("#modelZoomIn").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.5
+            page.locator("#modelZoomOut").click()
+            assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1.25
             page.locator("#modelFit").click()
             assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1
-            page.locator("#modelZoomOut").click()
-            assert page.evaluate("window.liteSpacecraftModel.getState().scale") == 1
+            assert page.locator("#modelZoomOut").is_disabled()
             page.locator("#deviceCallout").click()
             assert page.locator("#deviceCallout").get_attribute("aria-pressed") == "true"
             assert page.evaluate("JSON.parse(localStorage.getItem('satagent.lite.workspace-layout.v1')).ratio") == 68
