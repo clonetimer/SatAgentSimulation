@@ -16,3 +16,41 @@ def test_live_monitor_uses_full_viewport_shell():
     assert 'max-width: none' in live_rule
     assert '#liveMonitor .live-primary-display.is-overview' in css
     assert '@media (max-width: 900px)' in css
+
+
+def test_live_monitor_chromium_viewport_geometry(tmp_path):
+    import os
+    import pytest
+    pw = pytest.importorskip("playwright.sync_api")
+    executable = os.environ.get("SAT_SIM_BROWSER_EXECUTABLE")
+    if not executable or not Path(executable).is_file():
+        pytest.skip("Chromium executable unavailable")
+    base = (WEB / "workbench-v2.css").read_text(encoding="utf-8")
+    studio = (WEB / "spacecraft-studio.css").read_text(encoding="utf-8")
+    html = f"""<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>{base}</style><style>{studio}</style><body><header>卫星仿真工作台</header><main>
+    <section id="model" hidden></section><section id="liveWorkspace"><div class="heading"><h1>整星实时监控</h1></div>
+    <section id="liveMonitor"><div class="live-primary-display is-overview">
+    <div class="live-flight"><div class="live-flight-visuals is-combined"><section><div class="live-earth"></div></section>
+    <section><div class="live-attitude-3d"></div></section></div></div>
+    <aside class="live-overview-status">状态</aside></div></section></section></main></body></html>"""
+    with pw.sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=executable, headless=True, args=["--no-sandbox"])
+        try:
+            page = browser.new_page(viewport={"width": 1920, "height": 1080})
+            page.set_content(html)
+            measurements = page.evaluate("""() => {
+              const main = document.querySelector('main').getBoundingClientRect();
+              const live = document.querySelector('#liveMonitor').getBoundingClientRect();
+              return {mainWidth:main.width, liveWidth:live.width, viewport:innerWidth,
+                overflow:document.documentElement.scrollWidth > innerWidth+1};
+            }""")
+            assert measurements["mainWidth"] >= measurements["viewport"] * 0.98, measurements
+            assert measurements["liveWidth"] >= measurements["viewport"] * 0.90, measurements
+            assert not measurements["overflow"], measurements
+            page.screenshot(path=str(tmp_path / "live-full-viewport-desktop.png"), full_page=True)
+            for width, height in ((1280, 800), (768, 1024), (390, 844)):
+                page.set_viewport_size({"width":width,"height":height})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        finally:
+            browser.close()
