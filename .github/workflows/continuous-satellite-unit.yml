@@ -10,6 +10,7 @@ on:
       - "src/sat_sim/api.py"
       - "src/sat_sim/interactive/**"
       - "tests/interactive/test_interactive_workbench.py"
+      - "tests/interactive/test_lite_prepare_timeout.py"
       - "tests/interactive/test_command_catalog.py"
       - "src/sat_sim/web/**"
       - "tests/interactive/test_native_*.py"
@@ -81,6 +82,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/interactive/test_interactive_workbench.py
+          tests/interactive/test_lite_prepare_timeout.py
           tests/interactive/test_command_catalog.py
           tests/interactive/test_continuous_session.py
           tests/interactive/test_continuous_persistence.py
