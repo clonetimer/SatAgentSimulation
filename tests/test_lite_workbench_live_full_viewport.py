@@ -48,9 +48,13 @@ def test_live_monitor_chromium_viewport_geometry(tmp_path):
             assert measurements["mainWidth"] >= measurements["viewport"] * 0.98, measurements
             assert measurements["liveWidth"] >= measurements["viewport"] * 0.90, measurements
             assert not measurements["overflow"], measurements
-            page.screenshot(path=str(tmp_path / "live-full-viewport-desktop.png"), full_page=True)
+            evidence_dir = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(tmp_path)))
+            evidence_dir.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(evidence_dir / "live-full-viewport-desktop.png"), full_page=True)
             for width, height in ((1280, 800), (768, 1024), (390, 844)):
                 page.set_viewport_size({"width":width,"height":height})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                if width in (768, 390):
+                    page.screenshot(path=str(evidence_dir / f"live-full-viewport-{width}x{height}.png"), full_page=True)
         finally:
             browser.close()
