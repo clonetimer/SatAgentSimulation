@@ -1,0 +1,89 @@
+'use strict';
+// R1.3 engineering schematic models; the only inputs are the selected scene and
+// validated telemetry values. No timers, network access, or synthetic state.
+function renderLiveDeviceModel(ctx,scene,values,phase){
+  if(!Array.isArray(values)||!values.every(Number.isFinite))return false;
+  const isCmgTorque=scene.name==='CMG 组 · 星体力矩'&&scene.kind==='vector';
+  const isGimbal=scene.kind==='gimbal'&&/^CMG [1-4] · 框架角$/.test(scene.name);
+  const isWheel=scene.kind==='wheel'&&/^反作用轮 [1-4]$/.test(scene.name);
+  const isPdu=scene.kind==='trend'&&scene.name==='配电单元 · 载荷支路';
+  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu)return false;
+  const c=ctx,w=c.canvas.width,h=c.canvas.height;
+  c.save();
+  c.fillStyle='#0d2030';c.fillRect(0,0,w,h);
+  const line=(x,y,X,Y,color='#8cbac5',width=2)=>{
+    c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.strokeStyle=color;c.lineWidth=width;c.stroke();
+  };
+  const circle=(x,y,r,fill,stroke='#80b2bd')=>{
+    c.beginPath();c.arc(x,y,r,0,2*Math.PI);
+    if(fill){c.fillStyle=fill;c.fill()}
+    c.strokeStyle=stroke;c.lineWidth=2;c.stroke();
+  };
+  const box=(x,y,b,d,fill,stroke='#658e9d')=>{
+    c.fillStyle=fill;c.fillRect(x,y,b,d);c.strokeStyle=stroke;c.lineWidth=2;c.strokeRect(x,y,b,d);
+  };
+  const text=(label,x,y,size=15,color='#dbeaf0')=>{
+    c.fillStyle=color;c.font=size+'px sans-serif';c.fillText(label,x,y);
+  };
+  const number=v=>Number(v).toPrecision(5);
+  text(scene.name,24,30,18);
+  if(isWheel||isGimbal){
+    // The gimbal angle is directly measured in rad. Wheel phase is integrated
+    // from valid adjacent speed samples by the existing telemetry poller.
+    const angle=isWheel?phase:values[0],x=215,y=134;
+    box(98,70,234,128,'#183647');
+    box(110,86,26,96,'#466b79');
+    box(294,86,26,96,'#466b79');
+    circle(x,y,74,'#1a3442','#c2a575');
+    circle(x,y,55,'#856c40','#dfc487');
+    circle(x,y,38,'#183442','#91c4cf');
+    if(isGimbal){
+      c.save();c.translate(x,y);c.rotate(angle);
+      c.beginPath();c.ellipse(0,0,67,28,0,0,2*Math.PI);
+      c.lineWidth=9;c.strokeStyle='#e3b874';c.stroke();
+      line(-74,0,74,0,'#a7d7d8',5);c.restore();
+      text('框架角（实测）',395,100,15);
+      text(number(values[0])+' rad',395,134,21,'#ffd18b');
+    }else{
+      for(let i=0;i<6;i++){
+        const a=angle+i*Math.PI/3;
+        line(x+15*Math.cos(a),y+15*Math.sin(a),x+50*Math.cos(a),y+50*Math.sin(a),'#e0b97b',4);
+      }
+      circle(x,y,12,'#b6d0d5');
+      text('轮速（实测）',395,100,15);
+      text(number(values[0])+' rad/s',395,134,20,'#ffd18b');
+      text('转子相位：速度积分示意',395,170,12,'#a7c4cf');
+    }
+    text('设备结构与运动示意 · 非 CAD 模型',100,220,12,'#9cb8c4');
+  }else if(isCmgTorque){
+    // Torque direction is measured; gimbal angle must NOT be inferred.
+    for(let i=0;i<4;i++){
+      const x=130+(i%2)*115,y=88+Math.floor(i/2)*85;
+      box(x-36,y-22,72,44,'#1a3b4c');circle(x,y,18,'#735d39','#dbb779');
+      text('CMG '+(i+1),x-29,y+36,11,'#a8cbd5');
+    }
+    const magnitude=Math.hypot(...values);
+    text('星体系合成力矩',400,84,15);
+    text(number(magnitude)+' N·m',400,118,17,'#ffd18b');
+    const ox=456,oy=174;
+    line(ox-38,oy,ox+50,oy,'#587e90');line(ox,oy+30,ox,oy-35,'#587e90');
+    if(magnitude>0){
+      const scale=42/magnitude;
+      line(ox,oy,ox+values[0]*scale,oy-values[1]*scale,'#f3b879',4);
+      circle(ox+values[0]*scale,oy-values[1]*scale,4,'#ffd18b','#ffd18b');
+    }
+    text('X '+number(values[0])+'  Y '+number(values[1]),390,220,12);
+    text('Z '+number(values[2])+' N·m',390,237,12);
+  }else if(isPdu){
+    const power=values[0];
+    box(40,87,124,80,'#1c4253');text('电源母线',55,119,15);
+    line(164,127,285,127,'#7ccac1',5);
+    box(285,91,90,72,'#294454');text('PDU',307,131,18);
+    line(375,127,485,127,power>0?'#80dfb6':'#678593',power>0?5:2);
+    box(485,87,125,80,'#203949');text('载荷支路',500,119,14);
+    text(number(power)+' W',496,149,16,'#ffd18b');
+    text('支路功率遥测 · 无开关状态字段，不推断开关位置',38,217,12,'#a9c4cf');
+  }
+  c.restore();
+  return true;
+}
