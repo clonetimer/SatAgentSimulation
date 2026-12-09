@@ -52,6 +52,7 @@ jobs:
             tests/test_lite_workbench_responsive_browser.py \
             tests/test_lite_workbench_r1_2_contract.py \
             tests/test_lite_workbench_r1_2_browser.py \
+            tests/test_lite_workbench_live_full_viewport.py \
             --junitxml=test-results/lite-workbench-r1.2.xml
       - name: Capture workflow step outcomes
         if: always()
