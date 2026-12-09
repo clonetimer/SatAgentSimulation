@@ -186,7 +186,11 @@ class InteractiveSession:
         return request.result
 
     def prepare(self) -> None:
-        self._request("prepare")
+        # Native Basilisk model initialization can be substantially slower on
+        # first launch in the bundled Windows runtime. Limit this exception to
+        # prepare; keep interactive start/pause/stop control deadlines unchanged.
+        import sys
+        self._request("prepare", timeout_s=120.0 if sys.platform == "win32" else 30.0)
 
     def start(self) -> None:
         self._request("start")
