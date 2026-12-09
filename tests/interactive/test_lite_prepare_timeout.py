@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from sat_sim.api import create_app
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_prepare_timeout_returns_structured_json(monkeypatch, tmp_path):
