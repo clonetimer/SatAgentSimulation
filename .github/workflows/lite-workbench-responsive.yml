@@ -8,6 +8,8 @@ on:
       - "tests/test_lite_workbench_responsive_browser.py"
       - "tests/test_lite_workbench_r1_2_contract.py"
       - "tests/test_lite_workbench_r1_2_browser.py"
+      - "tests/test_lite_r1_3_device_models.py"
+      - "src/sat_sim/web/live-device-models.js"
       - ".github/workflows/lite-workbench-responsive.yml"
   workflow_dispatch:
 
@@ -51,6 +53,7 @@ jobs:
             tests/test_lite_workbench_responsive_browser.py \
             tests/test_lite_workbench_r1_2_contract.py \
             tests/test_lite_workbench_r1_2_browser.py \
+            tests/test_lite_r1_3_device_models.py \
             --junitxml=test-results/lite-workbench-r1.2.xml
       - name: Capture workflow step outcomes
         if: always()
