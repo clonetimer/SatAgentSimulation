@@ -11,7 +11,7 @@ def test_live_monitor_uses_full_viewport_shell():
     assert 'id="liveWorkspace"' in html
     assert 'id="liveMonitor"' in html
     assert 'main:has(#liveWorkspace:not([hidden]))' in css
-    live_rule = css.split('main:has(#liveWorkspace:not([hidden]))', 1)[1].split('}', 1)[0]
+    live_rule = css.rsplit('main:has(#liveWorkspace:not([hidden]))', 1)[1].split('}', 1)[0]
     assert 'width: 100%' in live_rule
     assert 'max-width: none' in live_rule
     assert '#liveMonitor .live-primary-display.is-overview' in css
