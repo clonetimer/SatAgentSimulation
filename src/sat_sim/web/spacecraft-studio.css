@@ -592,3 +592,40 @@ main:has(#model:not([hidden])) {
   #model #wholeOverview.inspector-collapsed #inspector { display:block; }
   #model #wholeOverview.inspector-collapsed #inspector[hidden] { display:none; }
 }
+
+
+/* R1.2 hotfix: live monitoring must use the same available viewport as the model. */
+body:has(#liveWorkspace:not([hidden])) {
+  color-scheme: dark;
+  background: #091927;
+  color: #e7f1f5;
+  min-height: 100vh;
+}
+body:has(#liveWorkspace:not([hidden])) header {
+  background: #091927;
+  border-bottom: 1px solid #344c5d;
+  padding-inline: 3vw;
+}
+main:has(#liveWorkspace:not([hidden])) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  padding: clamp(12px, 1.8vw, 28px) clamp(12px, 2.2vw, 42px);
+}
+#liveWorkspace { min-width: 0; }
+#liveWorkspace > .heading { margin-bottom: clamp(10px, 1.2vh, 18px); }
+#liveMonitor { min-width: 0; }
+#liveMonitor .live-primary-display.is-overview {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 22%);
+}
+#liveMonitor .is-overview .live-flight-visuals {
+  min-height: clamp(360px, 58vh, 800px);
+}
+#liveMonitor :is(.live-earth, .live-attitude-3d) {
+  min-height: clamp(300px, 50vh, 730px);
+}
+@media (max-width: 900px) {
+  #liveMonitor .live-primary-display.is-overview { grid-template-columns: minmax(0, 1fr); }
+  #liveMonitor .is-overview .live-flight-visuals { min-height: 320px; }
+  #liveMonitor :is(.live-earth, .live-attitude-3d) { min-height: 270px; }
+}

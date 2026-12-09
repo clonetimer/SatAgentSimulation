@@ -60,7 +60,7 @@ jobs:
               }
               try {
                 $page = Invoke-WebRequest "http://127.0.0.1:18765/assets/workbench-v2.html" -TimeoutSec 3
-                if ($page.StatusCode -eq 200 -and $page.Content.Contains("lite-r1.1-responsive-1") -and $page.Content.Contains("workspace-layout.js") -and $page.Content.Contains("spacecraft-model-interaction.js")) { $ready = $true; break }
+                if ($page.StatusCode -eq 200 -and $page.Content.Contains("lite-r1.2-live-full-viewport-1") -and $page.Content.Contains("workspace-layout.js") -and $page.Content.Contains("spacecraft-model-interaction.js")) { $ready = $true; break }
               } catch { }
               Start-Sleep -Seconds 1
             }
@@ -68,7 +68,7 @@ jobs:
               Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
               throw "Lite EXE did not serve the responsive workbench within 60 seconds."
             }
-            $css = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-studio.css?v=lite-r1.1-responsive-1" -TimeoutSec 10
+            $css = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-studio.css?v=lite-r1.2-live-full-viewport-1" -TimeoutSec 10
             if ($css.StatusCode -ne 200 -or -not $css.Content.Contains("max-width: none;")) { throw "R1.1 responsive CSS baseline was not served by the R1.2 EXE." }
             $image = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-structure.webp" -TimeoutSec 10
             if ($image.StatusCode -ne 200) { throw "Spacecraft artwork is unavailable from the EXE." }
