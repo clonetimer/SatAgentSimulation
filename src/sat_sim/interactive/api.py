@@ -203,6 +203,18 @@ def create_interactive_router(
             raise HTTPException(422, detail={"reason_code": str(exc)}) from exc
         except RuntimeError as exc:
             raise HTTPException(409, detail={"reason_code": str(exc)}) from exc
+        except TimeoutError as exc:
+            # Native initialization may outlast the bounded control wait on slower
+            # Windows hosts. Do not report a non-JSON 500 or silently retry and
+            # create a second session while the first worker is still preparing.
+            raise HTTPException(
+                504,
+                detail={
+                    "reason_code": "INTERACTIVE_PREPARE_TIMEOUT",
+                    "message": "实时仿真初始化超过等待时间；请检查运行日志和会话状态，不要重复创建。",
+                    "session_id": spec.session_id,
+                },
+            ) from exc
         _audit(audit_logger, "interactive_session_created", principal, session_id=spec.session_id)
         return session.snapshot()
 
