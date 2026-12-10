@@ -11,10 +11,14 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
   const isMagnetometer=scene.kind==='vector'&&scene.name==='磁强计 · 本体系磁场';
   const isSunSensor=scene.kind==='vector'&&scene.name==='太阳敏感器 · 本体系太阳方向';
   const isSensor=isImu||isMagnetometer||isSunSensor;
+  const isStarTracker=scene.kind==='attitude'&&scene.name==='星敏感器 · 测量姿态';
+  const isPointing=scene.kind==='angle'&&scene.name==='指向误差';
+  if(isStarTracker&&(values.length!==5||values[4]!==1))return false;
+  if(isStarTracker&&Math.abs(Math.hypot(...values.slice(0,4))-1)>0.02)return false;
   // The fourth field is a validity flag for IMU and sun sensor scenes.
   // Never show a plausible-looking vector when the source reports invalid.
   if(isSensor&&values.length===4&&values[3]!==1)return false;
-  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu&&!isSensor)return false;
+  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu&&!isSensor&&!isStarTracker&&!isPointing)return false;
   const c=ctx,w=c.canvas.width,h=c.canvas.height;
   c.save();
   c.fillStyle='#0d2030';c.fillRect(0,0,w,h);
@@ -81,6 +85,34 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
     }
     text('X '+number(values[0])+'  Y '+number(values[1]),390,220,12);
     text('Z '+number(values[2])+' N·m',390,237,12);
+  }else if(isStarTracker||isPointing){
+    // The tracker publishes a quaternion, not a star catalog. Draw an optical
+    // assembly with an orientation cue, not a fabricated detected star field.
+    box(86,85,198,115,'#1c4051');box(108,102,90,80,'#3c6578');
+    circle(158,142,36,'#102a3d','#c7b27f');circle(158,142,23,'#284f6b','#9bd0e2');
+    line(194,142,288,105,'#b4dce5',3);
+    if(isStarTracker){
+      const [q0,q1,q2,q3]=values;
+      // Body-frame +Z axis projection from a normalized scalar-first q.
+      const x=2*(q1*q3+q0*q2),y=2*(q2*q3-q0*q1),z=1-2*(q1*q1+q2*q2);
+      const ox=452,oy=151;
+      line(ox-60,oy,ox+73,oy,'#567b8b');line(ox,oy+48,ox,oy-78,'#567b8b');
+      const tx=ox+60*(x-0.45*y),ty=oy-60*(z-0.35*y);
+      line(ox,oy,tx,ty,'#ffd18b',4);circle(tx,ty,4,'#ffd18b','#ffd18b');
+      text('测姿四元数（原始遥测）',340,64,14);
+      text('q '+values.slice(0,4).map(number).join(' / '),320,218,12);
+      text('光轴方向：约定示意，需核对姿态坐标变换',312,235,11,'#a8c5cf');
+    }else{
+      const deg=values[0];
+      const rad=Math.max(-Math.PI/2,Math.min(Math.PI/2,deg*Math.PI/180));
+      const ox=445,oy=145;
+      line(ox,oy,ox,oy-85,'#78cbbd',3);
+      line(ox,oy,ox+85*Math.sin(rad),oy-85*Math.cos(rad),'#ffd18b',4);
+      circle(ox,oy,6,'#d6e5e8');
+      text('目标指向 / 实际指向',356,60,14);
+      text(number(deg)+' °',394,212,24,'#ffd18b');
+      text('仅误差幅值；方向为示意，不表示真实误差轴',308,234,11,'#a8c5cf');
+    }
   }else if(isSensor){
     const vector=values.slice(0,3);
     const length=Math.hypot(...vector);
