@@ -792,7 +792,15 @@
     const provenance = frame ? ' · whole.eps / seq ' + frame.sequence + ' / ' + frame.sim_time_s.toFixed(3) + ' s' : '';
     setText('continuousEpsLinks', '太阳电池阵 → 供电母线：' + solar
       + '；供电母线净功率平衡：' + net + provenance
-      + '。当前只显示已验证的原生测量，不推断未发布的支路功率。');
+      + '。');
+    const branches = [
+      ['姿控', 'eps.pdu.adcs_delivered_power_w'],
+      ['载荷', 'eps.pdu.payload_delivered_power_w'],
+      ['测控通信', 'eps.pdu.comm_delivered_power_w'],
+      ['热控加热器', 'eps.pdu.heater_delivered_power_w'],
+      ['母线交付', 'eps.pdu.bus_delivered_power_w'],
+    ].map(([label, key]) => label + ' ' + (valid(key) ? values[key].toFixed(2) + ' W' : '不可用'));
+    setText('continuousEpsBranches', branches.join(' · '));
   }
   function renderCrossSubsystemModel() {
     const comm = state.commFrame, commValues = comm?.values || {};
