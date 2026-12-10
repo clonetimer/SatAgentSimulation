@@ -55,3 +55,9 @@
 - 跨分系统面板仅在 EPS、ADCS、orbit、通信、热控帧同一 session 且 `sim_time_s` 精确相等、各帧质量 GOOD 时显示“同刻快照”；否则各分系统仍可单独显示，不建立跨流联动。
 - 该同刻快照是状态共时关联，不自动证明因果关系。物理因果解释仍须依据实际支路功率、热输入和执行/通信输出字段及专门 A/B 实验。
 - 最新真实 Basilisk 回归需验证新增 PDU 支路字段均存在且 whole.eps 帧保持 GOOD；在本轮 CI 完成前，不宣布支路链路验收通过。
+## 原生支路功率字段纠正（2026-12-10）
+
+- 首次把 `eps.pdu.*_delivered_power_w` 加入整星持续流后，真实 Basilisk `native-live-publication` 返回 INVALID。原因是这些字段虽在 PDU 组件/能力 trace 中声明，但整星持续运行的当前 `branch_power_trace` 仅在配置 BranchPowerLimiter 时生成 limiter recorder 字段；默认持续会话不保证安装 limiter。
+- 整星运行时无条件记录的是实际 PowerNode 分支功率 `eps.branch.bus_power_w`、`eps.branch.adcs_power_w`、`eps.branch.payload_power_w`、`eps.branch.comm_power_w`、`eps.branch.heater_power_w`，以及 `eps.branch.total_power_w`。这些由 `branch_actual_*` 消息记录器和母线/电池功率关系形成。
+- R1.3 的实时设备链路现改用上述原生实际功率节点测量。`eps.pdu.*` 仅用于 PDU 状态/限制策略，不再冒充未安装 limiter 时的实测交付功率。
+- 新增支路功率的 GOOD 帧验证仍需当前修复提交的 Native Basilisk CI 完成后才能验收。
