@@ -61,3 +61,11 @@
 - 整星运行时无条件记录的是实际 PowerNode 分支功率 `eps.branch.bus_power_w`、`eps.branch.adcs_power_w`、`eps.branch.payload_power_w`、`eps.branch.comm_power_w`、`eps.branch.heater_power_w`，以及 `eps.branch.total_power_w`。这些由 `branch_actual_*` 消息记录器和母线/电池功率关系形成。
 - R1.3 的实时设备链路现改用上述原生实际功率节点测量。`eps.pdu.*` 仅用于 PDU 状态/限制策略，不再冒充未安装 limiter 时的实测交付功率。
 - 新增支路功率的 GOOD 帧验证仍需当前修复提交的 Native Basilisk CI 完成后才能验收。
+## 运行态设备模型交互切片（2026-12-10）
+
+- 持续工作台新增运行态设备选择器：蓄电池、太阳电池阵、PDU/供电母线、姿控/反作用轮、任务载荷、测控通信/发射机、热控系统。
+- 设备详情直接读取独立质量域 GOOD 帧：EPS、ADCS、COMM、THERMAL；逐项显示数值、单位、流 ID、序号和仿真时刻。缺失字段显示不可用，不从配置值补齐。
+- 设备选择使用按钮与 `aria-pressed` 表示当前选择；设备详情和关联链路随实时帧刷新。
+- 该运行态设备清单不把 P9-M4 Reference CAD 候选绑定到实时遥测。P9-M4 现有规则仍然禁止 Reference CAD candidate 自动升级为 as-built identity、B 系安装坐标或 telemetry binding。
+- 当前设备模型是工程语义与实时遥测联动的检视器，不代表所有设备已有经审定的三维安装位置。现有仿真构型视图中的反作用轮几何仍由已校验 TaskSpec 驱动；其他设备的 CAD 节点须独立工程审查后才能进行资产级绑定。
+- 同一设备跨多个质量域的读数只有在所有相关帧为 GOOD、同 session、精确相同 `sim_time_s` 时才标记同刻；否则逐流显示并标记未完全同刻。
