@@ -148,6 +148,15 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /whole\.comm/);
   assert.match(continuousSource, /whole\.thermal/);
   assert.match(continuousSource, /whole\.eps/);
+  assert.match(continuousSource, /operationalDevices = \[/);
+  assert.match(continuousSource, /renderOperationalDeviceModel/);
+  assert.match(continuousSource, /data-device-id/);
+  assert.match(continuousSource, /aria-pressed/);
+  assert.match(continuousSource, /eps\.branch\.total_power_w/);
+  assert.match(continuousSource, /adcs\.rw\.measured_speed_rad_s_0/);
+  assert.match(continuousSource, /comm\.downlink_bps/);
+  assert.match(continuousSource, /thermal\.node_heat_input_battery_w/);
+  assert.match(continuousSource, /不将参考 CAD 候选误认为实装身份或安装坐标/);
   assert.match(appSource, /invalidateAdcsTelemetry/);
   assert.match(appSource, /const ADCS_TELEMETRY_FIELDS = Object\.freeze/);
   assert.match(appSource, /\.\.\.ADCS_TELEMETRY_FIELDS/);
