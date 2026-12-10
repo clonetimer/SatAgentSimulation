@@ -239,6 +239,9 @@ def test_default_continuous_eps_stream_publishes_native_device_and_power_link_me
     eps_fields = {
         "eps.battery_soc", "eps.solar_array_power_w", "eps.net_power_w",
         "eps.battery_energy_j", "eps.battery_capacity_j",
+        "eps.pdu.bus_delivered_power_w", "eps.pdu.adcs_delivered_power_w",
+        "eps.pdu.payload_delivered_power_w", "eps.pdu.comm_delivered_power_w",
+        "eps.pdu.heater_delivered_power_w",
     }
     assert eps_fields <= set(catalog["whole.eps"]["fields"])
     assert not (eps_fields & set(catalog["whole.orbit"]["fields"]))
