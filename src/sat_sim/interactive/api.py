@@ -281,6 +281,25 @@ def create_interactive_router(
             "eps.battery_energy_j",
             "eps.battery_capacity_j",
         ]
+        comm_telemetry_fields = [
+            # Native communications and onboard-data measurements.
+            "comm.active",
+            "comm.tx_enabled",
+            "comm.downlink_bps",
+            "comm.cumulative_delivered_bits",
+            "data.storage_bits",
+            "data.cumulative_admitted_bits",
+        ]
+        thermal_telemetry_fields = [
+            # Native thermal node response and heat-transfer measurements.
+            "thermal.payload_temp_k",
+            "thermal.node_heat_input_battery_w",
+            "thermal.node_heat_input_adcs_w",
+            "thermal.node_heat_input_payload_w",
+            "thermal.node_heat_input_comm_w",
+            "thermal.node_heat_input_structure_w",
+            "thermal.node_heat_input_solar_panel_w",
+        ]
         adcs_telemetry_fields = [
             # Reaction-wheel state, measured speed and control authority.
             *[f"adcs.rw.speed_rad_s_{i}" for i in range(3)],
@@ -343,6 +362,19 @@ def create_interactive_router(
                         "stream_id": "whole.eps",
                         "sample_s": body.quantum_s,
                         "fields": eps_telemetry_fields,
+                    },
+                    {
+                        # Communications/data is isolated from EPS and ADCS
+                        # so unrelated missing channels cannot poison quality.
+                        "stream_id": "whole.comm",
+                        "sample_s": body.quantum_s,
+                        "fields": comm_telemetry_fields,
+                    },
+                    {
+                        # Thermal response is its own physical quality domain.
+                        "stream_id": "whole.thermal",
+                        "sample_s": body.quantum_s,
+                        "fields": thermal_telemetry_fields,
                     },
                     {
                         # Spatial state quality domain for the real 3D scene.
