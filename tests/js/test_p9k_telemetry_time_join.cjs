@@ -164,6 +164,11 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /comm\.downlink_bps/);
   assert.match(continuousSource, /thermal\.node_heat_input_battery_w/);
   assert.match(htmlSource, /continuousDeviceModelList/);
+  assert.match(htmlSource, /continuousMechanismTopology/);
+  assert.match(htmlSource, /mechanismLinkCommDownlink/);
+  assert.match(continuousSource, /topologyLinks/);
+  assert.match(continuousSource, /classList\.toggle\('is-observed'/);
+  assert.match(continuousSource, /classList\.toggle\('is-selected'/);
   assert.match(htmlSource, /不将参考 CAD 候选误认为实装身份或安装坐标/);
   assert.match(appSource, /invalidateAdcsTelemetry/);
   assert.match(appSource, /const ADCS_TELEMETRY_FIELDS = Object\.freeze/);
