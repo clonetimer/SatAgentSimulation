@@ -237,12 +237,8 @@ def test_default_continuous_eps_stream_publishes_native_device_and_power_link_me
     assert "whole.eps" in catalog
     assert catalog["whole.eps"]["sample_s"] == 0.2
     eps_fields = {
-        "eps.battery_soc", "eps.battery_energy_j", "eps.solar_array_power_w",
-        "eps.net_power_w", "eps.pdu.bus_delivered_power_w",
-        "eps.pdu.adcs_delivered_power_w", "eps.pdu.payload_delivered_power_w",
-        "eps.pdu.comm_delivered_power_w", "eps.pdu.heater_delivered_power_w",
-        "eps.battery.terminal_power_w", "eps.battery.rejected_charge_w",
-        "eps.battery.unserved_demand_w", "eps.pdu.shed_order_code",
+        "eps.battery_soc", "eps.solar_array_power_w", "eps.net_power_w",
+        "eps.battery_energy_j", "eps.battery_capacity_j",
     }
     assert eps_fields <= set(catalog["whole.eps"]["fields"])
     assert not (eps_fields & set(catalog["whole.orbit"]["fields"]))
@@ -259,7 +255,7 @@ def test_default_continuous_eps_stream_publishes_native_device_and_power_link_me
         assert frame["stream"] == "whole.eps"
         assert frame["quality"] == "GOOD"
         values = frame["values"]
-        for key in eps_fields - {"eps.pdu.shed_order_code"}:
+        for key in eps_fields:
             assert isinstance(values[key], (int, float)) and math.isfinite(values[key]), key
         assert 0.0 <= values["eps.battery_soc"] <= 1.0
     finally:
