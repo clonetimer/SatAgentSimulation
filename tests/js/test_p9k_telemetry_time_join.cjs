@@ -124,6 +124,7 @@ test('does not invent missing scene streams or substitute whole.fast', () => {
 });
 
 const continuousSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.js'), 'utf8');
+const htmlSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/index.html'), 'utf8');
 test('continuous console independently polls whole.adcs and joins it with the whole.orbit scene stream', () => {
   assert.match(continuousSource, /sceneAdcsTelemetryRequest/);
   assert.match(continuousSource, /state\.sceneAdcsStream/);
@@ -162,7 +163,8 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /adcs\.rw\.measured_speed_rad_s_0/);
   assert.match(continuousSource, /comm\.downlink_bps/);
   assert.match(continuousSource, /thermal\.node_heat_input_battery_w/);
-  assert.match(continuousSource, /不将参考 CAD 候选误认为实装身份或安装坐标/);
+  assert.match(htmlSource, /continuousDeviceModelList/);
+  assert.match(htmlSource, /不将参考 CAD 候选误认为实装身份或安装坐标/);
   assert.match(appSource, /invalidateAdcsTelemetry/);
   assert.match(appSource, /const ADCS_TELEMETRY_FIELDS = Object\.freeze/);
   assert.match(appSource, /\.\.\.ADCS_TELEMETRY_FIELDS/);
