@@ -280,6 +280,11 @@ def create_interactive_router(
             "eps.net_power_w",
             "eps.battery_energy_j",
             "eps.battery_capacity_j",
+            "eps.pdu.bus_delivered_power_w",
+            "eps.pdu.adcs_delivered_power_w",
+            "eps.pdu.payload_delivered_power_w",
+            "eps.pdu.comm_delivered_power_w",
+            "eps.pdu.heater_delivered_power_w",
         ]
         comm_telemetry_fields = [
             # Native communications and onboard-data measurements.
