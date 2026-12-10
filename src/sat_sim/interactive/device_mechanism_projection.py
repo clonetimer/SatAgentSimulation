@@ -15,15 +15,11 @@ SCHEMA_VERSION = "sat-sim.device-mechanism-frame.v1"
 _EPS_DEVICES = (
     ("battery", "蓄电池", "eps.battery_soc", "ratio"),
     ("solar_array", "太阳电池阵", "eps.solar_array_power_w", "W"),
-    ("pdu", "配电单元", "eps.pdu.bus_delivered_power_w", "W"),
+    ("power_bus", "供电母线", "eps.net_power_w", "W"),
 )
 _EPS_LINKS = (
-    ("battery_to_bus", "蓄电池→母线", "eps.battery.terminal_power_w", "W"),
-    ("solar_to_bus", "太阳电池阵→母线", "eps.solar_power_w", "W"),
-    ("bus_to_adcs", "母线→姿控", "eps.pdu.adcs_delivered_power_w", "W"),
-    ("bus_to_payload", "母线→载荷", "eps.pdu.payload_delivered_power_w", "W"),
-    ("bus_to_comm", "母线→测控通信", "eps.pdu.comm_delivered_power_w", "W"),
-    ("bus_to_heater", "母线→热控加热器", "eps.pdu.heater_delivered_power_w", "W"),
+    ("solar_to_bus", "太阳电池阵→供电母线", "eps.solar_array_power_w", "W"),
+    ("bus_net_balance", "供电母线净功率平衡", "eps.net_power_w", "W"),
 )
 
 
