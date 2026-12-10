@@ -13,12 +13,14 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
   const isSensor=isImu||isMagnetometer||isSunSensor;
   const isStarTracker=scene.kind==='attitude'&&scene.name==='星敏感器 · 测量姿态';
   const isPointing=scene.kind==='angle'&&scene.name==='指向误差';
+  const isPropulsion=scene.kind==='switch'&&scene.name==='推进 · 模型启用状态';
+  const isHeater=scene.kind==='trend'&&scene.name==='加热器 · 功率';
   if(isStarTracker&&(values.length!==5||values[4]!==1))return false;
   if(isStarTracker&&Math.abs(Math.hypot(...values.slice(0,4))-1)>0.02)return false;
   // The fourth field is a validity flag for IMU and sun sensor scenes.
   // Never show a plausible-looking vector when the source reports invalid.
   if(isSensor&&values.length===4&&values[3]!==1)return false;
-  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu&&!isSensor&&!isStarTracker&&!isPointing)return false;
+  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu&&!isSensor&&!isStarTracker&&!isPointing&&!isPropulsion&&!isHeater)return false;
   const c=ctx,w=c.canvas.width,h=c.canvas.height;
   c.save();
   c.fillStyle='#0d2030';c.fillRect(0,0,w,h);
@@ -148,6 +150,20 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
     text('本体系 XYZ · '+(isSunSensor?'方向向量':'测量矢量'),365,36,13);
     text('X '+number(vector[0])+' '+unit,365,206,12);
     text('Y '+number(vector[1])+'  Z '+number(vector[2]),365,226,12);
+  }else if(isPropulsion||isHeater){
+    const enabled=isPropulsion?values[0]===1:values[0]>0;
+    box(58,92,160,90,'#214151');text(isPropulsion?'推进控制':'热控控制',78,125,16);
+    line(218,137,326,137,enabled?'#8bdfba':'#688696',enabled?5:2);
+    box(326,84,240,105,'#1c3748');
+    if(isPropulsion){
+      text('推进系统',353,119,18);
+      text(enabled?'模型已启用':'模型未启用',353,155,20,enabled?'#8bdfba':'#b8cbd3');
+      text('无阀门/推力遥测，不绘制喷流',67,223,12,'#a9c4cf');
+    }else{
+      text('加热器',358,117,18);
+      text(number(values[0])+' W',357,155,20,'#ffd18b');
+      text('仅显示功率遥测，不推断温度变化',67,223,12,'#a9c4cf');
+    }
   }else if(isPdu){
     const power=values[0];
     box(40,87,124,80,'#1c4253');text('电源母线',55,119,15);
