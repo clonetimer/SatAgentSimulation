@@ -592,3 +592,74 @@ main:has(#model:not([hidden])) {
   #model #wholeOverview.inspector-collapsed #inspector { display:block; }
   #model #wholeOverview.inspector-collapsed #inspector[hidden] { display:none; }
 }
+
+
+/* R1.3 live mechanism chains: values are populated from the selected telemetry frame. */
+:is(#liveDesign,#liveMonitor) .live-power-chain,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  align-items:center;
+  gap:12px;
+  margin:14px 0;
+  padding:14px;
+  border:1px solid #365568;
+  border-radius:8px;
+  background:#102a3b;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain > div,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain > div {
+  min-width:0;
+  padding:12px;
+  border:1px solid #49697a;
+  border-radius:6px;
+  background:#19394b;
+  text-align:center;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain b,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain b {
+  display:block;
+  color:#cfe1e9;
+  font-size:.9rem;
+  margin-bottom:7px;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain strong,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain strong {
+  color:#8de0ca;
+  font-variant-numeric:tabular-nums;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain > i,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain > i {
+  grid-column:1/-1;
+  color:#e4c38a;
+  font-style:normal;
+  text-align:center;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain .live-power-branches {
+  grid-column:1/-1;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(120px,1fr));
+  gap:8px;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain small,
+:is(#liveDesign,#liveMonitor) .live-thermal-chain small {
+  grid-column:1/-1;
+  color:#9fbac7;
+  font-size:.78rem;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain [data-flow="positive"] {
+  color:#8de0ca;
+}
+:is(#liveDesign,#liveMonitor) .live-power-chain [data-flow="negative"] {
+  color:#efc78a;
+}
+@media(max-width:650px) {
+  :is(#liveDesign,#liveMonitor) .live-power-chain,
+  :is(#liveDesign,#liveMonitor) .live-thermal-chain {
+    grid-template-columns:1fr;
+  }
+  :is(#liveDesign,#liveMonitor) .live-power-chain > i,
+  :is(#liveDesign,#liveMonitor) .live-thermal-chain > i {
+    grid-column:auto;
+  }
+}
