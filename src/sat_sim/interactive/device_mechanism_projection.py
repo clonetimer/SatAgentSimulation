@@ -14,8 +14,8 @@ from typing import Any
 SCHEMA_VERSION = "sat-sim.device-mechanism-frame.v1"
 _EPS_DEVICES = (
     ("battery", "蓄电池", "eps.battery_soc", "ratio"),
-    ("solar_array", "太阳电池阵", "eps.solar_power_w", "W"),
-    ("pdu", "配电单元", "eps.load_shed_active", "bool"),
+    ("solar_array", "太阳电池阵", "eps.solar_array_power_w", "W"),
+    ("pdu", "配电单元", "eps.pdu.bus_delivered_power_w", "W"),
 )
 _EPS_LINKS = (
     ("battery_to_bus", "蓄电池→母线", "eps.battery.terminal_power_w", "W"),
