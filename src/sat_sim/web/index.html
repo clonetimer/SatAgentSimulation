@@ -1558,7 +1558,16 @@
             </div>
             <p id="continuousMetricScope" class="continuous-muted">数值来自当前操作系统与遥测账本；进程 CPU 为累计时间，不是 CPU 使用百分比。</p>
           </section>
-          <section class="continuous-card" aria-label="长稳验收证据">
+          <section class="continuous-card" aria-label="实时热控与测控机理链路">
+  <div class="section-heading compact"><h2>实时热控 · 测控与数据链路</h2><span id="continuousMechanismQuality" class="status-chip status-muted">等待分系统遥测</span></div>
+  <div class="continuous-metrics continuous-last">
+    <div><span>载荷热节点温度</span><strong id="continuousMechanismPayloadTemp">—</strong></div>
+    <div><span>通信下传速率</span><strong id="continuousMechanismDownlink">—</strong></div>
+    <div><span>星上存储占用</span><strong id="continuousMechanismStorage">—</strong></div>
+  </div>
+  <p id="continuousMechanismLinks" class="continuous-muted" role="status" aria-live="polite">热控节点与通信/数据管理分别读取 whole.thermal、whole.comm；缺测不补零。</p>
+</section>
+<section class="continuous-card" aria-label="长稳验收证据">
             <div class="section-heading compact"><h2>长稳验收证据采集</h2><span id="continuousEnduranceStatus" class="status-chip status-muted">尚未采集</span></div>
             <p class="continuous-muted">按真实墙钟时间持续留存遥测、资源和写盘证据。关闭浏览器不会结束服务器端采样；父进程崩溃后证据视为未完成。</p>
             <div class="continuous-actions" style="margin-top: 12px">
