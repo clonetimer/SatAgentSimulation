@@ -908,7 +908,7 @@
     setText('continuousMechanismQuality', [
       state.thermalStream ? (thermalGood ? '热控 GOOD' : '热控不可用') : '未提供热控流',
       state.commStream ? (commGood ? '测控 GOOD' : '测控不可用') : '未提供测控流',
-      alignedTime ? '四分系统同刻快照' : '跨流尚未精确对齐',
+      alignedTime ? '五流同刻快照' : '跨流尚未精确对齐',
     ].join(' · '));
     setText('continuousMechanismPayloadTemp', valid(thermal, thermalValues, 'thermal.payload_temp_k')
       ? (thermalValues['thermal.payload_temp_k'] - 273.15).toFixed(2) + ' °C' : '—');
