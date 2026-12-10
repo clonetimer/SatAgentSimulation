@@ -898,6 +898,7 @@
       mechanismLinkBusComm: ['bus-comm','eps','eps.branch.comm_power_w'],
       mechanismLinkBusThermal: ['bus-heater','eps','eps.branch.heater_power_w'],
       mechanismLinkPayloadData: ['payload-data','comm','data.storage_bits'],
+      mechanismLinkCommDownlink: ['comm-rate','comm','comm.downlink_bps'],
       mechanismLinkThermalBattery: ['battery-heat','thermal','thermal.node_heat_input_battery_w'],
     };
     Object.entries(topologyLinks).forEach(([elementId,[linkId,stream,key]]) => {
