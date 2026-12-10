@@ -387,7 +387,6 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             )
             # R1.3 operational device list is interactive even when a protocol-double
             # does not provide physical measurements; missing values remain unavailable.
-            device_list = page.locator('#continuousDeviceModelList')
             page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
             assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
