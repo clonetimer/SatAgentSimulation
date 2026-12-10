@@ -915,6 +915,7 @@
           state.lastTelemetrySeq = frame.sequence;
           if (selectedStream === sceneStream) applySceneFrame(frame);
           if (selectedStream === state.sceneAdcsStream) applyAdcsFrame(frame);
+          if (selectedStream === state.epsStream) { state.epsLastTelemetrySeq = frame.sequence; state.epsFrame = frame.quality === 'GOOD' ? frame : null; renderEpsDeviceModel(); }
         }
       });
       if (sceneTm?.gap) {
