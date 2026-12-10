@@ -389,13 +389,16 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             # does not provide physical measurements; missing values remain unavailable.
             page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            assert page.locator('#mechanismNodeComm').get_attribute('class').split().includes('is-selected')
             assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
             link_button = page.locator('#continuousDeviceModelLinks [data-link-id="comm-rate"]')
             assert link_button.is_visible()
             link_button.click()
             assert link_button.get_attribute('aria-pressed') == 'true'
+            assert page.locator('#mechanismLinkBusComm').get_attribute('class').split().includes('is-selected') is False
             page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
+            assert page.locator('#mechanismNodeAdcs').get_attribute('class').split().includes('is-selected')
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()
