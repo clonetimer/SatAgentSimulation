@@ -15,6 +15,7 @@
     epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null, adcsFrame: null, orbitFrame: null,
     commStream: null, commLastTelemetrySeq: -1, commFrame: null,
     thermalStream: null, thermalLastTelemetrySeq: -1, thermalFrame: null,
+    selectedMechanismDevice: 'battery',
     commandContracts: [], catalogLoading: false, commandSending: false,
     history: null,
   };
@@ -801,6 +802,60 @@
       ['母线交付', 'eps.branch.total_power_w'],
     ].map(([label, key]) => label + ' ' + (valid(key) ? values[key].toFixed(2) + ' W' : '不可用'));
     setText('continuousEpsBranches', branches.join(' · '));
+    renderOperationalDeviceModel();
+  }
+  const operationalDevices = [
+    {id:'battery',name:'蓄电池',streams:['eps','thermal'],fields:[['SOC','eps','eps.battery_soc','ratio'],['储能','eps','eps.battery_energy_j','J'],['接收热功率','thermal','thermal.node_heat_input_battery_w','W']],links:['太阳电池阵 / 母线 → 蓄电池','蓄电池 → 整星供电母线']},
+    {id:'solar',name:'太阳电池阵',streams:['eps','thermal'],fields:[['输出功率','eps','eps.solar_array_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_solar_panel_w','W']],links:['太阳电池阵 → 供电母线']},
+    {id:'pdu',name:'配电单元 / 母线',streams:['eps'],fields:[['总交付功率','eps','eps.branch.total_power_w','W'],['姿控支路','eps','eps.branch.adcs_power_w','W'],['载荷支路','eps','eps.branch.payload_power_w','W'],['通信支路','eps','eps.branch.comm_power_w','W'],['热控支路','eps','eps.branch.heater_power_w','W']],links:['母线 → 姿控','母线 → 载荷','母线 → 测控通信','母线 → 热控加热器']},
+    {id:'adcs',name:'姿态控制 / 反作用轮',streams:['adcs','eps','thermal'],fields:[['轮 1 测量转速','adcs','adcs.rw.measured_speed_rad_s_0','rad/s'],['轮 2 测量转速','adcs','adcs.rw.measured_speed_rad_s_1','rad/s'],['轮 3 测量转速','adcs','adcs.rw.measured_speed_rad_s_2','rad/s'],['支路功率','eps','eps.branch.adcs_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_adcs_w','W']],links:['供电母线 → 姿控','姿控执行 → 整星姿态响应']},
+    {id:'payload',name:'任务载荷',streams:['eps','comm','thermal'],fields:[['供电功率','eps','eps.branch.payload_power_w','W'],['存储占用','comm','data.storage_bits','bit'],['载荷温度','thermal','thermal.payload_temp_k','K']],links:['供电母线 → 载荷','载荷数据 → 星上存储 → 下传']},
+    {id:'comm',name:'测控通信 / 发射机',streams:['eps','comm'],fields:[['通信活动','comm','comm.active','flag'],['发射使能','comm','comm.tx_enabled','flag'],['下传速率','comm','comm.downlink_bps','bit/s'],['累计交付','comm','comm.cumulative_delivered_bits','bit'],['供电功率','eps','eps.branch.comm_power_w','W']],links:['供电母线 → 测控通信','星上存储 → 下传链路']},
+    {id:'thermal',name:'热控系统',streams:['eps','thermal'],fields:[['载荷温度','thermal','thermal.payload_temp_k','K'],['电池节点热输入','thermal','thermal.node_heat_input_battery_w','W'],['姿控节点热输入','thermal','thermal.node_heat_input_adcs_w','W'],['加热器支路功率','eps','eps.branch.heater_power_w','W']],links:['供电母线 → 热控加热器','热输入 / 导热 → 节点温度']},
+  ];
+  function renderOperationalDeviceModel() {
+    const host = document.getElementById('continuousDeviceModelList');
+    if (!host) return;
+    if (!host.dataset.bound) {
+      host.addEventListener('click', event => {
+        const button = event.target.closest('[data-device-id]');
+        if (!button || !host.contains(button)) return;
+        state.selectedMechanismDevice = button.dataset.deviceId;
+        renderOperationalDeviceModel();
+      });
+      host.dataset.bound = 'true';
+    }
+    const frames = {eps:state.epsFrame,adcs:state.adcsFrame,comm:state.commFrame,thermal:state.thermalFrame};
+    const frameFor = key => frames[key] && frames[key].quality === 'GOOD' && frames[key].session_id === state.selectedId ? frames[key] : null;
+    const selected = operationalDevices.find(item => item.id === state.selectedMechanismDevice) || operationalDevices[0];
+    state.selectedMechanismDevice = selected.id;
+    host.replaceChildren();
+    operationalDevices.forEach(device => {
+      const good = device.streams.some(key => frameFor(key));
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'button button-ghost';
+      button.dataset.deviceId = device.id; button.setAttribute('aria-pressed',String(device.id === selected.id));
+      button.textContent = device.name + ' · ' + (good ? 'GOOD' : '不可用');
+      host.append(button);
+    });
+    const fieldRows = selected.fields.map(([label,stream,key,unit]) => {
+      const frame = frameFor(stream), value = frame?.values?.[key];
+      if (!frame || value === undefined || value === null || (typeof value === 'number' && !Number.isFinite(value))) return label + '：不可用';
+      let shown = value;
+      if (unit === 'ratio') shown = (Number(value)*100).toFixed(2) + '%';
+      else if (unit === 'K') shown = Number(value).toFixed(2) + ' K (' + (Number(value)-273.15).toFixed(2) + ' °C)';
+      else if (unit === 'flag') shown = (value === true || value === 1) ? '是' : '否';
+      else if (typeof value === 'number') shown = Number(value).toFixed(3) + (unit ? ' ' + unit : '');
+      return label + '：' + shown + ' [' + stream + ' #' + frame.sequence + ' @ ' + frame.sim_time_s.toFixed(3) + ' s]';
+    });
+    const usedFrames = selected.streams.map(key=>frameFor(key)).filter(Boolean);
+    const aligned = usedFrames.length === selected.streams.length && usedFrames.every(frame=>frame.sim_time_s === usedFrames[0].sim_time_s);
+    setText('continuousDeviceModelQuality',aligned ? '设备关联流同刻 GOOD' : '独立质量域 · 未完全同刻');
+    setText('continuousDeviceSelectedName',selected.name);
+    setText('continuousDeviceSelectedQuality',usedFrames.length ? usedFrames.map(frame=>frame.stream+':'+frame.quality).join(' · ') : '不可用');
+    setText('continuousDeviceSelectedTime',aligned ? usedFrames[0].sim_time_s.toFixed(3)+' s' : '各流独立时间');
+    setText('continuousDeviceSelectedDetail',fieldRows.join('；') + '。');
+    setText('continuousDeviceModelLinks', '关联机理链路（状态观测，不单独构成因果证明）：' + selected.links.join('；') + '。');
   }
   function renderCrossSubsystemModel() {
     const comm = state.commFrame, commValues = comm?.values || {};
@@ -836,6 +891,7 @@
       comm && 'comm seq ' + comm.sequence + ' @ ' + comm.sim_time_s.toFixed(3) + ' s'].filter(Boolean).join(' · ');
     const alignment = alignedTime ? '跨流仿真时刻严格一致：' + alignedFrames[0].sim_time_s.toFixed(3) + ' s（EPS #' + state.epsFrame.sequence + ' · ADCS #' + state.adcsFrame.sequence + ' · ORBIT #' + state.orbitFrame.sequence + ' · THERMAL #' + thermal.sequence + ' · COMM #' + comm.sequence + '）。' : '各流独立显示；未满足同会话、同仿真时刻时不建立跨流联动。';
     setText('continuousMechanismLinks', alignment + ' 热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
+    renderOperationalDeviceModel();
   }
   function latest() {
     const frame = state.telemetry[state.telemetry.length - 1];
