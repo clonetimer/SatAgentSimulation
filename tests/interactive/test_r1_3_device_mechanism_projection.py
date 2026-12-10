@@ -14,11 +14,11 @@ def make_frame(**patch):
         "values": {
             "eps.battery_soc": 0.61,
             "eps.solar_array_power_w": 82.5,
-            "eps.pdu.bus_delivered_power_w": 77.0,
-            "eps.pdu.adcs_delivered_power_w": 18.0,
-            "eps.pdu.payload_delivered_power_w": 30.0,
-            "eps.pdu.comm_delivered_power_w": 9.0,
-            "eps.pdu.heater_delivered_power_w": 4.0,
+            "eps.branch.total_power_w": 77.0,
+            "eps.branch.adcs_power_w": 18.0,
+            "eps.branch.payload_power_w": 30.0,
+            "eps.branch.comm_power_w": 9.0,
+            "eps.branch.heater_power_w": 4.0,
             "eps.net_power_w": -12.0,
         },
     }
