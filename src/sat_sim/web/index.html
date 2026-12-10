@@ -1597,6 +1597,16 @@
               <div><span>电池 SOC</span><strong id="continuousSoc">—</strong></div>
             </div>
             <p class="continuous-muted">上方为实时缓冲趋势（最近 280 帧），不等于持久化全历史；缺失样本不插值或伪造数据。</p>
+            <section class="continuous-card" aria-label="实时设备与能源链路">
+              <div class="section-heading compact"><h2>实时设备模型 · 供配电机理链路</h2><span id="continuousEpsQuality" class="status-chip status-muted">等待 EPS 遥测</span></div>
+              <div class="continuous-metrics continuous-last">
+                <div><span>蓄电池 SOC</span><strong id="continuousDeviceBatterySoc">—</strong></div>
+                <div><span>太阳电池阵输出</span><strong id="continuousDeviceSolarPower">—</strong></div>
+                <div><span>电源净功率</span><strong id="continuousDeviceNetPower">—</strong></div>
+              </div>
+              <div id="continuousEpsLinks" class="continuous-muted" role="status" aria-live="polite">太阳电池阵 → 供电母线；供电母线净功率平衡。数据来自独立 whole.eps 原生遥测流。</div>
+            </section>
+            
             <details id="continuousHistoryPanel" class="continuous-native-config">
               <summary>历史遥测精确查询 · 需先暂停或结束会话</summary>
               <p class="continuous-muted">从带哈希链的持久化遥测日志精确读取，不抽样、不插值。一次最多返回 3,000 条；数据过多请缩小时段。</p>
