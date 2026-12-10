@@ -13,8 +13,8 @@ def make_frame(**patch):
         "sim_time_s": 2.0, "quality": "GOOD",
         "values": {
             "eps.battery_soc": 0.61,
-            "eps.solar_power_w": 82.5,
-            "eps.load_shed_active": False,
+            "eps.solar_array_power_w": 82.5,
+            "eps.pdu.bus_delivered_power_w": 77.0,
             "eps.battery.terminal_power_w": -12.0,
             "eps.pdu.adcs_delivered_power_w": 18.0,
             "eps.pdu.payload_delivered_power_w": 30.0,
