@@ -132,3 +132,19 @@ body[data-active-view="continuous"] .sidebar-capabilities { display: none; }
 .mechanism-node.is-selected rect { stroke: #e39a28; stroke-width: 3; }
 .continuous-mechanism-map > p { margin: 8px 2px 0; font-size: 11px; }
 @media (max-width: 520px) { .continuous-mechanism-map { padding: 5px; } .mechanism-node text { font-size: 11px; } .mechanism-link { stroke-width: 2.5; } }
+/* Stylized presentation model: intentionally illustrative, not a CAD assembly. */
+.continuous-mechanism-map { background: radial-gradient(ellipse at 50% 45%, rgba(42,91,132,.18), transparent 72%), var(--bg); border-color: color-mix(in srgb, var(--line) 70%, #4a8fc2); }
+#continuousMechanismTopology { min-height: 250px; overflow: visible; }
+#continuousMechanismTopology .mechanism-node > rect { fill: color-mix(in srgb, var(--panel-2) 78%, #17324d); stroke: #789bb8; stroke-width: 1.5; filter: drop-shadow(0 5px 8px rgba(0,0,0,.22)); transition: stroke .18s ease, filter .18s ease; }
+#continuousMechanismTopology .mechanism-node text { fill: var(--text); font-size: 14px; font-weight: 700; paint-order: stroke; stroke: rgba(10,24,40,.35); stroke-width: 1px; }
+#continuousMechanismTopology .mechanism-node .node-subtitle { fill: #91b9d6; font-size: 9px; letter-spacing: 1.4px; font-weight: 600; stroke: none; }
+#continuousMechanismTopology .mechanism-node.is-selected > rect { stroke: #f5bd55; stroke-width: 3.5; filter: drop-shadow(0 0 9px rgba(245,189,85,.65)); }
+#continuousMechanismTopology .mechanism-node.is-selected .device-art { filter: url(#nodeGlow); }
+#continuousMechanismTopology .mechanism-link { stroke: #55748f; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 7 8; opacity: .28; fill: none; transition: opacity .2s ease, stroke-width .2s ease; }
+#continuousMechanismTopology .mechanism-link.is-observed { stroke: #4dd7b0; stroke-dasharray: 10 7; opacity: .95; animation: mechanism-flow 1.8s linear infinite; }
+#continuousMechanismTopology .mechanism-link.is-selected { stroke: #ffc45d; stroke-width: 6; opacity: 1; filter: drop-shadow(0 0 5px rgba(255,196,93,.8)); animation-duration: .8s; }
+#continuousMechanismTopology .mechanism-link-data.is-observed { stroke: #54c9ee; }
+#continuousMechanismTopology .mechanism-link-thermal.is-observed { stroke: #ffad62; }
+@keyframes mechanism-flow { to { stroke-dashoffset: -34; } }
+@media (prefers-reduced-motion: reduce) { #continuousMechanismTopology .mechanism-link.is-observed { animation: none; } }
+@media (max-width: 520px) { #continuousMechanismTopology { min-height: 190px; } #continuousMechanismTopology .mechanism-node text { font-size: 12px; } }
