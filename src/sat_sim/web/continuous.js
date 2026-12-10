@@ -834,7 +834,7 @@
     const active = validFlag(comm, commValues, 'comm.active') ? (commValues['comm.active'] ? '通信活动' : '通信未活动') : '通信状态不可用';
     const source = [thermal && 'thermal seq ' + thermal.sequence + ' @ ' + thermal.sim_time_s.toFixed(3) + ' s',
       comm && 'comm seq ' + comm.sequence + ' @ ' + comm.sim_time_s.toFixed(3) + ' s'].filter(Boolean).join(' · ');
-    const alignment = alignedTime ? '跨流仿真时刻严格一致：' + alignedFrames[0].sim_time_s.toFixed(3) + ' s。' : '各流独立显示；未满足同会话、同仿真时刻时不建立跨流联动。';
+    const alignment = alignedTime ? '跨流仿真时刻严格一致：' + alignedFrames[0].sim_time_s.toFixed(3) + ' s（EPS #' + state.epsFrame.sequence + ' · ADCS #' + state.adcsFrame.sequence + ' · ORBIT #' + state.orbitFrame.sequence + ' · THERMAL #' + thermal.sequence + ' · COMM #' + comm.sequence + '）。' : '各流独立显示；未满足同会话、同仿真时刻时不建立跨流联动。';
     setText('continuousMechanismLinks', alignment + ' 热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
   }
   function latest() {
