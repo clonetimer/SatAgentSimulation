@@ -118,3 +118,17 @@ body[data-active-view="continuous"] .sidebar-capabilities { display: none; }
   width: auto;
   margin: 0;
 }
+
+/* Evidence-driven logical mechanism topology; positions are diagrammatic only. */
+.continuous-mechanism-map { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.continuous-mechanism-map svg { display: block; width: 100%; height: auto; min-height: 150px; }
+.mechanism-link { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 5 5; opacity: .55; transition: stroke .15s ease, opacity .15s ease, stroke-width .15s ease; }
+.mechanism-link.is-observed { stroke: #269b72; stroke-dasharray: none; opacity: .95; }
+.mechanism-link.is-selected { stroke: #e39a28; stroke-width: 6; opacity: 1; }
+.mechanism-link-data { stroke-dasharray: 3 4; }
+.mechanism-link-thermal { stroke-dasharray: 2 5; }
+.mechanism-node rect { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.mechanism-node text { fill: var(--text); font-size: 13px; font-weight: 650; }
+.mechanism-node.is-selected rect { stroke: #e39a28; stroke-width: 3; }
+.continuous-mechanism-map > p { margin: 8px 2px 0; font-size: 11px; }
+@media (max-width: 520px) { .continuous-mechanism-map { padding: 5px; } .mechanism-node text { font-size: 11px; } .mechanism-link { stroke-width: 2.5; } }
