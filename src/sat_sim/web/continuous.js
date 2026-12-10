@@ -969,6 +969,7 @@
       const info = await api('/interactive/continuous/sessions/' + id + '/status');
       if (selectedId !== state.selectedId) return;
       renderStreamContract(info);
+      renderOperationalDeviceModel();
       const selectedStream = state.telemetryStream;
       const sceneStream = state.sceneTelemetryStream;
       const sceneTelemetryRequest = sceneStream && sceneStream !== selectedStream
