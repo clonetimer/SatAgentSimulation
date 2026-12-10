@@ -308,6 +308,11 @@ function mountLivePowerView(host){
     '<section class="live-branch-power" hidden aria-label="支路实际功耗"><dl>'+
     [...wholePowerBranches,[null,'其他负载']].map(([,label])=>'<section><dt>'+label+'</dt><dd>—</dd></section>').join('')+
     '</dl><p data-branch-change></p></section>'+
+    '<section class="live-power-chain" aria-label="太阳阵列到负载的功率链路">'+
+    '<div><b>太阳电池阵</b><strong data-chain-solar>—</strong></div><i data-chain-bus>母线</i>'+
+    '<div><b>蓄电池</b><strong data-chain-battery>—</strong></div>'+
+    '<div class="live-power-branches">'+wholePowerBranches.map(([,label],i)=>'<div><b>'+label+'</b><strong data-chain-branch="'+i+'">—</strong></div>').join('')+'</div>'+
+    '<small>功率流示意由当前帧遥测驱动；不代表未提供的开关状态。</small></section>'+
     '<canvas height="190" aria-label="总负载功率和荷电状态，共用时间轴"></canvas>';
   host.append(panel);
   const soc=panel.querySelector('[data-power-soc]'),state=panel.querySelector('[data-battery-state]');
@@ -328,7 +333,15 @@ function mountLivePowerView(host){
     select(visible){panel.hidden=!visible;this.paint(null,[])},
     paint(frame,samples){
       if(panel.hidden)return;
-      const [light,,,ratio,energy,capacity]=frame?.v??[];
+      const [light,solarPower,netPower,ratio,energy,capacity]=frame?.v??[];
+      const chainSolar=panel.querySelector('[data-chain-solar]');
+      const chainBattery=panel.querySelector('[data-chain-battery]');
+      if(chainSolar)chainSolar.textContent=frame?watt(solarPower):'—';
+      if(chainBattery)chainBattery.textContent=frame?percent(ratio*100):'—';
+      const chainBranches=panel.querySelectorAll('[data-chain-branch]');
+      const chainValues=wholePowerBranches.map(([key])=>frame?.values?.[key]);
+      chainBranches.forEach((node,index)=>node.textContent=Number.isFinite(chainValues[index])?watt(chainValues[index]):'未提供');
+      panel.querySelector('[data-chain-bus]').dataset.flow=frame?(netPower>=0?'positive':'negative'):'unknown';
       const previous=samples.at(-2);
       const flow=frame&&previous?.sequence===frame.sequence-1?liveBatteryState(energy,capacity,previous.v[4],previous.v[5]):null;
       state.dataset.batteryState=({'充电中':'charging','放电中':'discharging','未充放电':'idle'})[flow]??'unknown';
@@ -375,6 +388,12 @@ function mountLiveThermalView(host){
     '<section class="live-thermal-metrics live-battery-heat" hidden aria-label="蓄电池热收支">'+
     batteryHeatTerms.map(([,label])=>'<p>'+label+' <strong>—</strong></p>').join('')+
     '<small>正值流入蓄电池，负值流出</small></section>'+
+    '<section class="live-thermal-chain" aria-label="蓄电池热收支链路">'+
+    '<div><b>加热器</b><strong data-thermal-chain-heater>—</strong></div>'+
+    '<i data-thermal-chain-conduction>导热</i>'+
+    '<div><b>蓄电池热节点</b><strong data-thermal-chain-temp>—</strong></div>'+
+    '<div><b>辐射散热</b><strong data-thermal-chain-radiation>—</strong></div>'+
+    '<small>热流方向及数值取自热收支遥测；未提供的节点不作推断。</small></section>'+
     '<canvas aria-label="蓄电池温度和热流，共用时间轴"></canvas>';
   host.append(panel);
   const temp=panel.querySelector('[data-thermal-temp]'),heater=panel.querySelector('[data-thermal-heater]');
@@ -400,6 +419,11 @@ function mountLiveThermalView(host){
     paint(frame,samples){
       if(panel.hidden)return;
       const [temperature,on,heatPower]=frame?.v??[];
+      panel.querySelector('[data-thermal-chain-heater]').textContent=frame?watt(heatPower):'—';
+      panel.querySelector('[data-thermal-chain-temp]').textContent=frame?celsius(temperature):'—';
+      panel.querySelector('[data-thermal-chain-radiation]').textContent=frame?watt(rejectedHeat(frame)):'—';
+      const conduction=frame?.values?.['thermal.battery.conduction_net_w'];
+      panel.querySelector('[data-thermal-chain-conduction]').textContent=Number.isFinite(conduction)?'导热 '+batteryHeatUnit(conduction):'导热：未提供';
       temp.textContent=frame?celsius(temperature):'—';
       heater.textContent=frame?(on?'已开启':'已关闭'):'—';
       heater.toggleAttribute('data-active',Boolean(on));

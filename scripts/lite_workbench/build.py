@@ -25,7 +25,7 @@ LITE_FILES = {
     "object-creation.js", "spacecraft-studio.css", "spacecraft-studio.js",
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
-    "lite-archive.html", "lite-archive.js", "live-scenes.js", "live-object-view.js",
+    "lite-archive.html", "lite-archive.js", "live-device-models.js", "live-scenes.js", "live-object-view.js",
     "propulsion-maneuver.css", "propulsion-maneuver-view.js",
     "orbit-transfer.html", "orbit-transfer.css", "orbit-transfer.js",
     "live-camera-input.js", "live-attitude.js", "live-earth.js", "replay-field-roles.js",
