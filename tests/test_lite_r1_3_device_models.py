@@ -56,5 +56,22 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                     && !renderLiveDeviceModel(ctx,{name:'太阳敏感器 · 本体系太阳方向',kind:'vector'},[1,0,0,0],0)
                     && !renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0);
             }""")
+            evidence = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(Path.cwd() / "test-results")))
+            evidence.mkdir(parents=True, exist_ok=True)
+            samples = [
+                ("cmg-gimbal", "CMG 1 · 框架角", "gimbal", [0.4], 0),
+                ("reaction-wheel", "反作用轮 1", "wheel", [23.8], 1.1),
+                ("cmg-torque", "CMG 组 · 星体力矩", "vector", [1,2,3], 0),
+                ("pdu-power", "配电单元 · 载荷支路", "trend", [38], 0),
+                ("imu", "IMU · 本体系角速度", "vector", [0.01,-0.02,0.03,1], 0),
+                ("magnetometer", "磁强计 · 本体系磁场", "vector", [0.00001,0.00002,-0.00003], 0),
+                ("sun-sensor", "太阳敏感器 · 本体系太阳方向", "vector", [0.5,0.4,0.7,1], 0),
+            ]
+            for name, title, kind, values, phase in samples:
+                assert page.evaluate("""([title,kind,values,phase]) => {
+                    const ctx=document.querySelector('canvas').getContext('2d');
+                    return renderLiveDeviceModel(ctx,{name:title,kind},values,phase);
+                }""", [title,kind,values,phase])
+                page.locator("#model").screenshot(path=str(evidence / f"r1.3-{name}.png"))
         finally:
             browser.close()
