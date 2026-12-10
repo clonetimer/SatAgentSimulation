@@ -15,6 +15,10 @@ def make_frame(**patch):
             "eps.battery_soc": 0.61,
             "eps.solar_array_power_w": 82.5,
             "eps.pdu.bus_delivered_power_w": 77.0,
+            "eps.pdu.adcs_delivered_power_w": 18.0,
+            "eps.pdu.payload_delivered_power_w": 30.0,
+            "eps.pdu.comm_delivered_power_w": 9.0,
+            "eps.pdu.heater_delivered_power_w": 4.0,
             "eps.net_power_w": -12.0,
         },
     }
@@ -31,6 +35,9 @@ def test_projects_native_eps_devices_and_measured_power_links():
     assert result["devices"][0]["value"] == 0.61
     assert result["links"][0]["value"] == 82.5
     assert result["links"][1]["value"] == -12.0
+    expected = {"bus_to_adcs": 18.0, "bus_to_payload": 30.0, "bus_to_comm": 9.0,
+                "bus_to_heater": 4.0, "bus_delivered": 77.0}
+    assert {item["link_id"]: item["value"] for item in result["links"] if item["link_id"] in expected} == expected
     assert all(item["source"]["sequence"] == 7 for item in result["devices"] + result["links"])
 
 
