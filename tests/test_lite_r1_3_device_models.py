@@ -49,6 +49,11 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                     && renderLiveDeviceModel(ctx,{name:'CMG 组 · 星体力矩',kind:'vector'},[1,2,3],0)
                     && renderLiveDeviceModel(ctx,{name:'配电单元 · 载荷支路',kind:'trend'},[38],0)
                     && !renderLiveDeviceModel(ctx,{name:'配电单元 · 载荷支路',kind:'trend'},[NaN],0)
+                    && renderLiveDeviceModel(ctx,{name:'IMU · 本体系角速度',kind:'vector'},[0.01,-0.02,0.03,1],0)
+                    && renderLiveDeviceModel(ctx,{name:'磁强计 · 本体系磁场',kind:'vector'},[0.00001,0.00002,-0.00003],0)
+                    && renderLiveDeviceModel(ctx,{name:'太阳敏感器 · 本体系太阳方向',kind:'vector'},[0.5,0.4,0.7,1],0)
+                    && !renderLiveDeviceModel(ctx,{name:'IMU · 本体系角速度',kind:'vector'},[0.01,0,0,0],0)
+                    && !renderLiveDeviceModel(ctx,{name:'太阳敏感器 · 本体系太阳方向',kind:'vector'},[1,0,0,0],0)
                     && !renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0);
             }""")
         finally:
