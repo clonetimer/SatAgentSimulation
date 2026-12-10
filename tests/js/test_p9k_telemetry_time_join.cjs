@@ -135,6 +135,13 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /state\.epsStream/);
   assert.match(continuousSource, /epsTelemetryRequest/);
   assert.match(continuousSource, /renderEpsDeviceModel/);
+  assert.match(continuousSource, /state\.commStream/);
+  assert.match(continuousSource, /state\.thermalStream/);
+  assert.match(continuousSource, /commTelemetryRequest/);
+  assert.match(continuousSource, /thermalTelemetryRequest/);
+  assert.match(continuousSource, /renderCrossSubsystemModel/);
+  assert.match(continuousSource, /whole\.comm/);
+  assert.match(continuousSource, /whole\.thermal/);
   assert.match(continuousSource, /whole\.eps/);
   assert.match(appSource, /invalidateAdcsTelemetry/);
   assert.match(appSource, /const ADCS_TELEMETRY_FIELDS = Object\.freeze/);
