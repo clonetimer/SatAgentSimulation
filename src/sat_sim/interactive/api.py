@@ -272,6 +272,22 @@ def create_interactive_router(
                 "adcs.rw.speed_rad_s_3",
                 "adcs.rw.effective_max_torque_nm_3",
             ])
+        eps_telemetry_fields = [
+            # Dedicated EPS quality domain: native measurements only.
+            "eps.battery_soc",
+            "eps.battery_energy_j",
+            "eps.solar_array_power_w",
+            "eps.net_power_w",
+            "eps.pdu.bus_delivered_power_w",
+            "eps.pdu.adcs_delivered_power_w",
+            "eps.pdu.payload_delivered_power_w",
+            "eps.pdu.comm_delivered_power_w",
+            "eps.pdu.heater_delivered_power_w",
+            "eps.battery.terminal_power_w",
+            "eps.battery.rejected_charge_w",
+            "eps.battery.unserved_demand_w",
+            "eps.pdu.shed_order_code",
+        ]
         adcs_telemetry_fields = [
             # Reaction-wheel state, measured speed and control authority.
             *[f"adcs.rw.speed_rad_s_{i}" for i in range(3)],
@@ -326,6 +342,14 @@ def create_interactive_router(
                         "stream_id": "whole.adcs",
                         "sample_s": body.quantum_s,
                         "fields": adcs_telemetry_fields,
+                    },
+                    {
+                        # EPS owns an independent quality domain; do not mix
+                        # it into whole.continuous, whose other subsystem fields
+                        # can be absent in valid operating configurations.
+                        "stream_id": "whole.eps",
+                        "sample_s": body.quantum_s,
+                        "fields": eps_telemetry_fields,
                     },
                     {
                         # Spatial state quality domain for the real 3D scene.
