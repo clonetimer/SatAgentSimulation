@@ -794,11 +794,11 @@
       + '；供电母线净功率平衡：' + net + provenance
       + '。');
     const branches = [
-      ['姿控', 'eps.pdu.adcs_delivered_power_w'],
-      ['载荷', 'eps.pdu.payload_delivered_power_w'],
-      ['测控通信', 'eps.pdu.comm_delivered_power_w'],
-      ['热控加热器', 'eps.pdu.heater_delivered_power_w'],
-      ['母线交付', 'eps.pdu.bus_delivered_power_w'],
+      ['姿控', 'eps.branch.adcs_power_w'],
+      ['载荷', 'eps.branch.payload_power_w'],
+      ['测控通信', 'eps.branch.comm_power_w'],
+      ['热控加热器', 'eps.branch.heater_power_w'],
+      ['母线交付', 'eps.branch.total_power_w'],
     ].map(([label, key]) => label + ' ' + (valid(key) ? values[key].toFixed(2) + ' W' : '不可用'));
     setText('continuousEpsBranches', branches.join(' · '));
   }
