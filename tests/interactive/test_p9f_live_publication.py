@@ -262,3 +262,52 @@ def test_default_continuous_eps_stream_publishes_native_device_and_power_link_me
         native_client.post(
             f"/interactive/sessions/{session_id}/control", json={"action": "stop"},
         )
+
+
+def test_default_continuous_comm_and_thermal_streams_publish_native_measurements(native_client):
+    session_id = "r13-native-cross-subsystems"
+    response = native_client.post("/interactive/continuous/sessions", json={
+        "session_id": session_id, "quantum_s": 0.2, "rate": 1.0,
+        "paced": True, "initial_horizon_s": 60.0,
+    })
+    assert response.status_code == 201, response.text
+    detail = native_client.get(f"/interactive/sessions/{session_id}").json()
+    catalog = {row["stream_id"]: row for row in detail["telemetry_catalog"]}
+    assert {"whole.comm", "whole.thermal"} <= set(catalog)
+    comm_fields = {
+        "comm.active", "comm.tx_enabled", "comm.downlink_bps",
+        "comm.cumulative_delivered_bits", "data.storage_bits",
+        "data.cumulative_admitted_bits",
+    }
+    thermal_fields = {
+        "thermal.payload_temp_k", "thermal.node_heat_input_battery_w",
+        "thermal.node_heat_input_adcs_w", "thermal.node_heat_input_payload_w",
+        "thermal.node_heat_input_comm_w", "thermal.node_heat_input_structure_w",
+        "thermal.node_heat_input_solar_panel_w",
+    }
+    assert comm_fields <= set(catalog["whole.comm"]["fields"])
+    assert thermal_fields <= set(catalog["whole.thermal"]["fields"])
+    assert catalog["whole.comm"]["sample_s"] == catalog["whole.thermal"]["sample_s"] == 0.2
+    started = native_client.post(
+        f"/interactive/sessions/{session_id}/control", json={"action": "start"},
+    )
+    assert started.status_code == 200, started.text
+    try:
+        comm_frames = _wait_for_position_frames(native_client, session_id, "whole.comm", 0.4)
+        thermal_frames = _wait_for_position_frames(native_client, session_id, "whole.thermal", 0.4)
+        for stream, frame, fields in (
+            ("whole.comm", comm_frames[-1], comm_fields),
+            ("whole.thermal", thermal_frames[-1], thermal_fields),
+        ):
+            assert frame["session_id"] == session_id
+            assert frame["stream"] == stream
+            assert frame["quality"] == "GOOD"
+            assert all(key in frame["values"] for key in fields)
+            for key in fields:
+                value = frame["values"][key]
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    assert math.isfinite(value), key
+    finally:
+        native_client.post(
+            f"/interactive/sessions/{session_id}/control", json={"action": "stop"},
+        )
