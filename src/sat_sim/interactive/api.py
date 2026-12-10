@@ -273,20 +273,13 @@ def create_interactive_router(
                 "adcs.rw.effective_max_torque_nm_3",
             ])
         eps_telemetry_fields = [
-            # Dedicated EPS quality domain: native measurements only.
+            # Stable native whole-spacecraft EPS fields already consumed by
+            # the live/archive power scene; keep this quality domain minimal.
             "eps.battery_soc",
-            "eps.battery_energy_j",
             "eps.solar_array_power_w",
             "eps.net_power_w",
-            "eps.pdu.bus_delivered_power_w",
-            "eps.pdu.adcs_delivered_power_w",
-            "eps.pdu.payload_delivered_power_w",
-            "eps.pdu.comm_delivered_power_w",
-            "eps.pdu.heater_delivered_power_w",
-            "eps.battery.terminal_power_w",
-            "eps.battery.rejected_charge_w",
-            "eps.battery.unserved_demand_w",
-            "eps.pdu.shed_order_code",
+            "eps.battery_energy_j",
+            "eps.battery_capacity_j",
         ]
         adcs_telemetry_fields = [
             # Reaction-wheel state, measured speed and control authority.
