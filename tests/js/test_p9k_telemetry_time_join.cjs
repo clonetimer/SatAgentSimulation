@@ -143,8 +143,8 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /alignedFrames\.every/);
   assert.match(continuousSource, /frame\.sim_time_s === alignedFrames\[0\]\.sim_time_s/);
   assert.match(continuousSource, /跨流尚未精确对齐/);
-  assert.match(continuousSource, /eps\.pdu\.adcs_delivered_power_w/);
-  assert.match(continuousSource, /eps\.pdu\.comm_delivered_power_w/);
+  assert.match(continuousSource, /eps\.branch\.adcs_power_w/);
+  assert.match(continuousSource, /eps\.branch\.comm_power_w/);
   assert.match(continuousSource, /whole\.comm/);
   assert.match(continuousSource, /whole\.thermal/);
   assert.match(continuousSource, /whole\.eps/);
