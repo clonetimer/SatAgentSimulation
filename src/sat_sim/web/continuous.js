@@ -12,6 +12,7 @@
     rwConfiguration: null, telemetryStream: null, telemetryCatalog: [], creationPolicy: null,
     sceneTelemetryStream: null, sceneLastTelemetrySeq: -1, sceneSessionId: null,
     sceneAdcsStream: null, sceneAdcsLastTelemetrySeq: -1, sceneTelemetryJoin: null, sceneTelemetryJoinKey: null,
+    epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null,
     commandContracts: [], catalogLoading: false, commandSending: false,
     history: null,
   };
@@ -88,6 +89,7 @@
     state.rwConfiguration = null; state.telemetryStream = null; state.telemetryCatalog = [];
     state.sceneTelemetryStream = null; state.sceneLastTelemetrySeq = -1; state.sceneSessionId = null;
     state.sceneAdcsStream = null; state.sceneAdcsLastTelemetrySeq = -1;
+    state.epsStream = null; state.epsLastTelemetrySeq = -1; state.epsFrame = null;
     state.sceneTelemetryJoin = null; state.sceneTelemetryJoinKey = null;
     updateCommandAvailability();
     resetTelemetrySelection();
@@ -143,6 +145,16 @@
     const adcsStream = catalog.find(row => row.stream_id === 'whole.adcs'
       && adcsStateFields.every(field => (row.fields || []).includes(field)));
     const nextAdcsStream = adcsStream?.stream_id || null;
+    const epsFields = ['eps.battery_soc','eps.solar_array_power_w','eps.net_power_w','eps.battery_energy_j','eps.battery_capacity_j'];
+    const epsStream = catalog.find(row => row.stream_id === 'whole.eps'
+      && epsFields.every(field => (row.fields || []).includes(field)));
+    const nextEpsStream = epsStream?.stream_id || null;
+    if (state.epsStream !== nextEpsStream) {
+      state.epsStream = nextEpsStream;
+      state.epsLastTelemetrySeq = -1;
+      state.epsFrame = null;
+      renderEpsDeviceModel();
+    }
     const nextSceneSessionId = info.session?.session_id || state.selectedId;
     const joinKey = JSON.stringify([
       nextSceneSessionId, info.orbit_epoch_utc, info.orbit_frame, info.orbit_time_system,
@@ -746,6 +758,27 @@
     }
   }
 
+  function renderEpsDeviceModel() {
+    const frame = state.epsFrame;
+    const values = frame?.values || {};
+    const valid = key => frame?.quality === 'GOOD'
+      && typeof values[key] === 'number' && Number.isFinite(values[key]);
+    setText('continuousEpsQuality', !state.epsStream ? '未提供 EPS 独立遥测'
+      : (!frame ? '等待 EPS 遥测' : (frame.quality === 'GOOD' ? 'GOOD · ' + frame.sim_time_s.toFixed(2) + ' s'
+        : '质量异常 · ' + frame.quality)));
+    setText('continuousDeviceBatterySoc', valid('eps.battery_soc')
+      ? (values['eps.battery_soc'] * 100).toFixed(1) + '%' : '—');
+    setText('continuousDeviceSolarPower', valid('eps.solar_array_power_w')
+      ? values['eps.solar_array_power_w'].toFixed(2) + ' W' : '—');
+    setText('continuousDeviceNetPower', valid('eps.net_power_w')
+      ? values['eps.net_power_w'].toFixed(2) + ' W' : '—');
+    const solar = valid('eps.solar_array_power_w') ? values['eps.solar_array_power_w'].toFixed(2) + ' W' : '不可用';
+    const net = valid('eps.net_power_w') ? values['eps.net_power_w'].toFixed(2) + ' W' : '不可用';
+    const provenance = frame ? ' · whole.eps / seq ' + frame.sequence + ' / ' + frame.sim_time_s.toFixed(3) + ' s' : '';
+    setText('continuousEpsLinks', '太阳电池阵 → 供电母线：' + solar
+      + '；供电母线净功率平衡：' + net + provenance
+      + '。当前只显示已验证的原生测量，不推断未发布的支路功率。');
+  }
   function latest() {
     const frame = state.telemetry[state.telemetry.length - 1];
     const vals = frame?.values || {};
@@ -796,10 +829,15 @@
         ? api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(state.sceneAdcsStream)
           + '?after_sequence=' + state.sceneAdcsLastTelemetrySeq)
         : Promise.resolve(null);
-      const [tm, sceneTm, sceneAdcsTm, events, acks, metrics, endurance, nativeConfig] = await Promise.all([
+      const epsTelemetryRequest = state.epsStream && state.epsStream !== selectedStream
+        ? api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(state.epsStream)
+          + '?after_sequence=' + state.epsLastTelemetrySeq)
+        : Promise.resolve(null);
+      const [tm, sceneTm, sceneAdcsTm, epsTm, events, acks, metrics, endurance, nativeConfig] = await Promise.all([
         api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(selectedStream) + '?after_sequence=' + state.lastTelemetrySeq),
         sceneTelemetryRequest,
         sceneAdcsTelemetryRequest,
+        epsTelemetryRequest,
         api('/interactive/sessions/' + id + '/events?after_sequence=' + state.lastEventSeq),
         api('/interactive/sessions/' + id + '/commands'),
         api('/interactive/continuous/sessions/' + id + '/observability'),
@@ -888,6 +926,18 @@
       }
       if (sceneTm) (sceneTm.frames || []).forEach(applySceneFrame);
       if (sceneAdcsTm) (sceneAdcsTm.frames || []).forEach(applyAdcsFrame);
+      if (epsTm?.gap) {
+        state.epsFrame = null;
+        renderEpsDeviceModel();
+      }
+      if (epsTm) {
+        (epsTm.frames || []).forEach(frame => {
+          if (frame.sequence <= state.epsLastTelemetrySeq) return;
+          state.epsLastTelemetrySeq = frame.sequence;
+          state.epsFrame = frame.quality === 'GOOD' ? frame : null;
+        });
+        renderEpsDeviceModel();
+      }
       if (state.telemetry.length > 280) state.telemetry.splice(0, state.telemetry.length - 280);
       (events.events || []).forEach((ev) => {
         if (ev.sequence > state.lastEventSeq) {
