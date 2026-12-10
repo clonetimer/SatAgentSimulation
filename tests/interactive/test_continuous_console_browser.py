@@ -385,6 +385,18 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
                 "() => document.querySelector('#continuousOrbit').textContent.includes('7000000')",
                 timeout=15000,
             )
+            # R1.3 operational device list is interactive even when a protocol-double
+            # does not provide physical measurements; missing values remain unavailable.
+            device_list = page.locator('#continuousDeviceModelList')
+            page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
+            link_button = page.locator('#continuousDeviceModelLinks [data-link-id="comm-rate"]')
+            assert link_button.is_visible()
+            link_button.click()
+            assert link_button.get_attribute('aria-pressed') == 'true'
+            page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()
