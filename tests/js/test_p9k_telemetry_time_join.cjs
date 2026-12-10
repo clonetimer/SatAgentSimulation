@@ -150,7 +150,7 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /whole\.eps/);
   assert.match(continuousSource, /operationalDevices = \[/);
   assert.match(continuousSource, /renderOperationalDeviceModel/);
-  assert.match(continuousSource, /data-device-id/);
+  assert.match(continuousSource, /dataset\.deviceId/);
   assert.match(continuousSource, /aria-pressed/);
   assert.match(continuousSource, /eps\.branch\.total_power_w/);
   assert.match(continuousSource, /adcs\.rw\.measured_speed_rad_s_0/);
