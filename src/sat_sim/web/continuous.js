@@ -12,7 +12,7 @@
     rwConfiguration: null, telemetryStream: null, telemetryCatalog: [], creationPolicy: null,
     sceneTelemetryStream: null, sceneLastTelemetrySeq: -1, sceneSessionId: null,
     sceneAdcsStream: null, sceneAdcsLastTelemetrySeq: -1, sceneTelemetryJoin: null, sceneTelemetryJoinKey: null,
-    epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null,
+    epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null, adcsFrame: null, orbitFrame: null,
     commStream: null, commLastTelemetrySeq: -1, commFrame: null,
     thermalStream: null, thermalLastTelemetrySeq: -1, thermalFrame: null,
     commandContracts: [], catalogLoading: false, commandSending: false,
@@ -91,7 +91,7 @@
     state.rwConfiguration = null; state.telemetryStream = null; state.telemetryCatalog = [];
     state.sceneTelemetryStream = null; state.sceneLastTelemetrySeq = -1; state.sceneSessionId = null;
     state.sceneAdcsStream = null; state.sceneAdcsLastTelemetrySeq = -1;
-    state.epsStream = null; state.epsLastTelemetrySeq = -1; state.epsFrame = null;
+    state.epsStream = null; state.epsLastTelemetrySeq = -1; state.epsFrame = null; state.adcsFrame = null; state.orbitFrame = null;
     state.commStream = null; state.commLastTelemetrySeq = -1; state.commFrame = null;
     state.thermalStream = null; state.thermalLastTelemetrySeq = -1; state.thermalFrame = null;
     state.sceneTelemetryJoin = null; state.sceneTelemetryJoinKey = null;
@@ -811,9 +811,14 @@
       && (typeof values[key] === 'boolean' || values[key] === 0 || values[key] === 1);
     const thermalGood = thermal && thermal.quality === 'GOOD';
     const commGood = comm && comm.quality === 'GOOD';
+    const alignedFrames = [state.epsFrame, state.adcsFrame, state.orbitFrame, thermal, comm];
+    const completeSnapshot = alignedFrames.every(frame => frame && frame.quality === 'GOOD'
+      && frame.session_id === state.selectedId);
+    const alignedTime = completeSnapshot && alignedFrames.every(frame => frame.sim_time_s === alignedFrames[0].sim_time_s);
     setText('continuousMechanismQuality', [
       state.thermalStream ? (thermalGood ? '热控 GOOD' : '热控不可用') : '未提供热控流',
       state.commStream ? (commGood ? '测控 GOOD' : '测控不可用') : '未提供测控流',
+      alignedTime ? '四分系统同刻快照' : '跨流尚未精确对齐',
     ].join(' · '));
     setText('continuousMechanismPayloadTemp', valid(thermal, thermalValues, 'thermal.payload_temp_k')
       ? (thermalValues['thermal.payload_temp_k'] - 273.15).toFixed(2) + ' °C' : '—');
@@ -829,7 +834,8 @@
     const active = validFlag(comm, commValues, 'comm.active') ? (commValues['comm.active'] ? '通信活动' : '通信未活动') : '通信状态不可用';
     const source = [thermal && 'thermal seq ' + thermal.sequence + ' @ ' + thermal.sim_time_s.toFixed(3) + ' s',
       comm && 'comm seq ' + comm.sequence + ' @ ' + comm.sim_time_s.toFixed(3) + ' s'].filter(Boolean).join(' · ');
-    setText('continuousMechanismLinks', '热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
+    const alignment = alignedTime ? '跨流仿真时刻严格一致：' + alignedFrames[0].sim_time_s.toFixed(3) + ' s。' : '各流独立显示；未满足同会话、同仿真时刻时不建立跨流联动。';
+    setText('continuousMechanismLinks', alignment + ' 热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
   }
   function latest() {
     const frame = state.telemetry[state.telemetry.length - 1];
@@ -946,6 +952,7 @@
           capabilityId: info.session?.capability_id,
           lifecycleState: info.session?.state,
         });
+        state.orbitFrame = accepted && frame.quality === 'GOOD' ? frame : null;
         if (accepted && state.sceneTelemetryJoin) {
           const pair = state.sceneTelemetryJoin.accept('orbit', frame, joinMeta);
           if (pair) applyScenePair(pair);
@@ -957,6 +964,7 @@
       const applyAdcsFrame = frame => {
         if (!state.sceneAdcsStream || frame.sequence <= state.sceneAdcsLastTelemetrySeq) return;
         state.sceneAdcsLastTelemetrySeq = frame.sequence;
+        state.adcsFrame = frame.quality === 'GOOD' ? frame : null;
         if (frame.quality !== 'GOOD') {
           window.SatScene?.invalidateAdcsTelemetry?.('ADCS 数据质量 ' + String(frame.quality || 'UNKNOWN'));
           return;
