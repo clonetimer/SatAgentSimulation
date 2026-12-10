@@ -13,6 +13,8 @@
     sceneTelemetryStream: null, sceneLastTelemetrySeq: -1, sceneSessionId: null,
     sceneAdcsStream: null, sceneAdcsLastTelemetrySeq: -1, sceneTelemetryJoin: null, sceneTelemetryJoinKey: null,
     epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null,
+    commStream: null, commLastTelemetrySeq: -1, commFrame: null,
+    thermalStream: null, thermalLastTelemetrySeq: -1, thermalFrame: null,
     commandContracts: [], catalogLoading: false, commandSending: false,
     history: null,
   };
@@ -90,6 +92,8 @@
     state.sceneTelemetryStream = null; state.sceneLastTelemetrySeq = -1; state.sceneSessionId = null;
     state.sceneAdcsStream = null; state.sceneAdcsLastTelemetrySeq = -1;
     state.epsStream = null; state.epsLastTelemetrySeq = -1; state.epsFrame = null;
+    state.commStream = null; state.commLastTelemetrySeq = -1; state.commFrame = null;
+    state.thermalStream = null; state.thermalLastTelemetrySeq = -1; state.thermalFrame = null;
     state.sceneTelemetryJoin = null; state.sceneTelemetryJoinKey = null;
     updateCommandAvailability();
     resetTelemetrySelection();
@@ -149,6 +153,17 @@
     const epsStream = catalog.find(row => row.stream_id === 'whole.eps'
       && epsFields.every(field => (row.fields || []).includes(field)));
     const nextEpsStream = epsStream?.stream_id || null;
+    const commFields = ['comm.active','comm.tx_enabled','comm.downlink_bps','comm.cumulative_delivered_bits','data.storage_bits','data.cumulative_admitted_bits'];
+    const commStream = catalog.find(row => row.stream_id === 'whole.comm'
+      && commFields.every(field => (row.fields || []).includes(field)));
+    const nextCommStream = commStream?.stream_id || null;
+    const thermalFields = ['thermal.payload_temp_k','thermal.node_heat_input_battery_w','thermal.node_heat_input_adcs_w',
+      'thermal.node_heat_input_payload_w','thermal.node_heat_input_comm_w','thermal.node_heat_input_structure_w','thermal.node_heat_input_solar_panel_w'];
+    const thermalStream = catalog.find(row => row.stream_id === 'whole.thermal'
+      && thermalFields.every(field => (row.fields || []).includes(field)));
+    const nextThermalStream = thermalStream?.stream_id || null;
+    if (state.commStream !== nextCommStream) { state.commStream = nextCommStream; state.commLastTelemetrySeq = -1; state.commFrame = null; renderCrossSubsystemModel(); }
+    if (state.thermalStream !== nextThermalStream) { state.thermalStream = nextThermalStream; state.thermalLastTelemetrySeq = -1; state.thermalFrame = null; renderCrossSubsystemModel(); }
     if (state.epsStream !== nextEpsStream) {
       state.epsStream = nextEpsStream;
       state.epsLastTelemetrySeq = -1;
@@ -779,6 +794,33 @@
       + '；供电母线净功率平衡：' + net + provenance
       + '。当前只显示已验证的原生测量，不推断未发布的支路功率。');
   }
+  function renderCrossSubsystemModel() {
+    const comm = state.commFrame, commValues = comm?.values || {};
+    const thermal = state.thermalFrame, thermalValues = thermal?.values || {};
+    const valid = (frame, values, key) => frame?.quality === 'GOOD'
+      && typeof values[key] === 'number' && Number.isFinite(values[key]);
+    const thermalGood = thermal && thermal.quality === 'GOOD';
+    const commGood = comm && comm.quality === 'GOOD';
+    setText('continuousMechanismQuality', [
+      state.thermalStream ? (thermalGood ? '热控 GOOD' : '热控不可用') : '未提供热控流',
+      state.commStream ? (commGood ? '测控 GOOD' : '测控不可用') : '未提供测控流',
+    ].join(' · '));
+    setText('continuousMechanismPayloadTemp', valid(thermal, thermalValues, 'thermal.payload_temp_k')
+      ? (thermalValues['thermal.payload_temp_k'] - 273.15).toFixed(2) + ' °C' : '—');
+    setText('continuousMechanismDownlink', valid(comm, commValues, 'comm.downlink_bps')
+      ? commValues['comm.downlink_bps'].toFixed(2) + ' bit/s' : '—');
+    setText('continuousMechanismStorage', valid(comm, commValues, 'data.storage_bits')
+      ? commValues['data.storage_bits'].toFixed(0) + ' bit' : '—');
+    const heat = ['battery','adcs','payload','comm','structure','solar_panel'].map(node => {
+      const key = 'thermal.node_heat_input_' + node + '_w';
+      return node + ' ' + (valid(thermal, thermalValues, key) ? thermalValues[key].toFixed(2) + ' W' : '不可用');
+    }).join('；');
+    const tx = valid(comm, commValues, 'comm.tx_enabled') ? (commValues['comm.tx_enabled'] ? '发射使能' : '发射未使能') : '发射状态不可用';
+    const active = valid(comm, commValues, 'comm.active') ? (commValues['comm.active'] ? '通信活动' : '通信未活动') : '通信状态不可用';
+    const source = [thermal && 'thermal seq ' + thermal.sequence + ' @ ' + thermal.sim_time_s.toFixed(3) + ' s',
+      comm && 'comm seq ' + comm.sequence + ' @ ' + comm.sim_time_s.toFixed(3) + ' s'].filter(Boolean).join(' · ');
+    setText('continuousMechanismLinks', '热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
+  }
   function latest() {
     const frame = state.telemetry[state.telemetry.length - 1];
     const vals = frame?.values || {};
@@ -833,11 +875,19 @@
         ? api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(state.epsStream)
           + '?after_sequence=' + state.epsLastTelemetrySeq)
         : Promise.resolve(null);
-      const [tm, sceneTm, sceneAdcsTm, epsTm, events, acks, metrics, endurance, nativeConfig] = await Promise.all([
+      const commTelemetryRequest = state.commStream && state.commStream !== selectedStream
+        ? api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(state.commStream) + '?after_sequence=' + state.commLastTelemetrySeq)
+        : Promise.resolve(null);
+      const thermalTelemetryRequest = state.thermalStream && state.thermalStream !== selectedStream
+        ? api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(state.thermalStream) + '?after_sequence=' + state.thermalLastTelemetrySeq)
+        : Promise.resolve(null);
+      const [tm, sceneTm, sceneAdcsTm, epsTm, commTm, thermalTm, events, acks, metrics, endurance, nativeConfig] = await Promise.all([
         api('/interactive/sessions/' + id + '/telemetry/' + encodeURIComponent(selectedStream) + '?after_sequence=' + state.lastTelemetrySeq),
         sceneTelemetryRequest,
         sceneAdcsTelemetryRequest,
         epsTelemetryRequest,
+        commTelemetryRequest,
+        thermalTelemetryRequest,
         api('/interactive/sessions/' + id + '/events?after_sequence=' + state.lastEventSeq),
         api('/interactive/sessions/' + id + '/commands'),
         api('/interactive/continuous/sessions/' + id + '/observability'),
@@ -916,6 +966,8 @@
           if (selectedStream === sceneStream) applySceneFrame(frame);
           if (selectedStream === state.sceneAdcsStream) applyAdcsFrame(frame);
           if (selectedStream === state.epsStream) { state.epsLastTelemetrySeq = frame.sequence; state.epsFrame = frame.quality === 'GOOD' ? frame : null; renderEpsDeviceModel(); }
+          if (selectedStream === state.commStream) { state.commLastTelemetrySeq = frame.sequence; state.commFrame = frame.quality === 'GOOD' ? frame : null; renderCrossSubsystemModel(); }
+          if (selectedStream === state.thermalStream) { state.thermalLastTelemetrySeq = frame.sequence; state.thermalFrame = frame.quality === 'GOOD' ? frame : null; renderCrossSubsystemModel(); }
         }
       });
       if (sceneTm?.gap) {
@@ -939,6 +991,17 @@
         });
         renderEpsDeviceModel();
       }
+      if (commTm?.gap) state.commFrame = null;
+      if (commTm) (commTm.frames || []).forEach(frame => {
+        if (frame.sequence <= state.commLastTelemetrySeq) return;
+        state.commLastTelemetrySeq = frame.sequence; state.commFrame = frame.quality === 'GOOD' ? frame : null;
+      });
+      if (thermalTm?.gap) state.thermalFrame = null;
+      if (thermalTm) (thermalTm.frames || []).forEach(frame => {
+        if (frame.sequence <= state.thermalLastTelemetrySeq) return;
+        state.thermalLastTelemetrySeq = frame.sequence; state.thermalFrame = frame.quality === 'GOOD' ? frame : null;
+      });
+      if (commTm || thermalTm) renderCrossSubsystemModel();
       if (state.telemetry.length > 280) state.telemetry.splice(0, state.telemetry.length - 280);
       (events.events || []).forEach((ev) => {
         if (ev.sequence > state.lastEventSeq) {
