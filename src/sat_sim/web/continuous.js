@@ -864,6 +864,15 @@
     setText('continuousDeviceSelectedDetail',fieldRows.join('；') + '。');
     const linkHost = document.getElementById('continuousDeviceModelLinks');
     if (linkHost) {
+      if (!linkHost.dataset.bound) {
+        linkHost.addEventListener('click', event => {
+          const button = event.target.closest('[data-link-id]');
+          if (!button || !linkHost.contains(button)) return;
+          state.selectedMechanismLink = button.dataset.linkId;
+          renderOperationalDeviceModel();
+        });
+        linkHost.dataset.bound = 'true';
+      }
       linkHost.replaceChildren();
       const heading = document.createElement('p'); heading.className = 'continuous-muted';
       heading.textContent = '关联机理链路（原生测量；状态关联不单独构成因果证明）：'; linkHost.append(heading);
