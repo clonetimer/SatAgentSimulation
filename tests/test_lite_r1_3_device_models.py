@@ -60,7 +60,11 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                     && renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0)
                     && renderLiveDeviceModel(ctx,{name:'推进 · 模型启用状态',kind:'switch'},[0],0)
                     && renderLiveDeviceModel(ctx,{name:'推进 · 模型启用状态',kind:'switch'},[1],0)
-                    && renderLiveDeviceModel(ctx,{name:'加热器 · 功率',kind:'trend'},[12],0);
+                    && renderLiveDeviceModel(ctx,{name:'加热器 · 功率',kind:'trend'},[12],0)
+                    && renderLiveDeviceModel(ctx,{name:'推力器组 · 星体系合力',kind:'vector'},[0.1,0.2,0.3],0)
+                    && renderLiveDeviceModel(ctx,{name:'推力器组 · 星体系合力矩',kind:'vector'},[0.01,0.02,0.03],0)
+                    && renderLiveDeviceModel(ctx,{name:'推力器 1 · 推力',kind:'trend'},[0.5],0)
+                    && renderLiveDeviceModel(ctx,{name:'贮箱 · 剩余推进剂',kind:'trend'},[4.2],0);
             }""")
             evidence = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(Path.cwd() / "test-results")))
             evidence.mkdir(parents=True, exist_ok=True)
@@ -76,6 +80,10 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                 ("pointing-error", "指向误差", "angle", [1.5], 0),
                 ("propulsion-enabled", "推进 · 模型启用状态", "switch", [1], 0),
                 ("heater-power", "加热器 · 功率", "trend", [12], 0),
+                ("thruster-force", "推力器组 · 星体系合力", "vector", [0.1,0.2,0.3], 0),
+                ("thruster-torque", "推力器组 · 星体系合力矩", "vector", [0.01,0.02,0.03], 0),
+                ("thruster", "推力器 1 · 推力", "trend", [0.5], 0),
+                ("propellant-tank", "贮箱 · 剩余推进剂", "trend", [4.2], 0),
             ]
             for name, title, kind, values, phase in samples:
                 assert page.evaluate("""([title,kind,values,phase]) => {
