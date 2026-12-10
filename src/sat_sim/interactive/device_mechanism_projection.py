@@ -20,6 +20,11 @@ _EPS_DEVICES = (
 _EPS_LINKS = (
     ("solar_to_bus", "太阳电池阵→供电母线", "eps.solar_array_power_w", "W"),
     ("bus_net_balance", "供电母线净功率平衡", "eps.net_power_w", "W"),
+    ("bus_to_adcs", "供电母线→姿控", "eps.pdu.adcs_delivered_power_w", "W"),
+    ("bus_to_payload", "供电母线→载荷", "eps.pdu.payload_delivered_power_w", "W"),
+    ("bus_to_comm", "供电母线→测控通信", "eps.pdu.comm_delivered_power_w", "W"),
+    ("bus_to_heater", "供电母线→热控加热器", "eps.pdu.heater_delivered_power_w", "W"),
+    ("bus_delivered", "供电母线总交付功率", "eps.pdu.bus_delivered_power_w", "W"),
 )
 
 
