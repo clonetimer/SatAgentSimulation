@@ -891,6 +891,30 @@
         linkHost.append(button);
       });
     }
+    const topologyLinks = {
+      mechanismLinkBusAdcs: ['bus-adcs','eps','eps.branch.adcs_power_w'],
+      mechanismLinkBusPayload: ['bus-payload','eps','eps.branch.payload_power_w'],
+      mechanismLinkBusComm: ['bus-comm','eps','eps.branch.comm_power_w'],
+      mechanismLinkBusThermal: ['bus-heater','eps','eps.branch.heater_power_w'],
+      mechanismLinkPayloadData: ['payload-data','comm','data.storage_bits'],
+      mechanismLinkThermalBattery: ['battery-heat','thermal','thermal.node_heat_input_battery_w'],
+    };
+    Object.entries(topologyLinks).forEach(([elementId,[linkId,stream,key]]) => {
+      const element = document.getElementById(elementId);
+      if (!element) return;
+      const frame = frameFor(stream), value = frame?.values?.[key];
+      const observed = Boolean(frame && value !== undefined && value !== null
+        && !(typeof value === 'number' && !Number.isFinite(value)));
+      element.classList.toggle('is-observed',observed);
+      element.classList.toggle('is-selected',state.selectedMechanismLink === linkId);
+      element.setAttribute('aria-label',observed ? linkId + ' 已观测' : linkId + ' 不可用');
+    });
+    const nodeMap = {battery:'mechanismNodeBattery',solar:'mechanismNodeSolar',pdu:'mechanismNodeBus',
+      adcs:'mechanismNodeAdcs',payload:'mechanismNodePayload',comm:'mechanismNodeComm',thermal:'mechanismNodeThermal'};
+    Object.entries(nodeMap).forEach(([deviceId,elementId]) => {
+      const element = document.getElementById(elementId);
+      if (element) element.classList.toggle('is-selected',state.selectedMechanismDevice === deviceId);
+    });
   }
   function renderCrossSubsystemModel() {
     const comm = state.commFrame, commValues = comm?.values || {};
