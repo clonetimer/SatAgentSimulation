@@ -15,7 +15,7 @@
     epsStream: null, epsLastTelemetrySeq: -1, epsFrame: null, adcsFrame: null, orbitFrame: null,
     commStream: null, commLastTelemetrySeq: -1, commFrame: null,
     thermalStream: null, thermalLastTelemetrySeq: -1, thermalFrame: null,
-    selectedMechanismDevice: 'battery',
+    selectedMechanismDevice: 'battery', selectedMechanismLink: null,
     commandContracts: [], catalogLoading: false, commandSending: false,
     history: null,
   };
@@ -805,22 +805,29 @@
     renderOperationalDeviceModel();
   }
   const operationalDevices = [
-    {id:'battery',name:'蓄电池',streams:['eps','thermal'],fields:[['SOC','eps','eps.battery_soc','ratio'],['储能','eps','eps.battery_energy_j','J'],['接收热功率','thermal','thermal.node_heat_input_battery_w','W']],links:['太阳电池阵 / 母线 → 蓄电池','蓄电池 → 整星供电母线']},
-    {id:'solar',name:'太阳电池阵',streams:['eps','thermal'],fields:[['输出功率','eps','eps.solar_array_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_solar_panel_w','W']],links:['太阳电池阵 → 供电母线']},
-    {id:'pdu',name:'配电单元 / 母线',streams:['eps'],fields:[['总交付功率','eps','eps.branch.total_power_w','W'],['姿控支路','eps','eps.branch.adcs_power_w','W'],['载荷支路','eps','eps.branch.payload_power_w','W'],['通信支路','eps','eps.branch.comm_power_w','W'],['热控支路','eps','eps.branch.heater_power_w','W']],links:['母线 → 姿控','母线 → 载荷','母线 → 测控通信','母线 → 热控加热器']},
-    {id:'adcs',name:'姿态控制 / 反作用轮',streams:['adcs','eps','thermal'],fields:[['轮 1 测量转速','adcs','adcs.rw.measured_speed_rad_s_0','rad/s'],['轮 2 测量转速','adcs','adcs.rw.measured_speed_rad_s_1','rad/s'],['轮 3 测量转速','adcs','adcs.rw.measured_speed_rad_s_2','rad/s'],['支路功率','eps','eps.branch.adcs_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_adcs_w','W']],links:['供电母线 → 姿控','姿控执行 → 整星姿态响应']},
-    {id:'payload',name:'任务载荷',streams:['eps','comm','thermal'],fields:[['供电功率','eps','eps.branch.payload_power_w','W'],['存储占用','comm','data.storage_bits','bit'],['载荷温度','thermal','thermal.payload_temp_k','K']],links:['供电母线 → 载荷','载荷数据 → 星上存储 → 下传']},
-    {id:'comm',name:'测控通信 / 发射机',streams:['eps','comm'],fields:[['通信活动','comm','comm.active','flag'],['发射使能','comm','comm.tx_enabled','flag'],['下传速率','comm','comm.downlink_bps','bit/s'],['累计交付','comm','comm.cumulative_delivered_bits','bit'],['供电功率','eps','eps.branch.comm_power_w','W']],links:['供电母线 → 测控通信','星上存储 → 下传链路']},
-    {id:'thermal',name:'热控系统',streams:['eps','thermal'],fields:[['载荷温度','thermal','thermal.payload_temp_k','K'],['电池节点热输入','thermal','thermal.node_heat_input_battery_w','W'],['姿控节点热输入','thermal','thermal.node_heat_input_adcs_w','W'],['加热器支路功率','eps','eps.branch.heater_power_w','W']],links:['供电母线 → 热控加热器','热输入 / 导热 → 节点温度']},
+    {id:'battery',name:'蓄电池',streams:['eps','thermal'],fields:[['SOC','eps','eps.battery_soc','ratio'],['储能','eps','eps.battery_energy_j','J'],['接收热功率','thermal','thermal.node_heat_input_battery_w','W']],links:[['solar-to-bus','太阳阵输出','eps','eps.solar_array_power_w','W'],['bus-net','电源净功率','eps','eps.net_power_w','W'],['battery-heat','蓄电池节点热输入','thermal','thermal.node_heat_input_battery_w','W']]},
+    {id:'solar',name:'太阳电池阵',streams:['eps','thermal'],fields:[['输出功率','eps','eps.solar_array_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_solar_panel_w','W']],links:[['solar-output','太阳阵输出功率','eps','eps.solar_array_power_w','W'],['solar-heat','太阳阵节点热输入','thermal','thermal.node_heat_input_solar_panel_w','W']]},
+    {id:'pdu',name:'配电单元 / 母线',streams:['eps'],fields:[['总交付功率','eps','eps.branch.total_power_w','W'],['姿控支路','eps','eps.branch.adcs_power_w','W'],['载荷支路','eps','eps.branch.payload_power_w','W'],['通信支路','eps','eps.branch.comm_power_w','W'],['热控支路','eps','eps.branch.heater_power_w','W']],links:[['bus-total','母线总交付功率','eps','eps.branch.total_power_w','W'],['bus-adcs','母线 → 姿控','eps','eps.branch.adcs_power_w','W'],['bus-payload','母线 → 载荷','eps','eps.branch.payload_power_w','W'],['bus-comm','母线 → 通信','eps','eps.branch.comm_power_w','W'],['bus-heater','母线 → 热控','eps','eps.branch.heater_power_w','W']]},
+    {id:'adcs',name:'姿态控制 / 反作用轮',streams:['adcs','eps','thermal'],fields:[['轮 1 测量转速','adcs','adcs.rw.measured_speed_rad_s_0','rad/s'],['轮 2 测量转速','adcs','adcs.rw.measured_speed_rad_s_1','rad/s'],['轮 3 测量转速','adcs','adcs.rw.measured_speed_rad_s_2','rad/s'],['支路功率','eps','eps.branch.adcs_power_w','W'],['节点热输入','thermal','thermal.node_heat_input_adcs_w','W']],links:[['adcs-power','姿控支路实际功率','eps','eps.branch.adcs_power_w','W'],['adcs-heat','姿控节点热输入','thermal','thermal.node_heat_input_adcs_w','W']]},
+    {id:'payload',name:'任务载荷',streams:['eps','comm','thermal'],fields:[['供电功率','eps','eps.branch.payload_power_w','W'],['存储占用','comm','data.storage_bits','bit'],['载荷温度','thermal','thermal.payload_temp_k','K']],links:[['payload-power','载荷支路实际功率','eps','eps.branch.payload_power_w','W'],['payload-heat','载荷节点热输入','thermal','thermal.node_heat_input_payload_w','W'],['payload-data','星上存储占用','comm','data.storage_bits','bit']]},
+    {id:'comm',name:'测控通信 / 发射机',streams:['eps','comm'],fields:[['通信活动','comm','comm.active','flag'],['发射使能','comm','comm.tx_enabled','flag'],['下传速率','comm','comm.downlink_bps','bit/s'],['累计交付','comm','comm.cumulative_delivered_bits','bit'],['供电功率','eps','eps.branch.comm_power_w','W']],links:[['comm-power','通信支路实际功率','eps','eps.branch.comm_power_w','W'],['comm-rate','实际下传速率','comm','comm.downlink_bps','bit/s'],['comm-active','通信活动状态','comm','comm.active','flag']]},
+    {id:'thermal',name:'热控系统',streams:['eps','thermal'],fields:[['载荷温度','thermal','thermal.payload_temp_k','K'],['电池节点热输入','thermal','thermal.node_heat_input_battery_w','W'],['姿控节点热输入','thermal','thermal.node_heat_input_adcs_w','W'],['加热器支路功率','eps','eps.branch.heater_power_w','W']],links:[['thermal-heater','加热器支路实际功率','eps','eps.branch.heater_power_w','W'],['thermal-payload','载荷节点热输入','thermal','thermal.node_heat_input_payload_w','W'],['thermal-battery','电池节点热输入','thermal','thermal.node_heat_input_battery_w','W']]},
   ];
   function renderOperationalDeviceModel() {
     const host = document.getElementById('continuousDeviceModelList');
     if (!host) return;
     if (!host.dataset.bound) {
       host.addEventListener('click', event => {
+        const linkButton = event.target.closest('[data-link-id]');
+        if (linkButton && host.contains(linkButton)) {
+          state.selectedMechanismLink = linkButton.dataset.linkId;
+          renderOperationalDeviceModel();
+          return;
+        }
         const button = event.target.closest('[data-device-id]');
         if (!button || !host.contains(button)) return;
         state.selectedMechanismDevice = button.dataset.deviceId;
+        state.selectedMechanismLink = null;
         renderOperationalDeviceModel();
       });
       host.dataset.bound = 'true';
@@ -855,7 +862,26 @@
     setText('continuousDeviceSelectedQuality',usedFrames.length ? usedFrames.map(frame=>frame.stream+':'+frame.quality).join(' · ') : '不可用');
     setText('continuousDeviceSelectedTime',aligned ? usedFrames[0].sim_time_s.toFixed(3)+' s' : '各流独立时间');
     setText('continuousDeviceSelectedDetail',fieldRows.join('；') + '。');
-    setText('continuousDeviceModelLinks', '关联机理链路（状态观测，不单独构成因果证明）：' + selected.links.join('；') + '。');
+    const linkHost = document.getElementById('continuousDeviceModelLinks');
+    if (linkHost) {
+      linkHost.replaceChildren();
+      const heading = document.createElement('p'); heading.className = 'continuous-muted';
+      heading.textContent = '关联机理链路（原生测量；状态关联不单独构成因果证明）：'; linkHost.append(heading);
+      selected.links.forEach(([linkId,label,stream,key,unit]) => {
+        const frame = frameFor(stream), value = frame?.values?.[key];
+        let shown = '不可用';
+        if (frame && value !== undefined && value !== null && !(typeof value === 'number' && !Number.isFinite(value))) {
+          if (unit === 'flag') shown = (value === true || value === 1) ? '是' : '否';
+          else if (unit === 'K') shown = Number(value).toFixed(2) + ' K';
+          else if (typeof value === 'number') shown = Number(value).toFixed(3) + (unit ? ' ' + unit : '');
+          else shown = String(value);
+        }
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'button button-ghost';
+        button.dataset.linkId = linkId; button.setAttribute('aria-pressed',String(state.selectedMechanismLink === linkId));
+        button.textContent = label + ' · ' + shown + (frame ? ' · ' + stream + ' #' + frame.sequence : '');
+        linkHost.append(button);
+      });
+    }
   }
   function renderCrossSubsystemModel() {
     const comm = state.commFrame, commValues = comm?.values || {};
