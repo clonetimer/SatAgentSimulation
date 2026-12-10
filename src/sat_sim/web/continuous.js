@@ -799,6 +799,8 @@
     const thermal = state.thermalFrame, thermalValues = thermal?.values || {};
     const valid = (frame, values, key) => frame?.quality === 'GOOD'
       && typeof values[key] === 'number' && Number.isFinite(values[key]);
+    const validFlag = (frame, values, key) => frame?.quality === 'GOOD'
+      && (typeof values[key] === 'boolean' || values[key] === 0 || values[key] === 1);
     const thermalGood = thermal && thermal.quality === 'GOOD';
     const commGood = comm && comm.quality === 'GOOD';
     setText('continuousMechanismQuality', [
@@ -815,8 +817,8 @@
       const key = 'thermal.node_heat_input_' + node + '_w';
       return node + ' ' + (valid(thermal, thermalValues, key) ? thermalValues[key].toFixed(2) + ' W' : '不可用');
     }).join('；');
-    const tx = valid(comm, commValues, 'comm.tx_enabled') ? (commValues['comm.tx_enabled'] ? '发射使能' : '发射未使能') : '发射状态不可用';
-    const active = valid(comm, commValues, 'comm.active') ? (commValues['comm.active'] ? '通信活动' : '通信未活动') : '通信状态不可用';
+    const tx = validFlag(comm, commValues, 'comm.tx_enabled') ? (commValues['comm.tx_enabled'] ? '发射使能' : '发射未使能') : '发射状态不可用';
+    const active = validFlag(comm, commValues, 'comm.active') ? (commValues['comm.active'] ? '通信活动' : '通信未活动') : '通信状态不可用';
     const source = [thermal && 'thermal seq ' + thermal.sequence + ' @ ' + thermal.sim_time_s.toFixed(3) + ' s',
       comm && 'comm seq ' + comm.sequence + ' @ ' + comm.sim_time_s.toFixed(3) + ' s'].filter(Boolean).join(' · ');
     setText('continuousMechanismLinks', '热节点输入：' + heat + '。通信链路：' + active + ' / ' + tx + '。' + (source ? '来源：' + source : ''));
