@@ -223,3 +223,46 @@ def test_four_wheel_continuous_session_declares_fourth_speed_in_dedicated_adcs_s
         } <= set(adcs["fields"])
     finally:
         native_client.post(f"/interactive/sessions/{session_id}/control", json={"action": "stop"})
+
+
+def test_default_continuous_eps_stream_publishes_native_device_and_power_link_measurements(native_client):
+    session_id = "r13-native-eps"
+    response = native_client.post("/interactive/continuous/sessions", json={
+        "session_id": session_id, "quantum_s": 0.2, "rate": 1.0,
+        "paced": True, "initial_horizon_s": 60.0,
+    })
+    assert response.status_code == 201, response.text
+    detail = native_client.get(f"/interactive/sessions/{session_id}").json()
+    catalog = {row["stream_id"]: row for row in detail["telemetry_catalog"]}
+    assert "whole.eps" in catalog
+    assert catalog["whole.eps"]["sample_s"] == 0.2
+    eps_fields = {
+        "eps.battery_soc", "eps.battery_energy_j", "eps.solar_array_power_w",
+        "eps.net_power_w", "eps.pdu.bus_delivered_power_w",
+        "eps.pdu.adcs_delivered_power_w", "eps.pdu.payload_delivered_power_w",
+        "eps.pdu.comm_delivered_power_w", "eps.pdu.heater_delivered_power_w",
+        "eps.battery.terminal_power_w", "eps.battery.rejected_charge_w",
+        "eps.battery.unserved_demand_w", "eps.pdu.shed_order_code",
+    }
+    assert eps_fields <= set(catalog["whole.eps"]["fields"])
+    assert not (eps_fields & set(catalog["whole.orbit"]["fields"]))
+    assert not (eps_fields & set(catalog["whole.adcs"]["fields"]))
+
+    started = native_client.post(
+        f"/interactive/sessions/{session_id}/control", json={"action": "start"},
+    )
+    assert started.status_code == 200, started.text
+    try:
+        frames = _wait_for_position_frames(native_client, session_id, "whole.eps", 0.4)
+        frame = frames[-1]
+        assert frame["session_id"] == session_id
+        assert frame["stream"] == "whole.eps"
+        assert frame["quality"] == "GOOD"
+        values = frame["values"]
+        for key in eps_fields - {"eps.pdu.shed_order_code"}:
+            assert isinstance(values[key], (int, float)) and math.isfinite(values[key]), key
+        assert 0.0 <= values["eps.battery_soc"] <= 1.0
+    finally:
+        native_client.post(
+            f"/interactive/sessions/{session_id}/control", json={"action": "stop"},
+        )
