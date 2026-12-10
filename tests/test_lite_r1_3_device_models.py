@@ -54,7 +54,10 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                     && renderLiveDeviceModel(ctx,{name:'太阳敏感器 · 本体系太阳方向',kind:'vector'},[0.5,0.4,0.7,1],0)
                     && !renderLiveDeviceModel(ctx,{name:'IMU · 本体系角速度',kind:'vector'},[0.01,0,0,0],0)
                     && !renderLiveDeviceModel(ctx,{name:'太阳敏感器 · 本体系太阳方向',kind:'vector'},[1,0,0,0],0)
-                    && !renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0);
+                    && renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[1,0,0,0,1],0)
+                    && !renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[1,0,0,0,0],0)
+                    && !renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[0,0,0,0,1],0)
+                    && renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0);
             }""")
             evidence = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(Path.cwd() / "test-results")))
             evidence.mkdir(parents=True, exist_ok=True)
@@ -66,6 +69,8 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                 ("imu", "IMU · 本体系角速度", "vector", [0.01,-0.02,0.03,1], 0),
                 ("magnetometer", "磁强计 · 本体系磁场", "vector", [0.00001,0.00002,-0.00003], 0),
                 ("sun-sensor", "太阳敏感器 · 本体系太阳方向", "vector", [0.5,0.4,0.7,1], 0),
+                ("star-tracker", "星敏感器 · 测量姿态", "attitude", [1,0,0,0,1], 0),
+                ("pointing-error", "指向误差", "angle", [1.5], 0),
             ]
             for name, title, kind, values, phase in samples:
                 assert page.evaluate("""([title,kind,values,phase]) => {
