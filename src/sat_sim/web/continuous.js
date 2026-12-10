@@ -892,6 +892,7 @@
       });
     }
     const topologyLinks = {
+      mechanismLinkSolarBus: ['solar-output','eps','eps.solar_array_power_w'],
       mechanismLinkBusAdcs: ['bus-adcs','eps','eps.branch.adcs_power_w'],
       mechanismLinkBusPayload: ['bus-payload','eps','eps.branch.payload_power_w'],
       mechanismLinkBusComm: ['bus-comm','eps','eps.branch.comm_power_w'],
