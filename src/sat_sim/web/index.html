@@ -1579,6 +1579,28 @@
     <div><span>仿真时间</span><strong id="continuousDeviceSelectedTime">—</strong></div>
   </div>
   <p id="continuousDeviceSelectedDetail" class="continuous-muted" role="status" aria-live="polite">选择设备后显示其测量值、来源序号和关联物理链路。</p>
+  <div class="continuous-mechanism-map" role="img" aria-label="整星逻辑机理拓扑示意；节点位置仅用于表达连接关系，不代表设备安装坐标">
+    <svg id="continuousMechanismTopology" viewBox="0 0 720 270" xmlns="http://www.w3.org/2000/svg">
+      <title>整星设备逻辑机理链路</title><desc>供电母线连接姿控、载荷、通信和热控；载荷数据进入存储并通过通信下传；热输入连接各热节点。</desc>
+      <g class="mechanism-links">
+        <path id="mechanismLinkBusAdcs" class="mechanism-link" d="M360 45 L130 115"/>
+        <path id="mechanismLinkBusPayload" class="mechanism-link" d="M360 45 L360 115"/>
+        <path id="mechanismLinkBusComm" class="mechanism-link" d="M360 45 L590 115"/>
+        <path id="mechanismLinkBusThermal" class="mechanism-link" d="M360 45 L360 220"/>
+        <path id="mechanismLinkPayloadData" class="mechanism-link mechanism-link-data" d="M360 145 L590 145"/>
+        <path id="mechanismLinkThermalBattery" class="mechanism-link mechanism-link-thermal" d="M360 220 L130 220"/>
+      </g>
+      <g class="mechanism-nodes">
+        <g id="mechanismNodeBus" class="mechanism-node"><rect x="270" y="12" width="180" height="48" rx="9"/><text x="360" y="41" text-anchor="middle">PDU / 供电母线</text></g>
+        <g id="mechanismNodeAdcs" class="mechanism-node"><rect x="45" y="100" width="170" height="48" rx="9"/><text x="130" y="129" text-anchor="middle">姿控 / 反作用轮</text></g>
+        <g id="mechanismNodePayload" class="mechanism-node"><rect x="275" y="100" width="170" height="48" rx="9"/><text x="360" y="129" text-anchor="middle">任务载荷</text></g>
+        <g id="mechanismNodeComm" class="mechanism-node"><rect x="505" y="100" width="170" height="48" rx="9"/><text x="590" y="129" text-anchor="middle">测控通信</text></g>
+        <g id="mechanismNodeThermal" class="mechanism-node"><rect x="275" y="195" width="170" height="48" rx="9"/><text x="360" y="224" text-anchor="middle">热控节点</text></g>
+        <g id="mechanismNodeBattery" class="mechanism-node"><rect x="45" y="195" width="170" height="48" rx="9"/><text x="130" y="224" text-anchor="middle">蓄电池</text></g>
+      </g>
+    </svg>
+    <p class="continuous-muted">逻辑拓扑示意，不代表 CAD 实装位置、布线或安装坐标；链路状态仅由对应原生遥测质量决定。</p>
+  </div>
   <div id="continuousDeviceModelLinks" class="continuous-muted">尚无可验证链路读数。</div>
 </section>
 <section class="continuous-card" aria-label="长稳验收证据">
