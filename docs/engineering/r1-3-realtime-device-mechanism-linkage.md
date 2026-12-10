@@ -1,0 +1,35 @@
+# R1.3 实时仿真设备模型与机理链路联动 · 实施契约
+
+状态：实施基线（尚未宣称功能验收通过）。分支：`feature/r1-3-realtime-mechanism-linkage`。不得直接修改 main。
+
+## 范围与既有基础
+复用 `src/sat_sim/workbench_integration.py`、`src/sat_sim/fault_mechanism_library.py` 和 `src/sat_sim/web/workbench-v2.html`；遵循 `docs/engineering/dt-workbench-redesign-roadmap.md` 的真实数据、时间同步、证据及回退原则。现有故障机理合同不等于可执行物理链路，不能将声明当作仿真结果。
+
+## 统一实时帧合同（拟定 v1）
+```json
+{
+  "schema_version": "realtime-device-link.v1",
+  "run_id": "run-identifier",
+  "sequence": 1,
+  "sim_time_s": 1.0,
+  "source": "basilisk",
+  "devices": [{"device_id": "battery-1", "subsystem": "eps", "status": "nominal", "signals": {"voltage_v": 28.0}}],
+  "links": [{"link_id": "eps-to-adcs", "kind": "electrical_power", "from_device": "battery-1", "to_device": "adcs-1", "value": 15.0, "unit": "W", "evidence_signal": "eps.adcs_power_w"}],
+  "events": []
+}
+```
+上述数值仅是格式示例，不得作为实测证据。每条链路必须有真实来源及单位；缺失值应显式标记 unavailable，不能补零或用动画伪造。
+
+## 顺序交付
+1. A：盘点现有设备 ID、遥测通道、Basilisk 输出及工作台订阅接口，形成映射表；无映射者显示“未接入”。
+2. B：在后端将同一仿真时刻的设备状态与链路物理量组合成帧；提供单调 sequence、run_id、sim_time_s，避免跨运行串帧。
+3. C：优先接姿控、供配电、测控三条链路；区分控制指令、执行反馈、物理状态和推断状态，禁止把遥控回执等同于执行成功。
+4. D：设备选中联动曲线、链路高亮、事件定位；暂停和单步不推进虚假动画，断连提示数据过期，回放按同一 sim_time_s 对齐。
+5. E：正常、设备不可用、缺测、断连重连、乱序帧、遥控拒绝、归档回放场景的自动回归；保存运行 ID、日志、截图和测试输出。
+
+## 门禁
+- 所有可视化物理量与后端同帧值一致，单位一致，禁止静态演示冒充真实仿真。
+- 乱序帧不得覆盖新帧；不同 run_id 不得混合；断连后显式 stale。
+- 链路只有在有可追溯物理量时才显示“实时”；否则标注模型推断或不可用。
+- 浏览器桌面 1440×900 与移动 390×844 截图；复核暂停、单步、重连、回放。
+- CI 与本机 Basilisk 原生回归均通过后才可将 PR 转 ready；合并 main 和 Release 另行审批。
