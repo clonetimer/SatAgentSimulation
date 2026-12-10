@@ -1567,6 +1567,20 @@
   </div>
   <p id="continuousMechanismLinks" class="continuous-muted" role="status" aria-live="polite">热控节点与通信/数据管理分别读取 whole.thermal、whole.comm；缺测不补零。</p>
 </section>
+<section class="continuous-card" aria-label="整星设备状态与机理链路">
+  <div class="section-heading compact"><h2>整星设备模型 · 状态与机理链路</h2><span id="continuousDeviceModelQuality" class="status-chip status-muted">等待设备遥测</span></div>
+  <p class="continuous-muted">按工程设备身份查看原生遥测。此视图为运行态设备清单，不将参考 CAD 候选误认为实装身份或安装坐标。</p>
+  <div id="continuousDeviceModelList" class="continuous-actions" role="group" aria-label="选择设备">
+    <span class="continuous-muted">等待有效仿真帧</span>
+  </div>
+  <div class="continuous-metrics continuous-last">
+    <div><span>选中设备</span><strong id="continuousDeviceSelectedName">—</strong></div>
+    <div><span>数据质量</span><strong id="continuousDeviceSelectedQuality">—</strong></div>
+    <div><span>仿真时间</span><strong id="continuousDeviceSelectedTime">—</strong></div>
+  </div>
+  <p id="continuousDeviceSelectedDetail" class="continuous-muted" role="status" aria-live="polite">选择设备后显示其测量值、来源序号和关联物理链路。</p>
+  <div id="continuousDeviceModelLinks" class="continuous-muted">尚无可验证链路读数。</div>
+</section>
 <section class="continuous-card" aria-label="长稳验收证据">
             <div class="section-heading compact"><h2>长稳验收证据采集</h2><span id="continuousEnduranceStatus" class="status-chip status-muted">尚未采集</span></div>
             <p class="continuous-muted">按真实墙钟时间持续留存遥测、资源和写盘证据。关闭浏览器不会结束服务器端采样；父进程崩溃后证据视为未完成。</p>
