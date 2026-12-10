@@ -57,7 +57,10 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                     && renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[1,0,0,0,1],0)
                     && !renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[1,0,0,0,0],0)
                     && !renderLiveDeviceModel(ctx,{name:'星敏感器 · 测量姿态',kind:'attitude'},[0,0,0,0,1],0)
-                    && renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0);
+                    && renderLiveDeviceModel(ctx,{name:'指向误差',kind:'angle'},[1.5],0)
+                    && renderLiveDeviceModel(ctx,{name:'推进 · 模型启用状态',kind:'switch'},[0],0)
+                    && renderLiveDeviceModel(ctx,{name:'推进 · 模型启用状态',kind:'switch'},[1],0)
+                    && renderLiveDeviceModel(ctx,{name:'加热器 · 功率',kind:'trend'},[12],0);
             }""")
             evidence = Path(os.environ.get("SAT_SIM_EVIDENCE_DIR", str(Path.cwd() / "test-results")))
             evidence.mkdir(parents=True, exist_ok=True)
@@ -71,6 +74,8 @@ def test_canvas_models_use_actual_frame_values_in_browser():
                 ("sun-sensor", "太阳敏感器 · 本体系太阳方向", "vector", [0.5,0.4,0.7,1], 0),
                 ("star-tracker", "星敏感器 · 测量姿态", "attitude", [1,0,0,0,1], 0),
                 ("pointing-error", "指向误差", "angle", [1.5], 0),
+                ("propulsion-enabled", "推进 · 模型启用状态", "switch", [1], 0),
+                ("heater-power", "加热器 · 功率", "trend", [12], 0),
             ]
             for name, title, kind, values, phase in samples:
                 assert page.evaluate("""([title,kind,values,phase]) => {
