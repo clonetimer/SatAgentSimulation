@@ -7,7 +7,14 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
   const isGimbal=scene.kind==='gimbal'&&/^CMG [1-4] · 框架角$/.test(scene.name);
   const isWheel=scene.kind==='wheel'&&/^反作用轮 [1-4]$/.test(scene.name);
   const isPdu=scene.kind==='trend'&&scene.name==='配电单元 · 载荷支路';
-  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu)return false;
+  const isImu=scene.kind==='vector'&&scene.name==='IMU · 本体系角速度';
+  const isMagnetometer=scene.kind==='vector'&&scene.name==='磁强计 · 本体系磁场';
+  const isSunSensor=scene.kind==='vector'&&scene.name==='太阳敏感器 · 本体系太阳方向';
+  const isSensor=isImu||isMagnetometer||isSunSensor;
+  // The fourth field is a validity flag for IMU and sun sensor scenes.
+  // Never show a plausible-looking vector when the source reports invalid.
+  if(isSensor&&values.length===4&&values[3]!==1)return false;
+  if(!isCmgTorque&&!isGimbal&&!isWheel&&!isPdu&&!isSensor)return false;
   const c=ctx,w=c.canvas.width,h=c.canvas.height;
   c.save();
   c.fillStyle='#0d2030';c.fillRect(0,0,w,h);
@@ -74,6 +81,41 @@ function renderLiveDeviceModel(ctx,scene,values,phase){
     }
     text('X '+number(values[0])+'  Y '+number(values[1]),390,220,12);
     text('Z '+number(values[2])+' N·m',390,237,12);
+  }else if(isSensor){
+    const vector=values.slice(0,3);
+    const length=Math.hypot(...vector);
+    const unit=isImu?'rad/s':isMagnetometer?'T':'1';
+    // Engineering-style sensor housing and axes. Direction is in BODY frame.
+    box(74,72,214,128,'#193847');
+    box(95,90,172,90,'#355466');
+    for(let i=0;i<4;i++)circle(108+(i%2)*145,101+Math.floor(i/2)*67,4,'#9bb5c3');
+    if(isImu){
+      circle(181,135,35,'#152c3c','#e1bd7c');
+      line(181,135,217,135,'#ff9d7a',3);
+      line(181,135,158,111,'#93ddba',3);
+      line(181,135,181,99,'#8dbdf7',3);
+      text('IMU',158,146,16);
+    }else if(isMagnetometer){
+      circle(181,135,34,'#142e3e','#d6ba7f');
+      c.beginPath();c.arc(181,135,25,0,Math.PI);c.strokeStyle='#91c4cf';c.stroke();
+      text('MAG',163,140,13);
+    }else{
+      circle(181,135,34,'#142e3e','#d6ba7f');
+      c.beginPath();c.moveTo(150,105);c.lineTo(181,77);c.lineTo(212,105);c.strokeStyle='#f4c77e';c.stroke();
+      text('SUN',164,144,13);
+    }
+    const ox=435,oy=148;
+    line(ox-42,oy,ox+75,oy,'#587e90');
+    line(ox,oy+44,ox,oy-72,'#587e90');
+    text('X',515,154,12);text('Z',441,72,12);text('Y',395,189,12);
+    if(length>0){
+      const dx=vector[0]/length,dy=vector[1]/length,dz=vector[2]/length;
+      const tipX=ox+65*(dx-0.45*dy),tipY=oy-65*(dz-0.35*dy);
+      line(ox,oy,tipX,tipY,'#ffd18b',4);circle(tipX,tipY,4,'#ffd18b','#ffd18b');
+    }
+    text('本体系 XYZ · '+(isSunSensor?'方向向量':'测量矢量'),365,36,13);
+    text('X '+number(vector[0])+' '+unit,365,206,12);
+    text('Y '+number(vector[1])+'  Z '+number(vector[2]),365,226,12);
   }else if(isPdu){
     const power=values[0];
     box(40,87,124,80,'#1c4253');text('电源母线',55,119,15);
