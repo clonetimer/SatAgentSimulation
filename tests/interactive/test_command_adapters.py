@@ -2312,11 +2312,11 @@ def test_r13_battery_heater_has_measurable_long_horizon_temperature_response() -
         runtime.prepare()
         try:
             baseline = runtime.advance_to(0.5)[-1]
-            if heater_enabled:
-                runtime.apply_command(_command(
-                    "thermal.heater.control.set", "whole_spacecraft",
-                    {"mode": "on"}, "long-horizon-heater-on",
-                ))
+            runtime.apply_command(_command(
+                "thermal.heater.control.set", "whole_spacecraft",
+                {"mode": "on" if heater_enabled else "off"},
+                "long-horizon-heater-on" if heater_enabled else "long-horizon-heater-off",
+            ))
             rows = runtime.advance_to(600.0)
             final = rows[-1]
             # The source is the native battery-node heat bridge. Integrate its
