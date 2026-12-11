@@ -202,7 +202,7 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
 
 
 
-@pytest.mark.parametrize("branch", ("payload", "comm"))
+@pytest.mark.parametrize("branch", ("payload",))
 def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) -> None:
     """A/B/A actual Basilisk power-node evidence, not only PDU command ACK."""
     from dataclasses import replace
@@ -1954,6 +1954,29 @@ def test_transmitter_rf_power_changes_both_station_paths_and_bus_load():
         restored = runtime.advance_to(3.5)[-1]
         assert restored[configured] == restored[actual] == 5.0
         assert restored[load] == pytest.approx(first[load])
+        assert restored["eps.branch.comm_power_w"] > 0.0
+        assert restored["comm.downlink_rate_bps"] > 0.0
+
+        runtime.apply_command(_command(
+            "comm_data.downlink.set", "subsystem.comm_data",
+            {"enabled": False, "rate_bps": 0.0}, "comm-power-unload",
+        ))
+        unloaded = runtime.advance_to(4.0)[-1]
+        assert unloaded["eps.pdu.comm_enabled"] == 0
+        assert unloaded["eps.branch.comm_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.transmitter.actual_rf_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.downlink_rate_bps"] == pytest.approx(0.0, abs=1e-9)
+
+        runtime.apply_command(_command(
+            "comm_data.downlink.set", "subsystem.comm_data",
+            {"enabled": True, "rate_bps": 1_000_000.0}, "comm-power-restore",
+        ))
+        comm_restored = runtime.advance_to(4.5)[-1]
+        assert comm_restored["eps.pdu.comm_enabled"] == 1
+        assert comm_restored["eps.branch.comm_power_w"] > 0.0
+        assert comm_restored["comm.transmitter.actual_rf_power_w"] > 0.0
+        assert comm_restored["comm.downlink_rate_bps"] > 0.0
+
         runtime.apply_command(_command("comm_data.transmitter.mode.set", "whole_spacecraft", {"mode": "off"}))
         stopped = runtime.advance_to(4.0)[-1]
         assert stopped[configured] == 5.0 and stopped[actual] == stopped[rate] == 0.0
