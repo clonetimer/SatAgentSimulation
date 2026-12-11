@@ -123,7 +123,9 @@ if (canvas && status) {
   const starGeometry=new THREE.BufferGeometry();starGeometry.setAttribute('position',new THREE.Float32BufferAttribute(starPositions,3));
   const stars=new THREE.Points(starGeometry,new THREE.PointsMaterial({color:0x8eb9dc,size:0.025,transparent:true,opacity:0.65}));scene.add(stars);
 
-  let selectedDevice='battery',selectedLink=null,drag=null,frame=0,dirty=true,lastTime=0,raf=0;
+  let selectedDevice='battery',selectedLink=null,drag=null,dirty=true,raf=0;
+  const streamClock={eps:null,adcs:null,comm:null,thermal:null};
+  const flowPhase=Object.create(null);
   const snapshot={eps:null,adcs:null,comm:null,thermal:null};
   const deviceNodes={battery,solar:solarWings[0],pdu:pduModule,adcs:wheelRotors[0],payload,comm:antenna,thermal:radiator};
   Object.entries(deviceNodes).forEach(([id,node])=>{node.userData.deviceId=id;});
@@ -168,22 +170,45 @@ if (canvas && status) {
     }
   }
   function draw() { if(raf)return; raf=requestAnimationFrame(()=>{raf=0;if(!dirty&&!links.size)return;look();renderer.render(scene,camera);dirty=false;});}
-  function animate(now) {
-    const dt=lastTime?Math.min((now-lastTime)/1000,0.05):0;lastTime=now;
-    if(snapshot.adcs?.quality==='GOOD') {
-      wheelRotors.forEach((wheel,index)=>{const speed=snapshot.adcs.values?.['adcs.rw.measured_speed_rad_s_'+index];if(Number.isFinite(speed))wheel.rotation.y+=speed*dt;});
+  // Motion is integrated only over accepted simulation timestamps, never
+  // requestAnimationFrame wall time. Paused sessions cannot keep spinning.
+  function advanceFromFrame(stream, incoming) {
+    if (!incoming || incoming.quality !== 'GOOD' || !Number.isFinite(incoming.sim_time_s)
+        || !Number.isSafeInteger(incoming.sequence) || !incoming.session_id) {
+      streamClock[stream] = null;
+      return;
     }
-    for(const link of links.values()) if(link.flowActive) {
-      const speed=link.stream==='comm'?Math.max(0.12,Math.min(1.8,Math.abs(Number(link.value)||0)/2e6)):Math.max(0.18,Math.min(1.4,Math.abs(Number(link.value)||0)/80));
-      const t=((now/1000)*speed)%1;link.particle.position.copy(link.curve.getPointAt(t));
+    const previous=streamClock[stream];
+    const sourceKey=incoming.session_id+'|'+incoming.stream;
+    const continuous=previous && previous.sourceKey===sourceKey
+      && incoming.sequence>previous.sequence
+      && incoming.sim_time_s>previous.time
+      && !incoming.sequence_gap_before
+      && incoming.sequence===previous.sequence+1;
+    const dt=continuous ? incoming.sim_time_s-previous.time : 0;
+    if (stream==='adcs' && dt>0) {
+      wheelRotors.forEach((wheel,index)=>{
+        const speed=incoming.values?.['adcs.rw.measured_speed_rad_s_'+index];
+        if(Number.isFinite(speed))wheel.rotation.y+=speed*dt;
+      });
     }
-    if(snapshot.comm?.quality==='GOOD' && snapshot.comm.values?.['comm.tx_enabled']) waves.forEach((w,i)=>{w.scale.setScalar(1+0.035*Math.sin(now/260+i));});
-    renderer.render(scene,camera);
-    frame=requestAnimationFrame(animate);
+    if(dt>0) for(const [id,link] of links) if(link.stream===stream) {
+      const value=incoming.values?.[link.field];
+      if(!Number.isFinite(value) || Math.abs(value)<=1e-9)continue;
+      const speed=stream==='comm'
+        ? Math.min(1.8,Math.abs(value)/2e6)
+        : Math.min(1.4,Math.abs(value)/80);
+      flowPhase[id]=((flowPhase[id]||0)+speed*dt)%1;
+      link.particle.position.copy(link.curve.getPointAt(flowPhase[id]));
+    }
+    streamClock[stream]={sourceKey,sequence:incoming.sequence,time:incoming.sim_time_s};
   }
-  function start(){if(!frame)frame=requestAnimationFrame(animate);}
   function update(next={}) {
-    for(const key of ['eps','adcs','comm','thermal']) if(key in next) snapshot[key]=next[key];
+    for(const key of ['eps','adcs','comm','thermal']) if(key in next) {
+      const incoming=next[key];
+      if(incoming!==snapshot[key])advanceFromFrame(key,incoming);
+      snapshot[key]=incoming;
+    }
     if('selectedDevice' in next)selectedDevice=next.selectedDevice;
     if('selectedLink' in next)selectedLink=next.selectedLink;
     for(const [id,link] of links) {
@@ -197,8 +222,7 @@ if (canvas && status) {
   }
   function selectDevice(id){if(!deviceNodes[id])return;window.dispatchEvent(new CustomEvent('satellite-device-select',{detail:{deviceId:id}}));}
   function selectLink(id){if(!links.has(id))return;window.dispatchEvent(new CustomEvent('satellite-mechanism-link-select',{detail:{linkId:id}}));}
-  function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
+  function stop(){for(const key of Object.keys(streamClock))streamClock[key]=null;}
   window.SatRealtimeSpacecraftModel={update,selectDevice,selectLink,stop};
   resize();
-  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)start();
 }
