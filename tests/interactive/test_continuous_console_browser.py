@@ -389,14 +389,13 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             # does not provide physical measurements; missing values remain unavailable.
             page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
-            assert page.locator('#mechanismNodeComm').get_attribute('class').split() and 'is-selected' in page.locator('#mechanismNodeComm').get_attribute('class').split()
+            assert 'is-selected' in page.locator('#mechanismNodeComm').get_attribute('class').split()
             assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
             link_button = page.locator('#continuousDeviceModelLinks [data-link-id="comm-rate"]')
             assert link_button.is_visible()
             link_button.click()
             assert link_button.get_attribute('aria-pressed') == 'true'
             assert 'is-selected' in page.locator('#mechanismLinkCommDownlink').get_attribute('class').split()
-            assert page.locator('#mechanismLinkCommDownlink').get_attribute('class').split().includes('is-selected')
             page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
             assert 'is-selected' in page.locator('#mechanismNodeAdcs').get_attribute('class').split()
