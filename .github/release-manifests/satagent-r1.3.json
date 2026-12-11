@@ -1,0 +1,13 @@
+{
+  "release": "SatAgentSimulation R1.3",
+  "tag": "satagent-r1.3-20261211",
+  "target_commit": "ce341699427bd576f5145f14f36064358a328294",
+  "workflow": ".github/workflows/publish-satagent-r1.3.yml",
+  "assets": [
+    "SatAgentSimulation-R1.3-source.zip",
+    "R1.3-acceptance-report.md",
+    "README-R1.3-release.txt",
+    "SHA256SUMS.txt"
+  ],
+  "scope": "source-and-acceptance-report"
+}
