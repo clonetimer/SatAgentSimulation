@@ -166,3 +166,10 @@
 - 通信支路实验显式建立 `mission_downlink_request=on_request`、地面站网络和站点选择，并将正常基线采样延后至 1.0 s，避免把无地面站/无下传需求的零负载状态误判为供电支路响应。
 - 在通信支路限额 0 W 时，除验证 `eps.branch.comm_power_w` 实测为零外，进一步检查 `comm.transmitter.actual_rf_power_w` 和 `comm.downlink_rate_bps` 均为零；恢复 100 W 后，验证实际 RF 功率与下传速率重新为正，且支路功率回到正常基线容差范围。
 - 该实验将供电节点、发射机实际 RF 输出和下传速率串联为可测响应链。当前提交待 CI 运行验证，不能提前认定结果通过。
+
+
+## 通信支路实验方法修正（2026-12-11）
+
+- CI 暴露通信支路 `BranchPowerLimiter` 在当前原生整星默认构型中并非可安装/可遥控的限制器；将 `comm` 放入 `pdu_branch_power_limits_w` 会在 runtime prepare 阶段 abort。该失败不是通信支路本身无功率，而是实验使用了未支持的 limiter 注入方式。
+- 不再用未安装的通信 limiter 做实验。通信功能响应改用已有且受支持的 `comm_data.downlink.set` 原生命令切换通信负载：先在可见地面站/有效请求工况测量 `eps.branch.comm_power_w`、实际 RF 功率和下传速率；关闭下传请求后检查通信 PDU 支路功率、实际 RF 输出和速率归零；重新开启后检查三者恢复。
+- `eps.branch.limit.set` 的原生功率节点 A/B/A 实验目前只保留已确认安装限制器的 ADCS 支路；载荷支路功率实验单独保留其已验证构型。通信功能卸载与恢复属于原生负载开关实验，不再错误表述为 limiter 故障注入。
