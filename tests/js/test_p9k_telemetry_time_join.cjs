@@ -156,6 +156,16 @@ test('R1.3 simulation clock advances only continuous GOOD same-source frames',()
   }
   assert.equal(delta(next.next,telemetryFrame(2,Number.NaN)).delta,0);
   assert.equal(delta(next.next,telemetryFrame(-1,0.5)).delta,0);
+  const discontinuity=delta(next.next,telemetryFrame(3,0.75));
+  assert.equal(discontinuity.delta,0,'gap frame must not synthesize motion');
+  assert.equal(delta(discontinuity.next,telemetryFrame(4,1.0)).delta,0.25,
+    'next contiguous frame may resume without bridging the gap');
+  const switched=delta(next.next,telemetryFrame(2,0.5,{session_id:'session-b'}));
+  assert.equal(delta(switched.next,telemetryFrame(3,0.75,{session_id:'session-b'})).delta,0.25,
+    'new session resumes from its own first frame');
+  const invalid=delta(next.next,telemetryFrame(2,0.5,{quality:'INVALID'}));
+  assert.equal(delta(invalid.next,telemetryFrame(3,0.75)).delta,0,
+    'recovery frame must not integrate through invalid interval');
 });
 test('continuous console independently polls whole.adcs and joins it with the whole.orbit scene stream', () => {
   assert.match(continuousSource, /sceneAdcsTelemetryRequest/);
