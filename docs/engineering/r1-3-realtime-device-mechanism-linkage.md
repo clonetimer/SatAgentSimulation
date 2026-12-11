@@ -263,3 +263,11 @@
 - 原有真实 Chromium E2E 对 scene / scene_custom 入口仍要求 scene 选项，并测量 1× 播放、暂停冻结和恢复继续；本轮不再跳过。
 - 最新提交的 Three-mode Browser E2E run 48768128479、Chromium Smoke run 48768128571、Native Whole-spacecraft run 48768128511、Independent Native Physical run 48768128585、Unit run 48768128536 正在执行；Static syntax run 48768128468 已 PASS。
 - 专项 B 尚未判 PASS，须待真实浏览器证据完成后确认。
+
+
+### 专项 B 第五轮：区分场景必需遥测与可选叠加层（2026-12-11 11:10 UTC）
+- 下载并检查 Three-mode E2E 证据包 `p9l4-three-mode-native-browser-evidence.zip`（run 48768261161）。真实场景会话 catalog 明确显示：`whole.orbit` 提供轨道位置和四元数真值；`whole.fast` 提供 eclipse；该会话并未提供地面站位置字段。
+- 因此上一轮跨流合并后 scene option 仍不出现的直接原因是场景契约把 eclipse 和地面站链路覆盖层也设成必需字段。对合法场景而言，核心回放只需要原生轨道位置与姿态真值；日照/地面链路是可选覆盖层。
+- 已将场景必需字段收敛为 `archiveOrbitFields` 与 `attitudeQuaternion` 两组；各自可从 catalog 的不同 stream 获取并按原始仿真时间合并。eclipse 和地面链路字段缺失时不阻止场景回放，现有渲染逻辑将其作为可选覆盖层处理。
+- 未降低核心场景证据要求：轨道位置、姿态四元数、原始帧和仿真时间仍为必需；无共同原始时间样本仍明确失败。
+- 修复提交：`bb079a44166931a26b9925b15b955e1eb9f8a01f`。需重新执行真实 Chromium E2E，确认 scene option 出现并验证播放时钟。
