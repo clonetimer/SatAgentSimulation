@@ -18,7 +18,7 @@
     "SatAgentSimulation-R1.3.1-windows-x64-portable.zip",
     "SHA256SUMS.txt"
   ],
-  "build_revision": "939d6e739c82f8c56cbb54b094ea95448bc191ee",
+  "build_revision": "169036f2be6a3af9f6857c2ffb6e6c1d6112e4ca",
   "source_ref": "main at build workflow dispatch",
   "fixes": [
     "wait for /health before opening browser",
