@@ -219,3 +219,27 @@
 - 持久化历史窗口服务增加窗口内 sequence 与 `sim_time_s` 严格递增校验；原始序号允许因其他遥测流穿插而有间隔，不要求相邻帧 sequence 连号。
 - 新增回归覆盖仿真时间倒退和序号重复；原始帧时间戳/序号异常时 fail-closed。
 - 当前改动提交：回放调度 `e9bd409935b397b226ced83f69bb7ab3101ba7bf`；历史时间合同 `d6ba99e5b5fd19c1326874254e9541aa8eed6212`；异常时间轴测试 `5ad03678fd8443c1b1ad32f6bdd8bec4d2869885`。待最新 head 的 Unit、Browser、Native 回归验证。
+
+
+## R1.3 冻结收尾执行记录（2026-12-11）
+
+### 范围冻结
+- R1.3 不再新增设备类型、分系统模型、工作台配置项或仿真内核功能。
+- 仅允许修改：跨分系统综合验收、归档回放 E2E、上述专项暴露的必要缺陷、验收报告。
+- 不提前合并 main、不创建 Release。
+
+### 专项 A：同一原生整星会话综合 A/B/A
+- 新增 `test_r13_whole_spacecraft_cross_subsystem_power_data_thermal_ab_a`，在一个 `UnifiedPersistentRuntime` 中对 ADCS、载荷、通信和热控建立正常基线，联合卸载后读取真实支路功率、载荷活动/数据生成、通信 RF/下传速率和热控热输入，再联合恢复并与同会话基线比较。
+- 所有效果断言读取原生遥测；命令 ACK 不作为物理效果证据。
+- 首轮 CI 结果待定；若参数或运行时行为与预期不符，按实际模型修正测试工况，不放宽物理断言。
+
+### 专项 B：归档回放 Chromium 时间精度与暂停/恢复
+- 扩展 `tests/test_p9f_native_browser.py`：选取真实归档三维场景和原始帧，在真实 Chromium 中测量相邻仿真时间间隔与墙钟播放间隔。
+- 验证暂停期间帧索引保持不变，恢复后从暂停帧继续按原始仿真时间推进。
+- 采用有界时间容差以吸收 CI 调度抖动；不允许通过插值、补帧或改写原始时间戳满足断言。
+- 浏览器专项需以该测试实际执行并通过为准，通用 Browser Smoke PASS 不能替代此专项证据。
+
+### 收尾判据
+- 专项 A 与专项 B 分别 PASS。
+- 专项改动对应的 Static、Unit、Chromium、Native Whole-spacecraft 与 Independent Native Physical Acceptance 全部 PASS。
+- 更新 PR 的历史状态描述和最终验收摘要；之后再转 Ready、合并 main、创建 Release。
