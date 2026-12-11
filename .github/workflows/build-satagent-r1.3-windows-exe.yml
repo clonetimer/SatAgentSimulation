@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ce341699427bd576f5145f14f36064358a328294
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
