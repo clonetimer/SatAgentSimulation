@@ -57,7 +57,7 @@ jobs:
             if (-not $ready) { Get-Content $stdout,$stderr -ErrorAction SilentlyContinue; throw "Portable EXE did not become healthy." }
             $page=Invoke-WebRequest "http://127.0.0.1:18765/" -TimeoutSec 10
             if ($page.StatusCode -ne 200) { throw "Workbench homepage did not return HTTP 200." }
-            foreach ($asset in @("/assets/archive-replay.js","/assets/realtime-spacecraft-model.js","/assets/workbench-v2.js")) {
+            foreach ($asset in @("/assets/archive-replay.js","/assets/realtime-spacecraft-model.js","/assets/live-equipment-model.js","/assets/workbench-v2.js","/assets/spacecraft-studio.css")) {
               $response=Invoke-WebRequest ("http://127.0.0.1:18765"+$asset) -TimeoutSec 10
               if ($response.StatusCode -ne 200 -or $response.Content.Length -lt 100) { throw "Required R1.3 device/replay asset unavailable: $asset" }
             }
