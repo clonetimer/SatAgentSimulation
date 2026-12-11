@@ -251,6 +251,7 @@ if (canvas && status) {
       flowPhases:Object.fromEntries(links.keys().map(id=>[id,flowPhase[id]||0])),
       observed:Object.fromEntries(links.entries().map(([id,link])=>[id,link.observed])),
       active:Object.fromEntries(links.entries().map(([id,link])=>[id,Boolean(link.flowActive)])),
+      values:Object.fromEntries(links.entries().map(([id,link])=>[id,link.value??null])),
       streamTimes:Object.fromEntries(Object.entries(streamClock).map(([id,clock])=>[id,clock?.time??null])),
     };
   }
