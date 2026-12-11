@@ -686,6 +686,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         "mission_mode": "standby",
         "battery_heater_setpoint_k": 286.0,
         "battery_heater_power_w": 12.0,
+        "battery_heater_control_mode": "off",
+        "heater_initial_on": False,
     })
     runtime = UnifiedPersistentRuntime(config)
     runtime.prepare()
