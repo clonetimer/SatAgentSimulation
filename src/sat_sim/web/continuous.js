@@ -832,6 +832,24 @@
       });
       host.dataset.bound = 'true';
     }
+    const topology = document.getElementById('continuousMechanismTopology');
+    if (topology && !topology.dataset.bound) {
+      const activate = target => {
+        const node = target.closest('[data-device-id]');
+        if (node && topology.contains(node)) { state.selectedMechanismDevice = node.dataset.deviceId; state.selectedMechanismLink = null; renderOperationalDeviceModel(); return true; }
+        const link = target.closest('[data-link-id]');
+        if (link && topology.contains(link)) { state.selectedMechanismLink = link.dataset.linkId; renderOperationalDeviceModel(); return true; }
+        return false;
+      };
+      topology.addEventListener('click', event => { activate(event.target); });
+      topology.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const target = event.target.closest('[data-device-id],[data-link-id]');
+        if (!target || !topology.contains(target)) return;
+        event.preventDefault(); activate(target);
+      });
+      topology.dataset.bound = 'true';
+    }
     const frames = {eps:state.epsFrame,adcs:state.adcsFrame,comm:state.commFrame,thermal:state.thermalFrame};
     const frameFor = key => frames[key] && frames[key].quality === 'GOOD' && frames[key].session_id === state.selectedId ? frames[key] : null;
     const selected = operationalDevices.find(item => item.id === state.selectedMechanismDevice) || operationalDevices[0];
@@ -910,12 +928,13 @@
       element.classList.toggle('is-observed',observed);
       element.classList.toggle('is-selected',state.selectedMechanismLink === linkId);
       element.setAttribute('aria-label',observed ? linkId + ' 已观测' : linkId + ' 不可用');
+      element.setAttribute('aria-pressed',String(state.selectedMechanismLink === linkId));
     });
     const nodeMap = {battery:'mechanismNodeBattery',solar:'mechanismNodeSolar',pdu:'mechanismNodeBus',
       adcs:'mechanismNodeAdcs',payload:'mechanismNodePayload',comm:'mechanismNodeComm',thermal:'mechanismNodeThermal'};
     Object.entries(nodeMap).forEach(([deviceId,elementId]) => {
       const element = document.getElementById(elementId);
-      if (element) element.classList.toggle('is-selected',state.selectedMechanismDevice === deviceId);
+      if (element) { element.classList.toggle('is-selected',state.selectedMechanismDevice === deviceId); element.setAttribute('aria-pressed',String(state.selectedMechanismDevice === deviceId)); }
     });
   }
   function renderCrossSubsystemModel() {
