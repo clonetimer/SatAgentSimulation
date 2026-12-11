@@ -12,9 +12,14 @@ function simulationFrameDelta(previous, incoming) {
   }
   const next={sourceKey:incoming.session_id+'|'+incoming.stream,
     sequence:incoming.sequence,time:incoming.sim_time_s};
+  // Late/duplicate polls must not rewind the accepted clock baseline.
+  // A new session or stream starts from its own first frame.
+  if (previous && previous.sourceKey===next.sourceKey
+      && (incoming.sequence<=previous.sequence || incoming.sim_time_s<=previous.time)) {
+    return {delta:0,next:previous};
+  }
   const continuous=previous && previous.sourceKey===next.sourceKey
     && incoming.sequence===previous.sequence+1
-    && incoming.sim_time_s>previous.time
     && !incoming.sequence_gap_before;
   return {delta:continuous ? incoming.sim_time_s-previous.time : 0, next};
 }
