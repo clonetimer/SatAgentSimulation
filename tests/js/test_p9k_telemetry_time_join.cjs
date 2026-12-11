@@ -128,7 +128,7 @@ const htmlSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/i
 const continuousCssSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.css'), 'utf8');
 const threeModelSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/realtime-spacecraft-model.js'), 'utf8');
 const clockStart=threeModelSource.indexOf('function simulationFrameDelta(');
-const clockEnd=threeModelSource.indexOf('\nfunction ',clockStart+10);
+const clockEnd=threeModelSource.indexOf('\nconst canvas =',clockStart+10);
 assert.ok(clockStart>=0 && clockEnd>clockStart,'simulation clock helper must be standalone');
 const clockContext=vm.createContext({});
 vm.runInContext(threeModelSource.slice(clockStart,clockEnd)+'\nglobalThis.simulationFrameDelta=simulationFrameDelta;',clockContext);
