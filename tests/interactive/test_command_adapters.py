@@ -201,6 +201,50 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
         runtime.finalize()
 
 
+
+@pytest.mark.parametrize("branch", ("payload", "comm"))
+def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) -> None:
+    """A/B/A actual Basilisk power-node evidence, not only PDU command ACK."""
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(2.5), values={
+        "mission_mode": "observation",
+        "initial_soc": 0.9,
+        "pdu_branch_power_limits_w": {branch: 100.0},
+    }))
+    runtime.prepare()
+    try:
+        baseline = runtime.advance_to(0.5)[-1]
+        key = f"eps.branch.{branch}_power_w"
+        requested_key = f"eps.pdu.{branch}_requested_power_w"
+        delivered_key = f"eps.pdu.{branch}_delivered_power_w"
+        assert baseline[requested_key] > 0.0, (branch, baseline[requested_key])
+        assert baseline[key] > 0.0
+        assert baseline[delivered_key] == pytest.approx(baseline[requested_key])
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": branch, "limit_w": 0.0}, f"{branch}-limit-zero",
+        ))
+        limited = runtime.advance_to(1.0)[-1]
+        assert limited[f"eps.pdu.{branch}_limit_w"] == pytest.approx(0.0)
+        assert limited[requested_key] > 0.0
+        assert limited[delivered_key] == pytest.approx(0.0, abs=1e-9)
+        assert limited[key] == pytest.approx(0.0, abs=1e-9)
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": branch, "limit_w": 100.0}, f"{branch}-limit-restore",
+        ))
+        restored = runtime.advance_to(1.5)[-1]
+        assert restored[f"eps.pdu.{branch}_limit_w"] == pytest.approx(100.0)
+        assert restored[delivered_key] == pytest.approx(restored[requested_key])
+        assert restored[key] > 0.0
+        assert restored[key] == pytest.approx(baseline[key], rel=0.25)
+    finally:
+        runtime.finalize()
+
+
 def test_data_generation_command_is_a_single_segment_request() -> None:
     runtime = UnifiedPersistentRuntime(_config(1.5))
     runtime.prepare()
