@@ -189,6 +189,9 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(threeModelSource, /comm\.downlink_bps/);
   assert.match(threeModelSource, /eps\.branch\.adcs_power_w/);
   assert.match(threeModelSource, /link\.observed/);
+  assert.match(threeModelSource, /link\.flowActive=link\.observed/);
+  assert.match(threeModelSource, /Math\.abs\(value\)>1e-9/);
+  assert.match(threeModelSource, /prefers-reduced-motion/);
   assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
   assert.match(htmlSource, /mechanismLinkCommDownlink/);
   assert.match(continuousSource, /topologyLinks/);
