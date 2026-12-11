@@ -693,6 +693,7 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["thermal.heater.max_power_w"] == pytest.approx(12.0)
         assert baseline["thermal.heater.setpoint_k"] == pytest.approx(286.0)
+        assert baseline["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "on"}, "heater-on",
@@ -701,6 +702,9 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         assert enabled["thermal.heater.heater_on"] is True
         assert enabled["thermal.heater.power_w"] > 0.0
         assert enabled["thermal.heater.delivered_heat_w"] > 0.0
+        assert enabled["eps.loads.heater_power_w"] > 0.0
+        assert enabled["eps.branch.heater_power_w"] > 0.0
+        assert enabled["thermal.battery.heater_heat_w"] > 0.0
 
         runtime.apply_command(_command(
             "thermal.heater.parameters.set", "whole_spacecraft",
@@ -712,6 +716,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         assert configured["thermal.heater.max_power_w"] == pytest.approx(6.0)
         assert configured["thermal.heater.power_w"] == pytest.approx(6.0)
         assert configured["thermal.heater.delivered_heat_w"] == pytest.approx(5.7)
+        assert configured["eps.branch.heater_power_w"] == pytest.approx(6.0)
+        assert configured["thermal.battery.heater_heat_w"] > 0.0
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "off"}, "heater-off",
@@ -719,6 +725,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         disabled = runtime.advance_to(2.0)[-1]
         assert disabled["thermal.heater.heater_on"] is False
         assert disabled["thermal.heater.power_w"] == pytest.approx(0.0)
+        assert disabled["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert disabled["thermal.battery.heater_heat_w"] == pytest.approx(0.0, abs=1e-9)
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"}, "heater-auto",
