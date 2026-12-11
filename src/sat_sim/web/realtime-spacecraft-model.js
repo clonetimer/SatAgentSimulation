@@ -194,8 +194,8 @@ if (canvas && status) {
     applyVisualState();status.textContent=Object.values(snapshot).some(x=>x?.quality==='GOOD')?'原生遥测已驱动':'等待 GOOD 原生遥测';
     dirty=true;draw();
   }
-  function selectDevice(id){update({selectedDevice:id});}
-  function selectLink(id){update({selectedLink:id});}
+  function selectDevice(id){if(!deviceNodes[id])return;window.dispatchEvent(new CustomEvent('satellite-device-select',{detail:{deviceId:id}}));}
+  function selectLink(id){if(!links.has(id))return;window.dispatchEvent(new CustomEvent('satellite-mechanism-link-select',{detail:{linkId:id}}));}
   function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
   window.SatRealtimeSpacecraftModel={update,selectDevice,selectLink,stop};
   resize();start();
