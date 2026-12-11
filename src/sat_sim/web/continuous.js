@@ -850,6 +850,20 @@
       });
       topology.dataset.bound = 'true';
     }
+    const threeCanvas = document.getElementById('realtimeSpacecraftCanvas');
+    if (threeCanvas && !threeCanvas.dataset.selectionBound) {
+      window.addEventListener('satellite-device-select', event => {
+        const id = event.detail?.deviceId;
+        if (!operationalDevices.some(device => device.id === id)) return;
+        state.selectedMechanismDevice = id; state.selectedMechanismLink = null; renderOperationalDeviceModel();
+      });
+      window.addEventListener('satellite-mechanism-link-select', event => {
+        const id = ({solar:'solar-output',adcs:'bus-adcs',payload:'bus-payload',comm:'bus-comm',thermal:'bus-heater',downlink:'comm-rate'})[event.detail?.linkId];
+        if (!id) return;
+        state.selectedMechanismLink = id; renderOperationalDeviceModel();
+      });
+      threeCanvas.dataset.selectionBound = 'true';
+    }
     const frames = {eps:state.epsFrame,adcs:state.adcsFrame,comm:state.commFrame,thermal:state.thermalFrame};
     const selectedThreeLink = ({'solar-output':'solar','bus-adcs':'adcs','bus-payload':'payload','bus-comm':'comm','bus-heater':'thermal','comm-rate':'downlink','payload-data':'downlink','battery-heat':'thermal'})[state.selectedMechanismLink] || null;
     window.SatRealtimeSpacecraftModel?.update({
