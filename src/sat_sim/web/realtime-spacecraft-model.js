@@ -231,6 +231,15 @@ if (canvas && status) {
   function selectDevice(id){if(!deviceNodes[id])return;window.dispatchEvent(new CustomEvent('satellite-device-select',{detail:{deviceId:id}}));}
   function selectLink(id){if(!links.has(id))return;window.dispatchEvent(new CustomEvent('satellite-mechanism-link-select',{detail:{linkId:id}}));}
   function stop(){for(const key of Object.keys(streamClock))streamClock[key]=null;}
-  window.SatRealtimeSpacecraftModel={update,selectDevice,selectLink,stop};
+  function diagnostics() {
+    return {
+      wheelAngles:wheelRotors.map(wheel=>wheel.rotation.z),
+      flowPhases:Object.fromEntries(links.keys().map(id=>[id,flowPhase[id]||0])),
+      observed:Object.fromEntries(links.entries().map(([id,link])=>[id,link.observed])),
+      active:Object.fromEntries(links.entries().map(([id,link])=>[id,Boolean(link.flowActive)])),
+      streamTimes:Object.fromEntries(Object.entries(streamClock).map(([id,clock])=>[id,clock?.time??null])),
+    };
+  }
+  window.SatRealtimeSpacecraftModel={update,selectDevice,selectLink,stop,diagnostics};
   resize();
 }
