@@ -52,6 +52,23 @@ def test_continuous_default_half_second_period_uses_real_aligned_native_samples(
         assert len(times) >= 6
         assert all(abs(value/.5 - round(value/.5)) < 1e-9 for value in times)
         assert [b-a for a,b in zip(times,times[1:])] == pytest.approx([.5]*(len(times)-1))
+        # Resume the same native Basilisk owner, pause at a quantum boundary,
+        # then step exactly one quantum and verify the published simulation clock.
+        resumed = client.post('/interactive/sessions/aligned-native/control', json={'action':'resume'})
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()['state'] == 'RUNNING'
+        paused = client.post('/interactive/sessions/aligned-native/control', json={'action':'pause'})
+        assert paused.status_code == 200, paused.text
+        assert paused.json()['state'] == 'PAUSED'
+        before_step = client.get('/interactive/sessions/aligned-native/telemetry/whole.continuous').json()['frames']
+        before_time = before_step[-1]['sim_time_s']
+        stepped = client.post('/interactive/sessions/aligned-native/control',
+                              json={'action':'step','quanta':1})
+        assert stepped.status_code == 200, stepped.text
+        assert stepped.json()['state'] == 'PAUSED'
+        after_step = client.get('/interactive/sessions/aligned-native/telemetry/whole.continuous').json()['frames']
+        assert after_step[-1]['sim_time_s'] == pytest.approx(before_time + .5)
+        assert all(b['sim_time_s'] > a['sim_time_s'] for a,b in zip(after_step,after_step[1:]))
         assert client.post('/interactive/sessions/aligned-native/control', json={'action':'stop'}).status_code == 200
         assert session.wait(timeout_s=15.)
         from sat_sim.interactive.continuous_source_audit import audit_telemetry_sampling
