@@ -396,6 +396,9 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             link_button.click()
             assert link_button.get_attribute('aria-pressed') == 'true'
             assert 'is-selected' in page.locator('#mechanismLinkCommDownlink').get_attribute('class').split()
+            page.locator('#mechanismLinkBusAdcs').focus()
+            page.locator('#mechanismLinkBusAdcs').press('Enter')
+            assert page.locator('#mechanismLinkBusAdcs').get_attribute('aria-pressed') == 'true'
             page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
             assert 'is-selected' in page.locator('#mechanismNodeAdcs').get_attribute('class').split()
