@@ -140,9 +140,9 @@ if (canvas && status) {
     }
     for(const [id,link] of links) {
       link.line.material.opacity=link.observed?0.48:0.08;
-      link.line.material.color.set(link.id===selectedLink?0xffd16a:link.color);
+      link.line.material.color.set(id===selectedLink?0xffd16a:link.color);
       link.particle.visible=link.observed;
-      link.particle.material.color.set(link.id===selectedLink?0xffd16a:link.color);
+      link.particle.material.color.set(id===selectedLink?0xffd16a:link.color);
       link.line.material.needsUpdate=true;
     }
   }
