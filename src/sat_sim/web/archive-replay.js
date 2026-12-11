@@ -253,7 +253,8 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       start.parentElement.before(label);
     }
     let frames=[],angles=[],flight=null,chart=null,player=null,maneuverPanel=null,maneuverHistory=[];
-    function stop(){clearTimeout(player);player=null;play.textContent='逐帧播放'}
+    let playbackAnchorWallMs=null,playbackAnchorSimTimeS=null;
+    function stop(){clearTimeout(player);player=null;playbackAnchorWallMs=null;playbackAnchorSimTimeS=null;play.textContent='逐帧播放'}
     function clearWindow(){
       stop();flight?.clear();viewport.hidden=true;transport.hidden=true;slider.parentElement.hidden=true;
       slider.removeAttribute('aria-valuetext');
@@ -559,12 +560,25 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     next.onclick=()=>{stop();move(Number(slider.value)+1)};
     play.onclick=()=>{
       if(player){stop();return}
+      if(frames.length<2)return;
       if(Number(slider.value)===frames.length-1)move(0);
+      const startIndex=Number(slider.value);
+      playbackAnchorWallMs=performance.now();
+      playbackAnchorSimTimeS=frames[startIndex].sim_time_s;
       play.textContent='暂停播放';
       function tick(){
         const i=Number(slider.value);
         if(i>=frames.length-1){stop();return}
-        player=setTimeout(()=>{move(i+1);tick()},Math.max(100,(frames[i+1].sim_time_s-frames[i].sim_time_s)*1000));
+        const nextTime=frames[i+1].sim_time_s;
+        const currentTime=frames[i].sim_time_s;
+        if(!Number.isFinite(nextTime)||!Number.isFinite(currentTime)||nextTime<=currentTime){
+          stop();status.textContent='回放时间轴无效：原始仿真时间必须严格递增。';return;
+        }
+        // Anchor every frame to the original simulation clock. Scheduling
+        // against the previous callback would accumulate timer/render drift.
+        const targetWallMs=playbackAnchorWallMs+(nextTime-playbackAnchorSimTimeS)*1000;
+        const delayMs=Math.max(0,targetWallMs-performance.now());
+        player=setTimeout(()=>{player=null;move(i+1);tick()},delayMs);
       }
       tick();
     };
