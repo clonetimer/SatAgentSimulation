@@ -43,7 +43,7 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     host.append(el);labels.push(el);return el;
   };
   const readout=document.createElement('div');readout.className='live-equipment-readout';host.append(readout);
-  let rotor=null, lastTime=null, lastSpeed=null, arrows=[];
+  let rotor=null, lastTime=null, lastSpeed=null, gyroArrows=[],accelArrows=[];
   if(objectId==='component.reaction_wheel'){
     // A physical reaction-wheel assembly: mounting feet, motor can, stator,
     // bearing stack, shaft, flywheel disk, machined rim and six rotor spokes.
@@ -95,8 +95,11 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     for(let i=0;i<6;i++)mesh(new THREE.BoxGeometry(.06,.16,.08),gold,root,[1.42,.22,-.32+i*.13]);
     const axes=[['X',[1,0,0],0xff9d7a],['Y',[0,1,0],0x93ddba],['Z',[0,0,1],0x8dbdf7]];
     for(const [name,dir,color] of axes){
-      const arrow=new THREE.ArrowHelper(new THREE.Vector3(...dir),new THREE.Vector3(0,.58,0),1.05,color,.18,.09);
-      root.add(arrow);arrows.push({arrow,dir,color});
+      const gyroArrow=new THREE.ArrowHelper(new THREE.Vector3(...dir),new THREE.Vector3(0,.58,0),.35,color,.13,.07);
+      const accelArrow=new THREE.ArrowHelper(new THREE.Vector3(...dir),new THREE.Vector3(0,.36,0),.35,color,.10,.055);
+      root.add(gyroArrow,accelArrow);
+      gyroArrows.push({arrow:gyroArrow,dir,color});
+      accelArrows.push({arrow:accelArrow,dir,color});
       label(name+' 轴',[68,25+axes.findIndex(a=>a[0]===name)*10],'#'+color.toString(16).padStart(6,'0'));
     }
     readout.innerHTML='<strong>IMU 原生测量</strong><span data-gyro>角速度：等待 GOOD 遥测</span><span data-accel>加速度：等待 GOOD 遥测</span>';
@@ -123,15 +126,24 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     }else{
       const gyro=['x','y','z'].map(axis=>values['adcs.imu.gyro_'+axis+'_rad_s']);
       const accel=['x','y','z'].map(axis=>values['adcs.imu.accel_'+axis+'_m_s2']);
+      const updateAxisArrows=(items,components,gain)=>{
+        items.forEach(({arrow,dir},i)=>{
+          const value=components[i];
+          if(!Number.isFinite(value)){arrow.visible=false;return}
+          arrow.visible=true;
+          const sign=value<0?-1:1;
+          arrow.setDirection(new THREE.Vector3(...dir).multiplyScalar(sign));
+          arrow.setLength(.22+Math.min(1.05,Math.abs(value)*gain),.12,.065);
+        });
+      };
       if(gyro.every(Number.isFinite)){
         readout.querySelector('[data-gyro]').textContent='角速度 XYZ：'+gyro.map(v=>v.toFixed(4)).join(' / ')+' rad/s';
-        arrows.forEach(({arrow,dir},i)=>{
-          const vector=new THREE.Vector3(...gyro);
-          const magnitude=vector.length();
-          if(magnitude>1e-9){arrow.setDirection(vector.clone().normalize());arrow.setLength(.5+Math.min(1.1,magnitude),.18,.09);}
-        });
+        updateAxisArrows(gyroArrows,gyro,.35);
       }
-      if(accel.every(Number.isFinite))readout.querySelector('[data-accel]').textContent='加速度 XYZ：'+accel.map(v=>v.toFixed(4)).join(' / ')+' m/s²';
+      if(accel.every(Number.isFinite)){
+        readout.querySelector('[data-accel]').textContent='加速度 XYZ：'+accel.map(v=>v.toFixed(4)).join(' / ')+' m/s²';
+        updateAxisArrows(accelArrows,accel,.12);
+      }
     }
     renderer.render(scene,camera);
   }
