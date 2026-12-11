@@ -282,7 +282,7 @@ def test_data_generation_command_is_a_single_segment_request() -> None:
 def test_payload_observation_and_persistent_rate_commands() -> None:
     from dataclasses import replace
 
-    runtime = UnifiedPersistentRuntime(replace(_config(3.0), values={"mission_mode": "standby"}))
+    runtime = UnifiedPersistentRuntime(replace(_config(4.0), values={"mission_mode": "standby"}))
     runtime.prepare()
     try:
         baseline = runtime.advance_to(0.5)[-1]
@@ -295,12 +295,33 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         assert observed["payload.generated_data_bits"] > 0
         assert observed["data.cumulative_admitted_bits"] > baseline["data.cumulative_admitted_bits"]
         assert observed["data.storage_bits"] > baseline["data.storage_bits"]
+        assert observed["eps.branch.payload_power_w"] > 0.0
+
+        runtime.apply_command(_command(
+            "eps.load.set", "subsystem.eps", {"load_id": "payload", "enabled": False}, "payload-unload",
+        ))
+        unloaded = runtime.advance_to(2.0)[-1]
+        assert unloaded["eps.pdu.payload_enabled"] == 0
+        assert unloaded["eps.branch.payload_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["payload.active"] == 0
+        assert unloaded["payload.generated_bps"] == 0
+
+        runtime.apply_command(_command(
+            "eps.load.set", "subsystem.eps", {"load_id": "payload", "enabled": True}, "payload-restore",
+        ))
+        restored = runtime.advance_to(2.5)[-1]
+        assert restored["eps.pdu.payload_enabled"] == 1
+        assert restored["eps.branch.payload_power_w"] > 0.0
+        assert restored["payload.active"] == 1
+        assert restored["payload.generated_bps"] == pytest.approx(350000)
+        assert restored["data.storage_bits"] > unloaded["data.storage_bits"]
+
         runtime.apply_command(_command("comm_data.generate", "subsystem.comm_data", {"bits": 1000}, "one-shot"))
-        runtime.advance_to(2.0)
-        before_stop = runtime.advance_to(2.5)[-1]
+        runtime.advance_to(3.0)
+        before_stop = runtime.advance_to(3.5)[-1]
         assert before_stop["payload.generated_bps"] == pytest.approx(350000)
         runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": False}, "stop"))
-        stopped = runtime.advance_to(3.0)[-1]
+        stopped = runtime.advance_to(4.0)[-1]
         assert stopped["mission.payload_requested"] == stopped["payload.active"] == stopped["payload.generated_bps"] == 0
         assert stopped["data.cumulative_admitted_bits"] == pytest.approx(before_stop["data.cumulative_admitted_bits"])
         assert stopped["data.storage_bits"] == pytest.approx(before_stop["data.storage_bits"])
