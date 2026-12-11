@@ -633,8 +633,13 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       status.textContent = '正在核验归档…';
       try {
         const batches=maneuver?Array.from({length:Math.ceil(fields.length/6)},(_,i)=>fields.slice(i*6,i*6+6)):null;
+        const sceneBatches=scene?selected.streams.flatMap(source=>
+          Array.from({length:Math.ceil(source.fields.length/6)},(_,i)=>({
+            stream:source.stream,fields:source.fields.slice(i*6,(i+1)*6),
+          }))
+        ):null;
         const record=scene
-          ?joinArchiveScene(await Promise.all(selected.streams.map(source=>readFields(source.stream,source.fields))),id,selectedStream.stream_id)
+          ?joinArchiveScene(await Promise.all(sceneBatches.map(batch=>readFields(batch.stream,batch.fields))),id,selectedStream.stream_id)
           :maneuver
             ?joinArchiveScene(await Promise.all(batches.map(batch=>readFields(selectedStream,batch))),id,selectedStream.stream_id)
             :await readFields(selectedStream,fields);
