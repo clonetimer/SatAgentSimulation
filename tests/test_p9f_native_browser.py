@@ -816,7 +816,6 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                 assert first_dt_s > 0 and second_dt_s > 0
                 slider.evaluate("(el) => { el.value = '0'; el.dispatchEvent(new Event('input', {bubbles: true})); }")
                 play = replay.locator("[data-scene-play]")
-                import time
                 play_started = time.perf_counter()
                 play.click()
                 page.wait_for_function(
