@@ -271,3 +271,12 @@
 - 已将场景必需字段收敛为 `archiveOrbitFields` 与 `attitudeQuaternion` 两组；各自可从 catalog 的不同 stream 获取并按原始仿真时间合并。eclipse 和地面链路字段缺失时不阻止场景回放，现有渲染逻辑将其作为可选覆盖层处理。
 - 未降低核心场景证据要求：轨道位置、姿态四元数、原始帧和仿真时间仍为必需；无共同原始时间样本仍明确失败。
 - 修复提交：`bb079a44166931a26b9925b15b955e1eb9f8a01f`。需重新执行真实 Chromium E2E，确认 scene option 出现并验证播放时钟。
+
+
+### 专项 B 第六轮：归档 API 六字段请求上限（2026-12-11 11:55 UTC）
+- 第五轮真实 Chromium 复测已使 scene option 出现并进入场景读取；新失败从“缺少 session_id”响应中暴露为归档 API 错误响应。
+- 检查 `src/sat_sim/interactive/api.py` 确认：`telemetry-history` API 对每次请求严格限制最多 6 个字段（`HISTORY_INVALID_FIELDS`）。轨道位置 3 项与姿态四元数 4 项虽来自同一 `whole.orbit` 流，合并后一次请求包含 7 项，触发 422。
+- 已修正为按每个源流将字段再次切分成不超过 6 项的请求批次，然后按完全相同的原始仿真时间合并各响应；不插值、不补帧，且保持 API 原有字段上限。
+- 真实 Chromium E2E 增加失败响应诊断（HTTP 状态、URL、JSON body），避免将 API 错误误报为缺少响应字段。
+- 修复提交：`12757ebe223bed88b8c7cdcea3271f208f04fd26`；诊断测试提交：`882aa0b07ff7085e0d4d86f68d6a59a40598aa63`。
+- 最新提交需重新运行真实 Three-mode E2E 与完整 CI；专项 B 仍未 PASS。
