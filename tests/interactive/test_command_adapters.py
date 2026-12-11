@@ -1999,7 +1999,7 @@ def test_transmitter_rf_power_changes_both_station_paths_and_bus_load():
         assert comm_restored["comm.downlink_rate_bps"] > 0.0
 
         runtime.apply_command(_command("comm_data.transmitter.mode.set", "whole_spacecraft", {"mode": "off"}))
-        stopped = runtime.advance_to(4.0)[-1]
+        stopped = runtime.advance_to(5.0)[-1]
         assert stopped[configured] == 5.0 and stopped[actual] == stopped[rate] == 0.0
     finally:
         runtime.finalize()
