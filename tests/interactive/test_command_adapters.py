@@ -2291,3 +2291,59 @@ def test_remote_shedding_order_changes_branch_permits_with_the_installed_soc_lad
         assert restored["eps.power_sink.demand_w"] == 7
     finally:
         runtime.finalize()
+
+
+
+def test_r13_battery_heater_has_measurable_long_horizon_temperature_response() -> None:
+    """Compare matched native runs; heater power must change the battery's real temperature."""
+    from dataclasses import replace
+
+    def run_case(*, heater_enabled: bool):
+        config = replace(_config(600.0), sample_s=0.5, values={
+            "mission_mode": "standby",
+            "initial_soc": 0.9,
+            "initial_battery_temp_k": 270.0,
+            "battery_heater_setpoint_k": 286.0,
+            "battery_heater_power_w": 12.0,
+            "battery_heater_control_mode": "off",
+            "heater_initial_on": False,
+        })
+        runtime = UnifiedPersistentRuntime(config)
+        runtime.prepare()
+        try:
+            baseline = runtime.advance_to(0.5)[-1]
+            if heater_enabled:
+                runtime.apply_command(_command(
+                    "thermal.heater.control.set", "whole_spacecraft",
+                    {"mode": "on"}, "long-horizon-heater-on",
+                ))
+            rows = runtime.advance_to(600.0)
+            final = rows[-1]
+            # The source is the native battery-node heat bridge. Integrate its
+            # measured thermal power over the native 0.5 s telemetry cadence.
+            deposited_energy_j = sum(
+                max(0.0, float(row.get("thermal.battery.heater_heat_w", 0.0))) * 0.5
+                for row in rows
+            )
+            return baseline, final, deposited_energy_j
+        finally:
+            if runtime.current_time_s > 0.0:
+                runtime.finalize()
+            else:
+                runtime.abort()
+
+    off_baseline, off_final, off_energy_j = run_case(heater_enabled=False)
+    on_baseline, on_final, on_energy_j = run_case(heater_enabled=True)
+
+    temperature = "thermal.battery_temp_k"
+    assert off_baseline[temperature] == pytest.approx(on_baseline[temperature], abs=1e-6)
+    assert off_final["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+    assert off_final["thermal.battery.heater_heat_w"] == pytest.approx(0.0, abs=1e-9)
+    assert off_energy_j == pytest.approx(0.0, abs=1e-6)
+
+    assert on_final["eps.branch.heater_power_w"] > 0.0
+    assert on_final["thermal.battery.heater_heat_w"] > 0.0
+    assert on_energy_j > 5_000.0
+    # Matched initial state and same native model/environment isolate the
+    # heater contribution; a positive instantaneous input alone is insufficient.
+    assert on_final[temperature] > off_final[temperature] + 0.25
