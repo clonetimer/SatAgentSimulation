@@ -191,7 +191,13 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(threeModelSource, /link\.observed/);
   assert.match(threeModelSource, /link\.flowActive=link\.observed/);
   assert.match(threeModelSource, /Math\.abs\(value\)>1e-9/);
-  assert.match(threeModelSource, /prefers-reduced-motion/);
+  assert.match(threeModelSource, /function advanceFromFrame/);
+  assert.match(threeModelSource, /incoming\.sim_time_s>previous\.time/);
+  assert.match(threeModelSource, /incoming\.sequence===previous\.sequence\+1/);
+  assert.match(threeModelSource, /!incoming\.sequence_gap_before/);
+  assert.match(threeModelSource, /wheel\.rotation\.y\+=speed\*dt/);
+  assert.doesNotMatch(threeModelSource, /function animate\(now\)/);
+  assert.doesNotMatch(threeModelSource, /requestAnimationFrame\(animate\)/);
   assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
   assert.match(htmlSource, /mechanismLinkCommDownlink/);
   assert.match(continuousSource, /topologyLinks/);
