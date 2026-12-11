@@ -865,12 +865,12 @@
       threeCanvas.dataset.selectionBound = 'true';
     }
     const frames = {eps:state.epsFrame,adcs:state.adcsFrame,comm:state.commFrame,thermal:state.thermalFrame};
+    const frameFor = key => frames[key] && frames[key].quality === 'GOOD' && frames[key].session_id === state.selectedId ? frames[key] : null;
     const selectedThreeLink = ({'solar-output':'solar','bus-adcs':'adcs','bus-payload':'payload','bus-comm':'comm','bus-heater':'thermal','comm-rate':'downlink','payload-data':'downlink','battery-heat':'thermal'})[state.selectedMechanismLink] || null;
     window.SatRealtimeSpacecraftModel?.update({
-      eps:frames.eps, adcs:frames.adcs, comm:frames.comm, thermal:frames.thermal,
+      eps:frameFor('eps'), adcs:frameFor('adcs'), comm:frameFor('comm'), thermal:frameFor('thermal'),
       selectedDevice:state.selectedMechanismDevice, selectedLink:selectedThreeLink,
     });
-    const frameFor = key => frames[key] && frames[key].quality === 'GOOD' && frames[key].session_id === state.selectedId ? frames[key] : null;
     const selected = operationalDevices.find(item => item.id === state.selectedMechanismDevice) || operationalDevices[0];
     state.selectedMechanismDevice = selected.id;
     host.replaceChildren();
