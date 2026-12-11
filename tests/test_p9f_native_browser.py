@@ -816,7 +816,9 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                     slider.focus()
                     slider.press("End")
                     last = record["frames"][-1]
-                    expect(replay.locator("pre")).to_contain_text("#" + str(last["sequence"]))
+                    expect(replay.locator(".archive-scene-transport output")).to_contain_text(
+                        "#" + str(last["sequence"])
+                    )
                     assert len(record["frames"]) >= 3
                     # Measure actual Chromium playback against adjacent original
                     # simulation timestamps, not a fabricated or interpolated clock.
