@@ -167,6 +167,8 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
         requested = baseline["eps.pdu.adcs_requested_power_w"]
         assert requested > 0.0
         assert baseline["eps.pdu.adcs_delivered_power_w"] == pytest.approx(requested)
+        actual_baseline = baseline["eps.branch.adcs_power_w"]
+        assert actual_baseline > 0.0
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
@@ -180,6 +182,8 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
         assert limited["eps.pdu.adcs_limited_power_w"] == pytest.approx(
             limited["eps.pdu.adcs_requested_power_w"]
         )
+        assert limited["eps.branch.adcs_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert limited["eps.branch.adcs_power_w"] < actual_baseline
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
@@ -191,6 +195,8 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
             restored["eps.pdu.adcs_requested_power_w"]
         )
         assert restored["eps.pdu.adcs_limited_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert restored["eps.branch.adcs_power_w"] > 0.0
+        assert restored["eps.branch.adcs_power_w"] == pytest.approx(actual_baseline, rel=0.25)
     finally:
         runtime.finalize()
 
