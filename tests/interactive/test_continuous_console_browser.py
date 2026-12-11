@@ -416,6 +416,37 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
             page.evaluate("window.SatRealtimeSpacecraftModel.selectLink('downlink')")
             assert page.locator("#continuousDeviceModelLinks [data-link-id='comm-rate']").get_attribute('aria-pressed') == 'true'
+            # Browser-level deterministic model probe; these injected frames are
+            # test fixtures, not claims about the native Basilisk physical run.
+            motion = page.evaluate("""() => {
+                const model=window.SatRealtimeSpacecraftModel;
+                const frame=(seq,t,quality='GOOD',speed=2,power=20)=>({
+                  quality,session_id:'r13-browser-probe',stream:'whole.adcs',
+                  sequence:seq,sim_time_s:t,
+                  values:{'adcs.rw.measured_speed_rad_s_0':speed}
+                });
+                const eps=(seq,t,power)=>({
+                  quality:'GOOD',session_id:'r13-browser-probe',stream:'whole.eps',
+                  sequence:seq,sim_time_s:t,
+                  values:{'eps.branch.adcs_power_w':power}
+                });
+                model.update({adcs:frame(0,0),eps:eps(0,0,20)});
+                const initial=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const stepped=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const paused=model.diagnostics();
+                model.update({adcs:frame(2,1,'INVALID'),eps:eps(2,1,0)});
+                const invalid=model.diagnostics();
+                model.update({adcs:null,eps:null,comm:null,thermal:null});
+                return {initial,stepped,paused,invalid};
+            }""")
+            assert abs(motion['stepped']['wheelAngles'][0] - motion['initial']['wheelAngles'][0] - 1.0) < 1e-6
+            assert motion['paused']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stepped']['flowPhases']['adcs'] > motion['initial']['flowPhases']['adcs']
+            assert motion['paused']['flowPhases']['adcs'] == motion['stepped']['flowPhases']['adcs']
+            assert motion['invalid']['wheelAngles'] == motion['paused']['wheelAngles']
+            assert motion['invalid']['active']['adcs'] is False
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()
