@@ -74,6 +74,15 @@ jobs:
           $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $parts[0]) { throw "Portable package SHA-256 mismatch." }
           "SHA256 PASS $($parts[1]) $actual"
+      - name: Publish portable EXE to the existing R1.3 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: satagent-r1.3-20261211
+          target_commitish: ce341699427bd576f5145f14f36064358a328294
+          files: |
+            dist/r1.3-windows/*windows-x64-portable.zip
+            dist/r1.3-windows/SHA256SUMS.txt
+          fail_on_unmatched_files: true
       - name: Upload portable EXE build artifact
         uses: actions/upload-artifact@v4
         with:
