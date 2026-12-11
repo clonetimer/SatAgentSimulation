@@ -152,3 +152,13 @@ body[data-active-view="continuous"] .sidebar-capabilities { display: none; }
 #continuousMechanismTopology [data-link-id] { pointer-events: stroke; }
 #continuousMechanismTopology [data-device-id]:focus-visible > rect, #continuousMechanismTopology [data-link-id]:focus-visible { stroke: #ffe08a; stroke-width: 4; filter: drop-shadow(0 0 5px rgba(255,224,138,.75)); }
 #continuousMechanismTopology .mechanism-link.is-observed { pointer-events: stroke; }
+/* Three.js product-style spacecraft viewport. */
+.continuous-3d-model { margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #071321; color: #e7f1fb; box-shadow: 0 12px 28px rgba(0,0,0,.18); }
+.continuous-3d-model-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; background:linear-gradient(100deg,#10243a,#183653 58%,#10243a); border-bottom:1px solid rgba(143,183,218,.2); }
+.continuous-3d-model-heading strong { font-size:13px; letter-spacing:.04em; }
+.continuous-3d-model-viewport { position:relative; height:clamp(260px,38vw,430px); min-height:240px; background:radial-gradient(ellipse at 50% 46%,#183a58 0%,#0a1b2d 56%,#06111d 100%); }
+#realtimeSpacecraftCanvas { display:block; width:100%; height:100%; touch-action:none; outline:none; }
+#realtimeSpacecraftCanvas:focus-visible { outline:2px solid #7bc9f3; outline-offset:-3px; }
+.continuous-3d-model-hint { position:absolute; left:12px; bottom:10px; padding:5px 9px; border:1px solid rgba(157,196,226,.22); border-radius:6px; color:#b8d0e4; background:rgba(4,14,25,.68); font-size:10px; pointer-events:none; }
+@media(max-width:600px){.continuous-3d-model-viewport{height:260px}.continuous-3d-model-heading{padding:9px 11px}}
+@media(prefers-reduced-motion:reduce){.continuous-3d-model{scroll-behavior:auto}}
