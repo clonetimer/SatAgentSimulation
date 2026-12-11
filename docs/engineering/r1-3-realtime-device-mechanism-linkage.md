@@ -180,3 +180,15 @@
 - 扩展现有 `test_payload_observation_and_persistent_rate_commands`：在待机基线启动 350 kbit/s 载荷观测，确认实际 `eps.branch.payload_power_w`、`payload.active`、`payload.generated_bps` 和数据存储均为有效值。
 - 通过原生 `eps.load.set` 关闭 payload 负载，验证 PDU 使能为 0、实际 PowerNode 支路功率为 0、载荷活动和数据生成率停止；重新使能后，验证支路功率恢复、载荷活动恢复、生成率回到 350 kbit/s，存储数据继续增长。
 - 这是已安装原生负载开关下的功能链路 A/B/A；不将未安装的 comm limiter 扩展为可遥控能力。通信支路另用真实地面站和 `comm_data.downlink.set` 做负载卸载/恢复。
+
+
+## 热控加热器—PDU 支路—实际热输入验收（2026-12-11）
+
+- 扩展 `test_thermal_heater_commands_change_native_model_and_report_actual_telemetry`，在明确配置电池加热器功率与设定温度的原生工况下，分别检查待机基线、强制开启、功率参数调整和关闭。
+- 正常基线要求 `eps.branch.heater_power_w=0`；加热开启时要求 `eps.loads.heater_power_w`、实际 PDU PowerNode 支路 `eps.branch.heater_power_w` 和 `thermal.battery.heater_heat_w` 均为正；调整到 6 W 后要求支路实际功率为 6 W 且实际热输入为正；关闭后要求实际支路功率和电池加热输入归零。
+- 该测试建立电气支路功率与热节点实际输入的原生测量对应关系；它尚未以长时间热惯性响应证明电池温度变化幅度，温度动态趋势仍作为后续专门验收项。
+
+## 通信测试时间轴修复（2026-12-11）
+
+- `test_transmitter_rf_power_changes_both_station_paths_and_bus_load` 已扩展通信卸载/恢复阶段，原有最后一个 transmitter-off 采样仍使用 4.0 s，早于 4.5 s 的恢复采样，导致 `advance_to` 拒绝非递增时间。
+- 已将最后采样改为 5.0 s，保持 `_config(7.0)` 时长范围内的严格递增仿真时间；未改变通信模型或放宽时间校验。
