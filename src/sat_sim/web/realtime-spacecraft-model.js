@@ -219,6 +219,15 @@ if (canvas && status) {
   function update(next={}) {
     for(const key of ['eps','adcs','comm','thermal']) if(key in next) {
       const incoming=next[key];
+      const previous=streamClock[key];
+      const sameSource=incoming && previous
+        && incoming.session_id+'|'+incoming.stream===previous.sourceKey;
+      // Ignore stale/duplicate GOOD packets entirely: a rejected frame must
+      // not replace the latest displayed value or reactivate a stopped link.
+      if(sameSource && incoming.quality==='GOOD'
+          && Number.isSafeInteger(incoming.sequence)
+          && Number.isFinite(incoming.sim_time_s)
+          && (incoming.sequence<=previous.sequence || incoming.sim_time_s<=previous.time)) continue;
       if(incoming!==snapshot[key])advanceFromFrame(key,incoming);
       snapshot[key]=incoming;
     }
