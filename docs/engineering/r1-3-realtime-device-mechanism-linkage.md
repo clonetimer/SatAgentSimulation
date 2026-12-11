@@ -243,3 +243,23 @@
 - 专项 A 与专项 B 分别 PASS。
 - 专项改动对应的 Static、Unit、Chromium、Native Whole-spacecraft 与 Independent Native Physical Acceptance 全部 PASS。
 - 更新 PR 的历史状态描述和最终验收摘要；之后再转 Ready、合并 main、创建 Release。
+
+
+## R1.3 专项 B 第四轮：跨分系统归档场景流合并（2026-12-11 10:55 UTC）
+
+### 根因
+- 真实浏览器 E2E 已确认 scene 快捷入口创建的整星会话具有独立的 whole.orbit 轨道/姿态遥测，以及来自其他分系统的链路遥测。
+- 原归档场景选择器要求 archiveSceneBatches 中的全部字段必须同时存在于单一 catalog stream。该假设不成立，导致 scene option 不出现，真实回放 transport 无法显示。
+- 这是产品归档读取逻辑的缺陷，不应只通过测试跳过场景回放来关闭专项。
+
+### 修复
+- scene 选项现在按每个字段批次从 telemetry catalog 中分别寻找来源 stream，并按 stream_id 合并请求计划。
+- 归档加载时分别读取原生分系统 stream，只按完全相同的原始 sim_time_s 样本合并；不插值、不补帧、不伪造时间戳。
+- 多流合并仅保留各来源流均存在的原始时间点，若无共同原始样本则明确报错。
+- 回放显示仍以 whole.orbit 作为场景主流，保留原始 sequence 和仿真时间，其他分系统数据只补充对应原始帧 values。
+- 修复提交：8688900be44a3f06b6a7717320e16cff6a6381bc。
+
+### 验收
+- 原有真实 Chromium E2E 对 scene / scene_custom 入口仍要求 scene 选项，并测量 1× 播放、暂停冻结和恢复继续；本轮不再跳过。
+- 最新提交的 Three-mode Browser E2E run 48768128479、Chromium Smoke run 48768128571、Native Whole-spacecraft run 48768128511、Independent Native Physical run 48768128585、Unit run 48768128536 正在执行；Static syntax run 48768128468 已 PASS。
+- 专项 B 尚未判 PASS，须待真实浏览器证据完成后确认。
