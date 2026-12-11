@@ -192,3 +192,5 @@
 
 - `test_transmitter_rf_power_changes_both_station_paths_and_bus_load` 已扩展通信卸载/恢复阶段，原有最后一个 transmitter-off 采样仍使用 4.0 s，早于 4.5 s 的恢复采样，导致 `advance_to` 拒绝非递增时间。
 - 已将最后采样改为 5.0 s，保持 `_config(7.0)` 时长范围内的严格递增仿真时间；未改变通信模型或放宽时间校验。
+
+- 为避免基线温控器自动状态不确定，测试显式设置 `battery_heater_control_mode=off` 和 `heater_initial_on=False`，然后再通过原生命令开启；基线零功率断言因此具有确定前置条件。
