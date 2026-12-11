@@ -280,3 +280,30 @@
 - 真实 Chromium E2E 增加失败响应诊断（HTTP 状态、URL、JSON body），避免将 API 错误误报为缺少响应字段。
 - 修复提交：`12757ebe223bed88b8c7cdcea3271f208f04fd26`；诊断测试提交：`882aa0b07ff7085e0d4d86f68d6a59a40598aa63`。
 - 最新提交需重新运行真实 Three-mode E2E 与完整 CI；专项 B 仍未 PASS。
+
+
+## R1.3 专项 B 最终验收结果（2026-12-11 13:20 UTC）
+
+### 真实 Chromium / Basilisk 证据
+- Workflow：P9-L4 three simulation mode user journeys，run `48790289718`，最终 SUCCESS；genuine-basilisk-three-mode-browser 与 guided-entry-and-dialog 两个 job 均 SUCCESS。
+- Artifact：`p9l4-three-mode-native-browser-evidence`，artifact id `16525284893`；已下载并检查 `scene_custom-bounded/report.json` 与 `scene_custom-continuous/report.json`。
+- 两个场景会话均为 `status=PASS`，Basilisk `2.11.0`，`telemetry_injection=false`，`page_errors=[]`、`console_errors=[]`、`request_failures=[]`。
+- Bounded：whole.orbit 原始归档 41 帧，最后序号 40、仿真时间 20.0 s；首个 0.5 s 仿真间隔的墙钟耗时 0.561149344 s（比值 1.1223）；恢复后下一个 0.5 s 仿真间隔耗时 0.564833679 s（比值 1.1297）；暂停冻结帧索引为 1。
+- Continuous：whole.orbit 原始归档 24 帧，最后序号 23、仿真时间 11.5 s；首个 0.5 s 仿真间隔的墙钟耗时 0.572887043 s（比值 1.1458）；恢复后下一个 0.5 s 仿真间隔耗时 0.575078937 s（比值 1.1502）；暂停冻结帧索引为 1。
+- 两个模式均通过 1× 时间误差门槛（当前 E2E 接受范围为仿真间隔的 0.5–2.5 倍墙钟时间）；播放与恢复均推进到下一原始帧，暂停期间索引保持不变。
+- 场景历史 API 返回 HTTP 200、`exact_original_samples=true`、`interpolated=false`、`decimated=false`；轨道位置和姿态字段来自 whole.orbit，按 API 每请求最多 6 字段分批读取后合并。未注入遥测、未插值、未补帧。
+
+### 最新 head 完整 CI
+- Static Checks：run `48790289927` PASS。
+- Unit Tests：run `48790289747` PASS。
+- Chromium Control-plane Smoke：run `48790289730` PASS。
+- Genuine Three-mode Browser E2E：run `48790289718` PASS。
+- Native Whole-spacecraft：run `48790289710` PASS。
+- Independent Native Physical / Run Bundle：run `48790289945` PASS。
+- 其余关联门禁（P9-C、P9-D、P9-E、P9-G、P9-H、P9-I、P9-M4、single-run creator、agent input consistency、responsive layout）均 PASS。
+
+### 最终结论
+- 专项 A（整星综合 A/B/A）已通过并关闭。
+- 专项 B（归档场景回放时间轴）已通过并关闭。
+- R1.3 技术验收门槛满足，可以进入发布收尾：PR 转 Ready、合并 main、创建正式 Release 并上传产品资产及 SHA-256。
+- 该结论基于本节列明的 GitHub Actions 和归档报告；不代表真实航天器在轨标定或飞行验证。
