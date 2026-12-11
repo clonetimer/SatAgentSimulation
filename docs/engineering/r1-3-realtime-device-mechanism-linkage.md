@@ -137,3 +137,10 @@
 - 时钟基线拒绝旧包之外，Three.js 的设备读数缓存也必须拒绝同源、重复序号或非递增仿真时间的 GOOD 包。否则虽然动画不倒退，显示读数仍可能被迟到包覆盖，造成虚假链路活动。
 - 本轮在 Three.js `update()` 入口增加同源旧包忽略；INVALID/UNAVAILABLE 仍按质量策略清除状态，跨会话由新的源基线处理。
 - 只读诊断接口补充链路读数；Chromium 夹具测试注入旧序号和夸大功率，断言反作用轮角度、功率读数和流时间均不倒退。
+
+
+## 真实 Basilisk 暂停—恢复—单步回归（2026-12-11）
+
+- 在 `tests/test_native_sampling_contract.py` 的真实默认整星持续会话测试中，已覆盖 start → pause → step(6 quanta) → resume → pause → step(1 quantum) → stop。
+- 通过 `/interactive/sessions/{id}/control` 的实际 HTTP 控制端点驱动原生会话，检查 resume 返回 RUNNING、pause/step 返回 PAUSED，单步后 `whole.continuous` 最新 `sim_time_s` 精确增加一个 0.5 s quantum，且遥测时间严格递增。
+- 该测试与 Chromium 测试夹具分层：前者证明原生 Basilisk 会话控制和时间发布；后者证明 Three.js 消费帧时的角位移/粒子相位行为。两者合并构成控制面与视觉消费端的证据，但仍不是硬件在环测试。
