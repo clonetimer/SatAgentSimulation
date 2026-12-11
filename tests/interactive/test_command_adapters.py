@@ -227,13 +227,16 @@ def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) ->
             runtime.apply_command(_command(
                 "comm_data.station.set", "subsystem.comm_data", {"station": 1}, "comm-station",
             ))
-        baseline = runtime.advance_to(0.5)[-1]
+        baseline = runtime.advance_to(1.0 if branch == "comm" else 0.5)[-1]
         key = f"eps.branch.{branch}_power_w"
         requested_key = f"eps.pdu.{branch}_requested_power_w"
         delivered_key = f"eps.pdu.{branch}_delivered_power_w"
         assert baseline[requested_key] > 0.0, (branch, baseline[requested_key])
         assert baseline[key] > 0.0
         assert baseline[delivered_key] == pytest.approx(baseline[requested_key])
+        if branch == "comm":
+            assert baseline["comm.downlink_rate_bps"] > 0.0
+            assert baseline["comm.transmitter.actual_rf_power_w"] > 0.0
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
@@ -244,16 +247,22 @@ def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) ->
         assert limited[requested_key] > 0.0
         assert limited[delivered_key] == pytest.approx(0.0, abs=1e-9)
         assert limited[key] == pytest.approx(0.0, abs=1e-9)
+        if branch == "comm":
+            assert limited["comm.downlink_rate_bps"] == pytest.approx(0.0, abs=1e-9)
+            assert limited["comm.transmitter.actual_rf_power_w"] == pytest.approx(0.0, abs=1e-9)
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
             {"branch": branch, "limit_w": 100.0}, f"{branch}-limit-restore",
         ))
-        restored = runtime.advance_to(1.5)[-1]
+        restored = runtime.advance_to(2.0 if branch == "comm" else 1.5)[-1]
         assert restored[f"eps.pdu.{branch}_limit_w"] == pytest.approx(100.0)
         assert restored[delivered_key] == pytest.approx(restored[requested_key])
         assert restored[key] > 0.0
         assert restored[key] == pytest.approx(baseline[key], rel=0.25)
+        if branch == "comm":
+            assert restored["comm.downlink_rate_bps"] > 0.0
+            assert restored["comm.transmitter.actual_rf_power_w"] > 0.0
     finally:
         runtime.finalize()
 
