@@ -106,7 +106,7 @@ if (canvas && status) {
   for(const [id,label,stream,field,curve,color] of linkSpecs) {
     const line = new THREE.Mesh(new THREE.TubeGeometry(curve,36,0.018,6,false),
       new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.13}));
-    root.add(line);
+    root.add(line); line.userData.linkId=id;
     const particle = addMesh(new THREE.SphereGeometry(0.075,10,8),
       new THREE.MeshBasicMaterial({color,transparent:true,opacity:0.95}),root);
     particle.visible=false;
@@ -122,13 +122,30 @@ if (canvas && status) {
   let selectedDevice='battery',selectedLink=null,drag=null,frame=0,dirty=true,lastTime=0,raf=0;
   const snapshot={eps:null,adcs:null,comm:null,thermal:null};
   const deviceNodes={battery,solar:solarWings[0],pdu:body,adcs:wheelRotors[0],payload,comm:antenna,thermal:radiator};
+  Object.entries(deviceNodes).forEach(([id,node])=>{node.userData.deviceId=id;});
+  const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
   const resize=()=>{const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();dirty=true;draw();};
   const observer=new ResizeObserver(resize);observer.observe(canvas);
   let theta=0.72,phi=1.02,radius=9.2;
   const look=()=>{camera.position.set(radius*Math.sin(phi)*Math.sin(theta),radius*Math.cos(phi),radius*Math.sin(phi)*Math.cos(theta));camera.lookAt(0,0,0);};
-  canvas.addEventListener('pointerdown',event=>{drag={x:event.clientX,y:event.clientY};canvas.setPointerCapture(event.pointerId);});
+  canvas.addEventListener('pointerdown',event=>{drag={x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY};canvas.setPointerCapture(event.pointerId);});
   canvas.addEventListener('pointermove',event=>{if(!drag)return;theta-=(event.clientX-drag.x)*0.008;phi=THREE.MathUtils.clamp(phi+(event.clientY-drag.y)*0.008,0.12,Math.PI-0.12);drag={x:event.clientX,y:event.clientY};dirty=true;draw();});
-  canvas.addEventListener('pointerup',()=>{drag=null;});
+  canvas.addEventListener('pointerup',event=>{
+    if(!drag)return;
+    const moved=Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY);
+    drag=null;
+    if(moved>5)return;
+    const rect=canvas.getBoundingClientRect();
+    pointer.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);
+    raycaster.setFromCamera(pointer,camera);
+    const hits=raycaster.intersectObjects(root.children,true);
+    for(const hit of hits){
+      let node=hit.object;
+      while(node && node!==root && !node.userData.deviceId && !node.userData.linkId)node=node.parent;
+      if(node?.userData.deviceId){window.dispatchEvent(new CustomEvent('satellite-device-select',{detail:{deviceId:node.userData.deviceId}}));break;}
+      if(node?.userData.linkId){window.dispatchEvent(new CustomEvent('satellite-mechanism-link-select',{detail:{linkId:node.userData.linkId}}));break;}
+    }
+  });
   canvas.addEventListener('wheel',event=>{event.preventDefault();radius=THREE.MathUtils.clamp(radius*Math.exp(event.deltaY*0.001),5.0,17);dirty=true;draw();},{passive:false});
 
   function applyVisualState() {
