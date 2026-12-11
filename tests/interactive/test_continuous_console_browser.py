@@ -412,6 +412,8 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             page.wait_for_function('() => Boolean(window.SatRealtimeSpacecraftModel)', timeout=10000)
             page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('solar')")
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('comm')")
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
             page.evaluate("window.SatRealtimeSpacecraftModel.selectLink('downlink')")
             assert page.locator("#continuousDeviceModelLinks [data-link-id='comm-rate']").get_attribute('aria-pressed') == 'true'
             # Leaving the wizard must not stop the live session; the wizard
