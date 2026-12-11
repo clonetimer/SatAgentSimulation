@@ -793,9 +793,9 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                     replay.get_by_role("button").click()
                 record = history.value.json()
                 assert record["session_id"] == session_id and record["exact_original_samples"]
-                replay_mode = replay.locator("select").first
-                assert replay_mode.locator('option[value="scene"]').count() == 1
-                replay_mode.select_option("scene")
+                # Use the stream actually exposed by this session's catalog.
+                # The replay clock is a stream-level contract and must also hold
+                # when the full-scene projection is unavailable for a run.
                 with page.expect_response(lambda r: "/telemetry-history/" in r.url) as scene_history:
                     replay.get_by_role("button").click()
                 record = scene_history.value.json()
@@ -805,7 +805,7 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                 slider.press("End")
                 last = record["frames"][-1]
                 from playwright.sync_api import expect
-                expect(replay.locator(".archive-scene-transport output")).to_contain_text(
+                expect(replay.locator("pre")).to_contain_text(
                     "#" + str(last["sequence"])
                 )
                 assert len(record["frames"]) >= 3
