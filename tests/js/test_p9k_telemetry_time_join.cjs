@@ -179,6 +179,12 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(htmlSource, /realtime-spacecraft-model\.js/);
   assert.match(threeModelSource, /new THREE\.WebGLRenderer/);
   assert.match(threeModelSource, /new THREE\.PerspectiveCamera/);
+  assert.match(threeModelSource, /new THREE\.Raycaster/);
+  assert.match(threeModelSource, /intersectObjects\(root\.children,true\)/);
+  assert.match(threeModelSource, /satellite-device-select/);
+  assert.match(threeModelSource, /satellite-mechanism-link-select/);
+  assert.match(continuousSource, /satellite-device-select/);
+  assert.match(continuousSource, /satellite-mechanism-link-select/);
   assert.match(threeModelSource, /adcs\.rw\.measured_speed_rad_s_/);
   assert.match(threeModelSource, /comm\.downlink_bps/);
   assert.match(threeModelSource, /eps\.branch\.adcs_power_w/);
