@@ -1579,7 +1579,11 @@
     <div><span>仿真时间</span><strong id="continuousDeviceSelectedTime">—</strong></div>
   </div>
   <p id="continuousDeviceSelectedDetail" class="continuous-muted" role="status" aria-live="polite">选择设备后显示其测量值、来源序号和关联物理链路。</p>
-  <div class="continuous-mechanism-map" role="img" aria-label="整星逻辑机理拓扑示意；节点位置仅用于表达连接关系，不代表设备安装坐标">
+  <div class="continuous-3d-model" aria-label="Three.js 艺术化整星实时设备模型">
+  <div class="continuous-3d-model-heading"><strong>整星三维实时模型</strong><span id="realtimeSpacecraft3dStatus" class="status-chip status-muted">等待仿真遥测</span></div>
+  <div class="continuous-3d-model-viewport"><canvas id="realtimeSpacecraftCanvas" aria-label="可旋转缩放的程序化三维卫星模型"></canvas><div class="continuous-3d-model-hint">拖动旋转 · 滚轮缩放 · 设备与机理链路由实时遥测驱动</div></div>
+</div>
+<div class="continuous-mechanism-map" role="img" aria-label="整星逻辑机理拓扑示意；节点位置仅用于表达连接关系，不代表设备安装坐标">
     <svg id="continuousMechanismTopology" viewBox="0 0 900 450" xmlns="http://www.w3.org/2000/svg">
   <title>整星实时设备与机理链路示意</title>
   <desc>艺术化卫星设备示意。太阳翼、能源舱、姿控、载荷、通信、热控和电池通过遥测驱动的逻辑链路连接；不代表真实尺寸和安装位置。</desc>
@@ -1974,6 +1978,7 @@
 
   <script src="/assets/vendor/globe/globe.gl.min.js" defer></script>
   <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
+  <script type="module" src="/assets/realtime-spacecraft-model.js?v=r1-3-3d-1"></script>
   <script type="module" src="/assets/satellite-scene.js?v=p9m4-engineering-mapping-1"></script>
   <script type="module" src="/assets/birds-cad-viewer.js?v=p9m4-d-review-5"></script>
   <script>window.SAT_SIM_STATIC_VERSION = "0.7.8";</script>
