@@ -189,7 +189,7 @@ if (canvas && status) {
     if (stream==='adcs' && dt>0) {
       wheelRotors.forEach((wheel,index)=>{
         const speed=incoming.values?.['adcs.rw.measured_speed_rad_s_'+index];
-        if(Number.isFinite(speed))wheel.rotation.y+=speed*dt;
+        if(Number.isFinite(speed))wheel.rotation.z+=speed*dt;
       });
     }
     if(dt>0) for(const [id,link] of links) if(link.stream===stream) {
