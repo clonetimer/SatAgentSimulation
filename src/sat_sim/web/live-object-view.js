@@ -852,7 +852,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
   };
   const narrow=matchMedia('(max-width:540px)'),reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
   const ctx=canvas.getContext('2d');
-  let timer,animation,generation=0,snapshot=initialSnapshot,syncView=()=>{};
+  let timer,animation,generation=0,snapshot=initialSnapshot,syncView=()=>{},equipmentModel=null;
   const propulsionPlan=initialSnapshot.propulsion_plan;
   const stopAnimation=()=>cancelAnimationFrame(animation);
   signal.addEventListener('abort',()=>{clearTimeout(timer);stopAnimation()},{once:true});
@@ -864,6 +864,13 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     const sceneStream=streams.find(stream=>stream.stream_id==='scene.'+object.object_id);
     const choices=scenes.map(scene=>({scene,stream:[sceneStream,...streams]
       .find(stream=>stream&&scene.fields.every(field=>stream.fields.includes(field)))})).filter(choice=>choice.stream);
+    if(object.object_id==='component.reaction_wheel'||object.object_id==='component.imu'){
+      const {mountLiveEquipmentModel}=await import('./live-equipment-model.js');
+      if(signal.aborted)return;
+      art?.remove();
+      stage.classList.add('live-equipment-stage');
+      equipmentModel=mountLiveEquipmentModel(stage,object.object_id,signal);
+    }
     let maneuver;
     if(choices.some(({scene})=>scene.kind==='maneuver')){
       const {mountManeuverPanel}=await import('./propulsion-maneuver-view.js');
@@ -916,10 +923,12 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
       const chartHistory=[];
       function paint(frame,raw){
         if(raw)publishFrame?.(frame);
-        canvas.hidden=stage.hidden;
-        // The pose may be interpolated, but its trail can only use samples already reached.
+        canvas.hidden=stage.hidden||Boolean(equipmentModel);
+        // Component-specific 3D equipment views consume the same accepted native
+        // telemetry frame as the readout; do not show the legacy flat 2D sketch.
         const visibleHistory=orbit?history.filter(([t])=>t<=frame.t&&t>=frame.t-30):history;
-        const label=stage.hidden?'':renderLiveScene(ctx,scene,frame.v,visibleHistory,phase);
+        const label=stage.hidden?'':equipmentModel?scene.name:renderLiveScene(ctx,scene,frame.v,visibleHistory,phase);
+        equipmentModel?.update(frame);
         const samples=chartHistory.filter(point=>point.t<=frame.t&&point.t>=frame.t-600);
         transfer?.paint(frame,samples,snapshot.state==='RUNNING');
         if(flightScene)flight.paint(scene,frame,visibleHistory,samples);
