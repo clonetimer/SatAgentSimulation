@@ -173,3 +173,10 @@
 - CI 暴露通信支路 `BranchPowerLimiter` 在当前原生整星默认构型中并非可安装/可遥控的限制器；将 `comm` 放入 `pdu_branch_power_limits_w` 会在 runtime prepare 阶段 abort。该失败不是通信支路本身无功率，而是实验使用了未支持的 limiter 注入方式。
 - 不再用未安装的通信 limiter 做实验。通信功能响应改用已有且受支持的 `comm_data.downlink.set` 原生命令切换通信负载：先在可见地面站/有效请求工况测量 `eps.branch.comm_power_w`、实际 RF 功率和下传速率；关闭下传请求后检查通信 PDU 支路功率、实际 RF 输出和速率归零；重新开启后检查三者恢复。
 - `eps.branch.limit.set` 的原生功率节点 A/B/A 实验目前只保留已确认安装限制器的 ADCS 支路；载荷支路功率实验单独保留其已验证构型。通信功能卸载与恢复属于原生负载开关实验，不再错误表述为 limiter 故障注入。
+
+
+## 载荷供电—数据生成—恢复链路 A/B/A（2026-12-11）
+
+- 扩展现有 `test_payload_observation_and_persistent_rate_commands`：在待机基线启动 350 kbit/s 载荷观测，确认实际 `eps.branch.payload_power_w`、`payload.active`、`payload.generated_bps` 和数据存储均为有效值。
+- 通过原生 `eps.load.set` 关闭 payload 负载，验证 PDU 使能为 0、实际 PowerNode 支路功率为 0、载荷活动和数据生成率停止；重新使能后，验证支路功率恢复、载荷活动恢复、生成率回到 350 kbit/s，存储数据继续增长。
+- 这是已安装原生负载开关下的功能链路 A/B/A；不将未安装的 comm limiter 扩展为可遥控能力。通信支路另用真实地面站和 `comm_data.downlink.set` 做负载卸载/恢复。
