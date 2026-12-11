@@ -207,13 +207,26 @@ def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) ->
     """A/B/A actual Basilisk power-node evidence, not only PDU command ACK."""
     from dataclasses import replace
 
-    runtime = UnifiedPersistentRuntime(replace(_config(2.5), values={
+    values = {
         "mission_mode": "observation",
         "initial_soc": 0.9,
         "pdu_branch_power_limits_w": {branch: 100.0},
-    }))
+    }
+    if branch == "comm":
+        values.update({
+            "mission_payload_request": "on_request",
+            "mission_downlink_request": "on_request",
+            "comm_max_pointing_error_deg": 180,
+            "inclination_deg": 0,
+            "rf_station_network": [[0, 0, 0, 5, 1_500_000]],
+        })
+    runtime = UnifiedPersistentRuntime(replace(_config(2.5), sample_s=0.1, values=values))
     runtime.prepare()
     try:
+        if branch == "comm":
+            runtime.apply_command(_command(
+                "comm_data.station.set", "subsystem.comm_data", {"station": 1}, "comm-station",
+            ))
         baseline = runtime.advance_to(0.5)[-1]
         key = f"eps.branch.{branch}_power_w"
         requested_key = f"eps.pdu.{branch}_requested_power_w"
