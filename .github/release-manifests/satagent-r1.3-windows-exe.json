@@ -16,10 +16,10 @@
   ],
   "assets": [
     "SatAgentSimulation-R1.3.1-windows-x64-portable.zip",
-    "SHA256SUMS.txt"
+    "SHA256SUMS-R1.3.1.txt"
   ],
-  "build_revision": "169036f2be6a3af9f6857c2ffb6e6c1d6112e4ca",
-  "source_ref": "main at build workflow dispatch",
+  "build_revision": "2c5c269142b1bc36d8c41a50e3da6e14fa52ec9e",
+  "source_ref": "workflow github.sha",
   "fixes": [
     "wait for /health before opening browser",
     "3D telemetry-driven reaction wheel model",
