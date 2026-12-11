@@ -151,3 +151,11 @@
 - 扩展 `tests/interactive/test_command_adapters.py::test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_it`：在同一真实 `UnifiedPersistentRuntime` 中先记录姿控支路基线，再通过原生 `eps.branch.limit.set` 将姿控支路限额设为 0 W，最后恢复至 50 W。
 - 除验证 PDU limiter 的 requested/delivered/limited 量外，新增检查实际 PowerNode recorder 映射的 `eps.branch.adcs_power_w`：基线必须为正，限额为零时实际支路功率为零且低于基线，恢复后重新为正并回到基线容差范围。
 - 该测试验证原生功率节点确实随供电限制变化，不仅验证 limiter 内部报告；仍属于同一仿真会话内的命令前/故障/恢复对照，不等同于整星多分系统因果实验报告。
+
+
+## R1.3 载荷与通信供电支路原生 A/B/A 实验（2026-12-11）
+
+- 在真实 `UnifiedPersistentRuntime` 增加参数化的 payload、comm 支路测试：正常基线 0.5 s → `eps.branch.limit.set` 限额 0 W、观测 1.0 s → 恢复 100 W、观测 1.5 s。
+- 分别验证 `eps.pdu.<branch>_requested_power_w`、`eps.pdu.<branch>_delivered_power_w` 与实际 `eps.branch.<branch>_power_w`：基线实际功率为正，卸载后实际功率为零，恢复后实际功率为正且接近基线。
+- 这些断言检查原生 PowerNode 支路功率，不将 PDU 命令 ACK 或限额配置误当成真实交付。尚未由该测试证明载荷数据生成率或通信下传速率必然响应；这两条因果链须另行验收。
+- 最新提交尚待 CI 验证；热控加热器支路在有正功率需求的明确工况下再做成对实验，避免默认加热器关闭时产生虚假的故障响应结论。
