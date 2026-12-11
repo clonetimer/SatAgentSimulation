@@ -48,6 +48,17 @@ def main() -> int:
     archive=subprocess.run(["git","archive","--format=tar","HEAD"],cwd=ROOT,check=True,stdout=subprocess.PIPE).stdout
     import tarfile, io
     with tarfile.open(fileobj=io.BytesIO(archive),mode="r:") as tar: tar.extractall(source)
+    # vendor_scene_assets.py materializes pinned browser assets into the working
+    # tree; include those generated assets even when they are git-ignored.
+    web = ROOT / "src" / "sat_sim" / "web"
+    for relative in ("vendor", "equipment-structure"):
+        generated = web / relative
+        if generated.is_dir():
+            shutil.copytree(generated, source / "src" / "sat_sim" / "web" / relative, dirs_exist_ok=True)
+    for relative in ("satellite-inorbit-model.glb", "spacecraft-structure.webp", "spacecraft-equipment.webp"):
+        generated = web / relative
+        if generated.is_file():
+            shutil.copy2(generated, source / "src" / "sat_sim" / "web" / relative)
     copy_runtime(stage/"runtime")
     launcher=ROOT/"scripts"/"r1_3_portable"/"SatAgentLauncher.cs"
     exe=stage/"SatAgentSimulation.exe"
