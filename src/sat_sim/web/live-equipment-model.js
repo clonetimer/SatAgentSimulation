@@ -43,7 +43,7 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     host.append(el);labels.push(el);return el;
   };
   const readout=document.createElement('div');readout.className='live-equipment-readout';host.append(readout);
-  let rotor=null, lastTime=null, lastSpeed=null, gyroArrows=[],accelArrows=[];
+  let rotor=null, lastTime=null, lastSpeed=null, lastSequence=null, gyroArrows=[],accelArrows=[];
   if(objectId==='component.reaction_wheel'){
     // A physical reaction-wheel assembly: mounting feet, motor can, stator,
     // bearing stack, shaft, flywheel disk, machined rim and six rotor spokes.
@@ -116,10 +116,12 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     if(objectId==='component.reaction_wheel'){
       const speed=values['adcs.reaction_wheel.speed_rad_s_0']??frame.v?.[0];
       if(Number.isFinite(speed)){
-        if(lastTime!==null&&Number.isFinite(lastSpeed)&&frame.t>lastTime){
+        const continuous=lastSequence!==null&&Number.isSafeInteger(frame.sequence)
+          &&frame.sequence===lastSequence+1&&lastTime!==null&&frame.t>lastTime;
+        if(continuous&&Number.isFinite(lastSpeed)){
           rotor.rotation.y+=speed*(frame.t-lastTime);
         }
-        lastTime=frame.t;lastSpeed=speed;
+        lastTime=frame.t;lastSpeed=speed;lastSequence=frame.sequence;
         readout.querySelector('[data-speed]').textContent='实测轮速 '+speed.toFixed(3)+' rad/s';
         readout.querySelector('[data-angle]').textContent='仿真积分转角 '+rotor.rotation.y.toFixed(3)+' rad';
       }
@@ -147,7 +149,15 @@ export function mountLiveEquipmentModel(host, objectId, signal) {
     }
     renderer.render(scene,camera);
   }
-  const dispose=()=>{observer.disconnect();renderer.dispose();renderer.domElement.remove();readout.remove();labels.forEach(x=>x.remove());};
+  const dispose=()=>{
+    observer.disconnect();
+    scene.traverse(object=>{
+      object.geometry?.dispose?.();
+      if(Array.isArray(object.material))object.material.forEach(material=>material.dispose());
+      else object.material?.dispose?.();
+    });
+    renderer.dispose();renderer.domElement.remove();readout.remove();labels.forEach(x=>x.remove());
+  };
   signal.addEventListener('abort',dispose,{once:true});
   return {update,dispose};
 }
