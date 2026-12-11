@@ -1,5 +1,24 @@
 import * as THREE from 'three';
 
+// Pure, independently testable simulation-clock contract. Wall-clock frames
+// must never advance physical motion or bridge a telemetry discontinuity.
+function simulationFrameDelta(previous, incoming) {
+  if (!incoming || incoming.quality !== 'GOOD'
+      || !Number.isFinite(incoming.sim_time_s)
+      || !Number.isSafeInteger(incoming.sequence) || incoming.sequence < 0
+      || typeof incoming.session_id !== 'string' || !incoming.session_id
+      || typeof incoming.stream !== 'string' || !incoming.stream) {
+    return {delta:0, next:null};
+  }
+  const next={sourceKey:incoming.session_id+'|'+incoming.stream,
+    sequence:incoming.sequence,time:incoming.sim_time_s};
+  const continuous=previous && previous.sourceKey===next.sourceKey
+    && incoming.sequence===previous.sequence+1
+    && incoming.sim_time_s>previous.time
+    && !incoming.sequence_gap_before;
+  return {delta:continuous ? incoming.sim_time_s-previous.time : 0, next};
+}
+
 const canvas = document.getElementById('realtimeSpacecraftCanvas');
 const status = document.getElementById('realtimeSpacecraft3dStatus');
 if (canvas && status) {
@@ -173,19 +192,9 @@ if (canvas && status) {
   // Motion is integrated only over accepted simulation timestamps, never
   // requestAnimationFrame wall time. Paused sessions cannot keep spinning.
   function advanceFromFrame(stream, incoming) {
-    if (!incoming || incoming.quality !== 'GOOD' || !Number.isFinite(incoming.sim_time_s)
-        || !Number.isSafeInteger(incoming.sequence) || !incoming.session_id) {
-      streamClock[stream] = null;
-      return;
-    }
-    const previous=streamClock[stream];
-    const sourceKey=incoming.session_id+'|'+incoming.stream;
-    const continuous=previous && previous.sourceKey===sourceKey
-      && incoming.sequence>previous.sequence
-      && incoming.sim_time_s>previous.time
-      && !incoming.sequence_gap_before
-      && incoming.sequence===previous.sequence+1;
-    const dt=continuous ? incoming.sim_time_s-previous.time : 0;
+    const {delta:dt,next}=simulationFrameDelta(streamClock[stream],incoming);
+    streamClock[stream]=next;
+    if(!next)return;
     if (stream==='adcs' && dt>0) {
       wheelRotors.forEach((wheel,index)=>{
         const speed=incoming.values?.['adcs.rw.measured_speed_rad_s_'+index];
@@ -201,7 +210,6 @@ if (canvas && status) {
       flowPhase[id]=((flowPhase[id]||0)+speed*dt)%1;
       link.particle.position.copy(link.curve.getPointAt(flowPhase[id]));
     }
-    streamClock[stream]={sourceKey,sequence:incoming.sequence,time:incoming.sim_time_s};
   }
   function update(next={}) {
     for(const key of ['eps','adcs','comm','thermal']) if(key in next) {
