@@ -385,6 +385,73 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
                 "() => document.querySelector('#continuousOrbit').textContent.includes('7000000')",
                 timeout=15000,
             )
+            # R1.3 operational device list is interactive even when a protocol-double
+            # does not provide physical measurements; missing values remain unavailable.
+            page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            assert 'is-selected' in page.locator('#mechanismNodeComm').get_attribute('class').split()
+            assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
+            link_button = page.locator('#continuousDeviceModelLinks [data-link-id="comm-rate"]')
+            assert link_button.is_visible()
+            link_button.click()
+            assert link_button.get_attribute('aria-pressed') == 'true'
+            assert 'is-selected' in page.locator('#mechanismLinkCommDownlink').get_attribute('class').split()
+            page.locator('#mechanismLinkBusAdcs').focus()
+            page.locator('#mechanismLinkBusAdcs').press('Enter')
+            assert page.locator('#mechanismLinkBusAdcs').get_attribute('aria-pressed') == 'true'
+            page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
+            assert 'is-selected' in page.locator('#mechanismNodeAdcs').get_attribute('class').split()
+            page.locator('#mechanismNodeSolar').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
+            page.locator('#mechanismNodeBattery').focus()
+            page.locator('#mechanismNodeBattery').press('Enter')
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '蓄电池'
+            page.locator('#realtimeSpacecraftCanvas').wait_for(state='visible')
+            assert page.locator('#realtimeSpacecraftCanvas').evaluate('(canvas) => canvas.getBoundingClientRect().width > 0 && canvas.getBoundingClientRect().height > 0')
+            page.wait_for_function('() => Boolean(window.SatRealtimeSpacecraftModel)', timeout=10000)
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('solar')")
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('comm')")
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectLink('downlink')")
+            assert page.locator("#continuousDeviceModelLinks [data-link-id='comm-rate']").get_attribute('aria-pressed') == 'true'
+            # Browser-level deterministic model probe; these injected frames are
+            # test fixtures, not claims about the native Basilisk physical run.
+            motion = page.evaluate("""() => {
+                const model=window.SatRealtimeSpacecraftModel;
+                const frame=(seq,t,quality='GOOD',speed=2,power=20)=>({
+                  quality,session_id:'r13-browser-probe',stream:'whole.adcs',
+                  sequence:seq,sim_time_s:t,
+                  values:{'adcs.rw.measured_speed_rad_s_0':speed}
+                });
+                const eps=(seq,t,power)=>({
+                  quality:'GOOD',session_id:'r13-browser-probe',stream:'whole.eps',
+                  sequence:seq,sim_time_s:t,
+                  values:{'eps.branch.adcs_power_w':power}
+                });
+                model.update({adcs:frame(0,0),eps:eps(0,0,20)});
+                const initial=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const stepped=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const paused=model.diagnostics();
+                model.update({adcs:frame(0,0,'GOOD',99),eps:eps(0,0,999)});
+                const stale=model.diagnostics();
+                model.update({adcs:frame(2,1,'INVALID'),eps:eps(2,1,0)});
+                const invalid=model.diagnostics();
+                model.update({adcs:null,eps:null,comm:null,thermal:null});
+                return {initial,stepped,paused,stale,invalid};
+            }""")
+            assert abs(motion['stepped']['wheelAngles'][0] - motion['initial']['wheelAngles'][0] - 1.0) < 1e-6
+            assert motion['paused']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stepped']['flowPhases']['adcs'] > motion['initial']['flowPhases']['adcs']
+            assert motion['paused']['flowPhases']['adcs'] == motion['stepped']['flowPhases']['adcs']
+            assert motion['stale']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stale']['values']['adcs'] == motion['stepped']['values']['adcs']
+            assert motion['stale']['streamTimes'] == motion['stepped']['streamTimes']
+            assert motion['invalid']['wheelAngles'] == motion['paused']['wheelAngles']
+            assert motion['invalid']['active']['adcs'] is False
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()

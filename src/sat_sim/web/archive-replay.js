@@ -1,7 +1,9 @@
 // Read a bounded window of the sealed journal. Scrubbing selects an original sample.
 const archiveOrbitFields=['orbit.position_m_x','orbit.position_m_y','orbit.position_m_z'];
-const archiveSceneBatches=[[...archiveOrbitFields,'orbit.eclipse_factor'],attitudeQuaternion,
-  [...wholeGroundLinkFields,groundStationHeightField]];
+// The scene's required replay contract is native orbit position plus
+// truth attitude. Eclipse and ground-link overlays are optional decorations:
+// their telemetry may live on different streams or be absent in a valid run.
+const archiveSceneBatches=[archiveOrbitFields,attitudeQuaternion];
 const archiveManeuverFields=[
   'propulsion.enabled','propulsion.thruster_count','propulsion.burn_active','propulsion.burn_permitted',
   'propulsion.burn_request_status','propulsion.total_thrust_n','propulsion.fuel_mass_kg',
@@ -23,15 +25,21 @@ function archiveManeuverChoice(catalog){
 }
 
 function joinArchiveScene(records,sessionId,streamId){
-  const first=records[0];
-  if(records.some(record=>record.session_id!==sessionId||record.stream!==streamId||!record.exact_original_samples||
-    record.frames.length!==first.frames.length||record.frames.some((frame,index)=>{
-      const base=first.frames[index];
-      return frame.sequence!==base.sequence||frame.sim_time_s!==base.sim_time_s||frame.quality!==base.quality;
-    })))throw new Error('原始帧不一致');
-  return {...first,frames:first.frames.map((frame,index)=>({
-    ...frame,values:Object.assign({},...records.map(record=>record.frames[index].values)),
-  }))};
+  if(!records.length||records.some(record=>record.session_id!==sessionId||!record.exact_original_samples))
+    throw new Error('归档来源不一致');
+  // Native scene channels may be recorded by different subsystem streams.
+  // Join exact original simulation timestamps only; never interpolate gaps.
+  const indexes=records.slice(1).map(record=>new Map(record.frames.map(frame=>[
+    Number(frame.sim_time_s).toPrecision(15),frame,
+  ])));
+  const frames=records[0].frames.flatMap(frame=>{
+    const key=Number(frame.sim_time_s).toPrecision(15);
+    const matches=indexes.map(index=>index.get(key));
+    if(matches.some(match=>!match))return [];
+    return [{...frame,stream:streamId,values:Object.assign({},frame.values,...matches.map(match=>match.values))}];
+  });
+  if(!frames.length)throw new Error('场景遥测流没有共同的原始仿真时间样本');
+  return {...records[0],stream:streamId,frames,gaps:records.reduce((all,record)=>all.concat(record.gaps??[]),[])};
 }
 
 customElements.define('sat-archive-replay', class extends HTMLElement {
@@ -136,9 +144,18 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     const selector = document.createElement('select');
     const choices = new Map([['default', { stream, fields: stream.fields.slice(0, 3) }]]);
     selector.add(new Option('默认遥测', 'default'));
-    const sceneStream=catalog?.find(item=>archiveSceneBatches.flat().every(field=>item.fields?.includes(field)));
-    if(sceneStream){
-      choices.set('scene',{stream:sceneStream});
+    const sceneSources=archiveSceneBatches.map(fields=>{
+      const stream=catalog?.find(item=>fields.every(field=>item.fields?.includes(field)));
+      return stream?{stream,fields}:null;
+    });
+    if(sceneSources.every(Boolean)){
+      const mergedSources=new Map();
+      for(const source of sceneSources){
+        const current=mergedSources.get(source.stream.stream_id)??{stream:source.stream,fields:[]};
+        current.fields.push(...source.fields);
+        mergedSources.set(source.stream.stream_id,current);
+      }
+      choices.set('scene',{streams:[...mergedSources.values()]});
       selector.add(new Option('整星三维回放','scene'));
     }
     const maneuverChoice=archiveManeuverChoice(catalog);
@@ -253,7 +270,8 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       start.parentElement.before(label);
     }
     let frames=[],angles=[],flight=null,chart=null,player=null,maneuverPanel=null,maneuverHistory=[];
-    function stop(){clearTimeout(player);player=null;play.textContent='逐帧播放'}
+    let playbackAnchorWallMs=null,playbackAnchorSimTimeS=null;
+    function stop(){clearTimeout(player);player=null;playbackAnchorWallMs=null;playbackAnchorSimTimeS=null;play.textContent='逐帧播放'}
     function clearWindow(){
       stop();flight?.clear();viewport.hidden=true;transport.hidden=true;slider.parentElement.hidden=true;
       slider.removeAttribute('aria-valuetext');
@@ -559,12 +577,25 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     next.onclick=()=>{stop();move(Number(slider.value)+1)};
     play.onclick=()=>{
       if(player){stop();return}
+      if(frames.length<2)return;
       if(Number(slider.value)===frames.length-1)move(0);
+      const startIndex=Number(slider.value);
+      playbackAnchorWallMs=performance.now();
+      playbackAnchorSimTimeS=frames[startIndex].sim_time_s;
       play.textContent='暂停播放';
       function tick(){
         const i=Number(slider.value);
         if(i>=frames.length-1){stop();return}
-        player=setTimeout(()=>{move(i+1);tick()},Math.max(100,(frames[i+1].sim_time_s-frames[i].sim_time_s)*1000));
+        const nextTime=frames[i+1].sim_time_s;
+        const currentTime=frames[i].sim_time_s;
+        if(!Number.isFinite(nextTime)||!Number.isFinite(currentTime)||nextTime<=currentTime){
+          stop();status.textContent='回放时间轴无效：原始仿真时间必须严格递增。';return;
+        }
+        // Anchor every frame to the original simulation clock. Scheduling
+        // against the previous callback would accumulate timer/render drift.
+        const targetWallMs=playbackAnchorWallMs+(nextTime-playbackAnchorSimTimeS)*1000;
+        const delayMs=Math.max(0,targetWallMs-performance.now());
+        player=setTimeout(()=>{player=null;move(i+1);tick()},delayMs);
       }
       tick();
     };
@@ -586,23 +617,32 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         status.textContent = '请输入会话时间范围内的起始时间（0～' + session.sim_time_s + ' 秒）。';
         return;
       }
-      const { stream: selectedStream, fields } = choices.get(selector.value);
+      const selected=choices.get(selector.value);
+      const selectedStream=selected.stream??selected.streams?.[0]?.stream;
+      const fields=selected.fields;
       const scene=selector.value==='scene';
       const maneuver=selector.value==='propulsion-maneuver';
       const windowSeconds = Math.min(60, (selectedStream.sample_s || 1) * 1000);
-      const readFields=keys=>{
+      const readFields=(source,keys)=>{
         const query=new URLSearchParams({start_s:from,end_s:from+windowSeconds,fields:keys.join(','),max_rows:3000});
-        return api('/interactive/sessions/'+encodeURIComponent(id)+'/telemetry-history/'+encodeURIComponent(selectedStream.stream_id)+'?'+query);
+        return api('/interactive/sessions/'+encodeURIComponent(id)+'/telemetry-history/'+encodeURIComponent(source.stream_id)+'?'+query);
       };
       button.disabled = true;
       selector.disabled = true;
       this.querySelector('[data-source]').textContent = id + ' · ' + selectedStream.stream_id;
       status.textContent = '正在核验归档…';
       try {
-        const batches=maneuver?Array.from({length:Math.ceil(fields.length/6)},(_,i)=>fields.slice(i*6,i*6+6)):
-          scene?archiveSceneBatches:null;
-        const record=batches?joinArchiveScene(await Promise.all(batches.map(readFields)),id,selectedStream.stream_id):
-          await readFields(fields);
+        const batches=maneuver?Array.from({length:Math.ceil(fields.length/6)},(_,i)=>fields.slice(i*6,i*6+6)):null;
+        const sceneBatches=scene?selected.streams.flatMap(source=>
+          Array.from({length:Math.ceil(source.fields.length/6)},(_,i)=>({
+            stream:source.stream,fields:source.fields.slice(i*6,(i+1)*6),
+          }))
+        ):null;
+        const record=scene
+          ?joinArchiveScene(await Promise.all(sceneBatches.map(batch=>readFields(batch.stream,batch.fields))),id,selectedStream.stream_id)
+          :maneuver
+            ?joinArchiveScene(await Promise.all(batches.map(batch=>readFields(selectedStream,batch))),id,selectedStream.stream_id)
+            :await readFields(selectedStream,fields);
         if(signal.aborted)return;
         if (record.session_id !== id || !record.exact_original_samples) throw new Error('归档来源不一致');
         if(maneuver&&record.frames.length&&!maneuverPanel){

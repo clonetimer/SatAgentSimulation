@@ -31,6 +31,8 @@ def exact_telemetry_window(
         raise ValueError("HISTORY_WORKSPACE_NOT_FOUND")
     rows: list[dict[str, Any]] = []
     scanned = 0
+    previous_sequence = -1
+    previous_sim_time_s = -1.0
     for event in SessionWorkspace.iter_telemetry(path):
         frame = event.get("frame", {})
         if not isinstance(frame, dict) or frame.get("stream") != stream:
@@ -39,6 +41,13 @@ def exact_telemetry_window(
         value = frame.get("sim_time_s")
         if type(value) not in (int, float) or not isfinite(value):
             raise ValueError("HISTORY_INVALID_STORED_TIMESTAMP")
+        sequence = frame.get("sequence")
+        if type(sequence) is not int or sequence <= previous_sequence:
+            raise ValueError("HISTORY_NON_MONOTONIC_SEQUENCE")
+        if float(value) <= previous_sim_time_s:
+            raise ValueError("HISTORY_NON_MONOTONIC_SIMULATION_TIME")
+        previous_sequence = sequence
+        previous_sim_time_s = float(value)
         if float(value) < start_s or float(value) > end_s:
             continue
         if len(rows) >= max_rows:

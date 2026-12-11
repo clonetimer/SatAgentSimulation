@@ -99,3 +99,24 @@ def test_invalid_window_bad_fields_and_corrupted_log_fail_closed(tmp_path):
     with pytest.raises(ValueError, match="TELEMETRY_HASH_CHAIN_INVALID"):
         exact_telemetry_window(ws.path, session_id="hist-1", stream="whole.continuous",
                                start_s=0., end_s=2., fields=("x",))
+
+
+@pytest.mark.parametrize(
+    ("frames", "reason"),
+    [
+        ([(0, 1.0), (2, 0.5)], "NON_MONOTONIC_SIMULATION_TIME"),
+        ([(0, 1.0), (0, 1.5)], "NON_MONOTONIC_SEQUENCE"),
+    ],
+)
+def test_replay_window_rejects_non_monotonic_original_timeline(tmp_path, frames, reason):
+    ws = _workspace(tmp_path)
+    for sequence, sim_time_s in frames:
+        ws.append_telemetry(TelemetryFrame(
+            session_id="hist-1", stream="whole.continuous", sequence=sequence,
+            sim_time_s=sim_time_s, values={"x": sequence},
+        ))
+    with pytest.raises(ValueError, match=reason):
+        exact_telemetry_window(
+            ws.path, session_id="hist-1", stream="whole.continuous",
+            start_s=0.0, end_s=2.0, fields=("x",),
+        )

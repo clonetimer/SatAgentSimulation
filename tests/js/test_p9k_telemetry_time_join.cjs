@@ -124,6 +124,55 @@ test('does not invent missing scene streams or substitute whole.fast', () => {
 });
 
 const continuousSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.js'), 'utf8');
+const htmlSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/index.html'), 'utf8');
+const continuousCssSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.css'), 'utf8');
+const threeModelSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/realtime-spacecraft-model.js'), 'utf8');
+const clockStart=threeModelSource.indexOf('function simulationFrameDelta(');
+const clockEnd=threeModelSource.indexOf('\nconst canvas =',clockStart+10);
+assert.ok(clockStart>=0 && clockEnd>clockStart,'simulation clock helper must be standalone');
+const clockContext=vm.createContext({});
+vm.runInContext(threeModelSource.slice(clockStart,clockEnd)+'\nglobalThis.simulationFrameDelta=simulationFrameDelta;',clockContext);
+const delta=clockContext.simulationFrameDelta;
+const telemetryFrame=(sequence,simTime,overrides={})=>({
+  session_id:'session-a',stream:'whole.adcs',quality:'GOOD',
+  sequence,sim_time_s:simTime,...overrides,
+});
+test('R1.3 simulation clock advances only continuous GOOD same-source frames',()=>{
+  const first=delta(null,telemetryFrame(0,0));
+  assert.equal(first.delta,0);
+  const next=delta(first.next,telemetryFrame(1,0.25));
+  assert.equal(next.delta,0.25);
+  assert.equal(delta(next.next,telemetryFrame(1,0.25)).delta,0,'pause must not advance');
+  const duplicate=delta(next.next,telemetryFrame(1,0.25));
+  assert.equal(duplicate.next.sequence,1,'duplicate poll must preserve baseline');
+  const stale=delta(next.next,telemetryFrame(0,0.1));
+  assert.equal(stale.next.sequence,1,'late old packet must not rewind clock');
+  assert.equal(delta(stale.next,telemetryFrame(2,0.5)).delta,0.25,
+    'late packet must not corrupt the following continuous step');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5)).delta,0.25,'single step advances');
+  assert.equal(delta(next.next,telemetryFrame(3,0.1)).delta,0,'rewind must not integrate');
+  assert.equal(delta(next.next,telemetryFrame(4,1.0)).delta,0,'sequence gap must not integrate');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{session_id:'session-b'})).delta,0,'session switch');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{stream:'whole.orbit'})).delta,0,'stream switch');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{sequence_gap_before:true})).delta,0,'explicit gap');
+  for(const quality of ['INVALID','UNAVAILABLE',null]) {
+    const invalid=delta(next.next,telemetryFrame(2,0.5,{quality}));
+    assert.equal(invalid.delta,0);
+    assert.equal(invalid.next,null);
+  }
+  assert.equal(delta(next.next,telemetryFrame(2,Number.NaN)).delta,0);
+  assert.equal(delta(next.next,telemetryFrame(-1,0.5)).delta,0);
+  const discontinuity=delta(next.next,telemetryFrame(3,0.75));
+  assert.equal(discontinuity.delta,0,'gap frame must not synthesize motion');
+  assert.equal(delta(discontinuity.next,telemetryFrame(4,1.0)).delta,0.25,
+    'next contiguous frame may resume without bridging the gap');
+  const switched=delta(next.next,telemetryFrame(2,0.5,{session_id:'session-b'}));
+  assert.equal(delta(switched.next,telemetryFrame(3,0.75,{session_id:'session-b'})).delta,0.25,
+    'new session resumes from its own first frame');
+  const invalid=delta(next.next,telemetryFrame(2,0.5,{quality:'INVALID'}));
+  assert.equal(delta(invalid.next,telemetryFrame(3,0.75)).delta,0,
+    'recovery frame must not integrate through invalid interval');
+});
 test('continuous console independently polls whole.adcs and joins it with the whole.orbit scene stream', () => {
   assert.match(continuousSource, /sceneAdcsTelemetryRequest/);
   assert.match(continuousSource, /state\.sceneAdcsStream/);
@@ -132,6 +181,77 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousSource, /updateAdcsTelemetry\(pair/);
   assert.match(continuousSource, /invalidateAdcsTelemetry/);
   assert.match(continuousSource, /whole\.adcs/);
+  assert.match(continuousSource, /state\.epsStream/);
+  assert.match(continuousSource, /epsTelemetryRequest/);
+  assert.match(continuousSource, /renderEpsDeviceModel/);
+  assert.match(continuousSource, /state\.commStream/);
+  assert.match(continuousSource, /state\.thermalStream/);
+  assert.match(continuousSource, /commTelemetryRequest/);
+  assert.match(continuousSource, /thermalTelemetryRequest/);
+  assert.match(continuousSource, /renderCrossSubsystemModel/);
+  assert.match(continuousSource, /alignedFrames\.every/);
+  assert.match(continuousSource, /frame\.sim_time_s === alignedFrames\[0\]\.sim_time_s/);
+  assert.match(continuousSource, /跨流尚未精确对齐/);
+  assert.match(continuousSource, /eps\.branch\.adcs_power_w/);
+  assert.match(continuousSource, /eps\.branch\.comm_power_w/);
+  assert.match(continuousSource, /whole\.comm/);
+  assert.match(continuousSource, /whole\.thermal/);
+  assert.match(continuousSource, /whole\.eps/);
+  assert.match(continuousSource, /operationalDevices = \[/);
+  assert.match(continuousSource, /renderOperationalDeviceModel/);
+  assert.match(continuousSource, /dataset\.deviceId/);
+  assert.match(continuousSource, /dataset\.linkId/);
+  assert.match(continuousSource, /selected\.links\.forEach/);
+  assert.match(continuousSource, /selectedMechanismLink/);
+  assert.match(continuousSource, /aria-pressed/);
+  assert.match(continuousSource, /eps\.branch\.payload_power_w/);
+  assert.match(continuousSource, /eps\.branch\.heater_power_w/);
+  assert.match(continuousSource, /aria-pressed/);
+  assert.match(continuousSource, /eps\.branch\.total_power_w/);
+  assert.match(continuousSource, /adcs\.rw\.measured_speed_rad_s_0/);
+  assert.match(continuousSource, /comm\.downlink_bps/);
+  assert.match(continuousSource, /thermal\.node_heat_input_battery_w/);
+  assert.match(htmlSource, /continuousDeviceModelList/);
+  assert.match(htmlSource, /continuousMechanismTopology/);
+  assert.match(htmlSource, /linearGradient id="spacecraftHull"/);
+  assert.match(htmlSource, /linearGradient id="solarCell"/);
+  assert.match(htmlSource, /mechanismNodePayload/);
+  assert.match(htmlSource, /data-device-id="comm"/);
+  assert.match(htmlSource, /data-link-id="comm-rate"/);
+  assert.match(continuousCssSource, /mechanism-flow/);
+  assert.match(continuousCssSource, /prefers-reduced-motion/);
+  assert.match(continuousCssSource, /focus-visible/);
+  assert.match(htmlSource, /realtimeSpacecraftCanvas/);
+  assert.match(htmlSource, /realtime-spacecraft-model\.js/);
+  assert.match(threeModelSource, /new THREE\.WebGLRenderer/);
+  assert.match(threeModelSource, /new THREE\.PerspectiveCamera/);
+  assert.match(threeModelSource, /new THREE\.Raycaster/);
+  assert.match(threeModelSource, /intersectObjects\(root\.children,true\)/);
+  assert.match(threeModelSource, /satellite-device-select/);
+  assert.match(threeModelSource, /satellite-mechanism-link-select/);
+  assert.match(continuousSource, /satellite-device-select/);
+  assert.match(continuousSource, /satellite-mechanism-link-select/);
+  assert.match(threeModelSource, /adcs\.rw\.measured_speed_rad_s_/);
+  assert.match(threeModelSource, /comm\.downlink_bps/);
+  assert.match(threeModelSource, /eps\.branch\.adcs_power_w/);
+  assert.match(threeModelSource, /link\.observed/);
+  assert.match(threeModelSource, /link\.flowActive=link\.observed/);
+  assert.match(threeModelSource, /Math\.abs\(value\)>1e-9/);
+  assert.match(threeModelSource, /function advanceFromFrame/);
+  assert.match(threeModelSource, /incoming\.sim_time_s<=previous\.time/);
+  assert.match(threeModelSource, /incoming\.sequence===previous\.sequence\+1/);
+  assert.match(threeModelSource, /!incoming\.sequence_gap_before/);
+  assert.match(threeModelSource, /wheel\.rotation\.z\+=speed\*dt/);
+  assert.doesNotMatch(threeModelSource, /function animate\(now\)/);
+  assert.doesNotMatch(threeModelSource, /requestAnimationFrame\(animate\)/);
+  assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
+  assert.match(continuousSource, /eps:frameFor\('eps'\), adcs:frameFor\('adcs'\)/);
+  assert.match(continuousSource, /comm:frameFor\('comm'\), thermal:frameFor\('thermal'\)/);
+  assert.match(htmlSource, /mechanismLinkCommDownlink/);
+  assert.match(continuousSource, /topologyLinks/);
+  assert.match(continuousSource, /classList\.toggle\('is-observed'/);
+  assert.match(continuousSource, /classList\.toggle\('is-selected'/);
+  assert.match(htmlSource, /不将参考 CAD 候选误认为实装身份或安装坐标/);
   assert.match(appSource, /invalidateAdcsTelemetry/);
   assert.match(appSource, /const ADCS_TELEMETRY_FIELDS = Object\.freeze/);
   assert.match(appSource, /\.\.\.ADCS_TELEMETRY_FIELDS/);

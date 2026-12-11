@@ -118,3 +118,47 @@ body[data-active-view="continuous"] .sidebar-capabilities { display: none; }
   width: auto;
   margin: 0;
 }
+
+/* Evidence-driven logical mechanism topology; positions are diagrammatic only. */
+.continuous-mechanism-map { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.continuous-mechanism-map svg { display: block; width: 100%; height: auto; min-height: 150px; }
+.mechanism-link { fill: none; stroke: var(--muted); stroke-width: 3; stroke-dasharray: 5 5; opacity: .55; transition: stroke .15s ease, opacity .15s ease, stroke-width .15s ease; }
+.mechanism-link.is-observed { stroke: #269b72; stroke-dasharray: none; opacity: .95; }
+.mechanism-link.is-selected { stroke: #e39a28; stroke-width: 6; opacity: 1; }
+.mechanism-link-data { stroke-dasharray: 3 4; }
+.mechanism-link-thermal { stroke-dasharray: 2 5; }
+.mechanism-node rect { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.mechanism-node text { fill: var(--text); font-size: 13px; font-weight: 650; }
+.mechanism-node.is-selected rect { stroke: #e39a28; stroke-width: 3; }
+.continuous-mechanism-map > p { margin: 8px 2px 0; font-size: 11px; }
+@media (max-width: 520px) { .continuous-mechanism-map { padding: 5px; } .mechanism-node text { font-size: 11px; } .mechanism-link { stroke-width: 2.5; } }
+/* Stylized presentation model: intentionally illustrative, not a CAD assembly. */
+.continuous-mechanism-map { background: radial-gradient(ellipse at 50% 45%, rgba(42,91,132,.18), transparent 72%), var(--bg); border-color: color-mix(in srgb, var(--line) 70%, #4a8fc2); }
+#continuousMechanismTopology { min-height: 250px; overflow: visible; }
+#continuousMechanismTopology .mechanism-node > rect { fill: color-mix(in srgb, var(--panel-2) 78%, #17324d); stroke: #789bb8; stroke-width: 1.5; filter: drop-shadow(0 5px 8px rgba(0,0,0,.22)); transition: stroke .18s ease, filter .18s ease; }
+#continuousMechanismTopology .mechanism-node text { fill: var(--text); font-size: 14px; font-weight: 700; paint-order: stroke; stroke: rgba(10,24,40,.35); stroke-width: 1px; }
+#continuousMechanismTopology .mechanism-node .node-subtitle { fill: #91b9d6; font-size: 9px; letter-spacing: 1.4px; font-weight: 600; stroke: none; }
+#continuousMechanismTopology .mechanism-node.is-selected > rect { stroke: #f5bd55; stroke-width: 3.5; filter: drop-shadow(0 0 9px rgba(245,189,85,.65)); }
+#continuousMechanismTopology .mechanism-node.is-selected .device-art { filter: url(#nodeGlow); }
+#continuousMechanismTopology .mechanism-link { stroke: #55748f; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 7 8; opacity: .28; fill: none; transition: opacity .2s ease, stroke-width .2s ease; }
+#continuousMechanismTopology .mechanism-link.is-observed { stroke: #4dd7b0; stroke-dasharray: 10 7; opacity: .95; animation: mechanism-flow 1.8s linear infinite; }
+#continuousMechanismTopology .mechanism-link.is-selected { stroke: #ffc45d; stroke-width: 6; opacity: 1; filter: drop-shadow(0 0 5px rgba(255,196,93,.8)); animation-duration: .8s; }
+#continuousMechanismTopology .mechanism-link-data.is-observed { stroke: #54c9ee; }
+#continuousMechanismTopology .mechanism-link-thermal.is-observed { stroke: #ffad62; }
+@keyframes mechanism-flow { to { stroke-dashoffset: -34; } }
+@media (prefers-reduced-motion: reduce) { #continuousMechanismTopology .mechanism-link.is-observed { animation: none; } }
+@media (max-width: 520px) { #continuousMechanismTopology { min-height: 190px; } #continuousMechanismTopology .mechanism-node text { font-size: 12px; } }
+#continuousMechanismTopology [data-device-id], #continuousMechanismTopology [data-link-id] { cursor: pointer; outline: none; }
+#continuousMechanismTopology [data-link-id] { pointer-events: stroke; }
+#continuousMechanismTopology [data-device-id]:focus-visible > rect, #continuousMechanismTopology [data-link-id]:focus-visible { stroke: #ffe08a; stroke-width: 4; filter: drop-shadow(0 0 5px rgba(255,224,138,.75)); }
+#continuousMechanismTopology .mechanism-link.is-observed { pointer-events: stroke; }
+/* Three.js product-style spacecraft viewport. */
+.continuous-3d-model { margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #071321; color: #e7f1fb; box-shadow: 0 12px 28px rgba(0,0,0,.18); }
+.continuous-3d-model-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; background:linear-gradient(100deg,#10243a,#183653 58%,#10243a); border-bottom:1px solid rgba(143,183,218,.2); }
+.continuous-3d-model-heading strong { font-size:13px; letter-spacing:.04em; }
+.continuous-3d-model-viewport { position:relative; height:clamp(260px,38vw,430px); min-height:240px; background:radial-gradient(ellipse at 50% 46%,#183a58 0%,#0a1b2d 56%,#06111d 100%); }
+#realtimeSpacecraftCanvas { display:block; width:100%; height:100%; touch-action:none; outline:none; }
+#realtimeSpacecraftCanvas:focus-visible { outline:2px solid #7bc9f3; outline-offset:-3px; }
+.continuous-3d-model-hint { position:absolute; left:12px; bottom:10px; padding:5px 9px; border:1px solid rgba(157,196,226,.22); border-radius:6px; color:#b8d0e4; background:rgba(4,14,25,.68); font-size:10px; pointer-events:none; }
+@media(max-width:600px){.continuous-3d-model-viewport{height:260px}.continuous-3d-model-heading{padding:9px 11px}}
+@media(prefers-reduced-motion:reduce){.continuous-3d-model{scroll-behavior:auto}}
