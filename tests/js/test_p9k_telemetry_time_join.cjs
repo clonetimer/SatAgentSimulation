@@ -199,6 +199,8 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.doesNotMatch(threeModelSource, /function animate\(now\)/);
   assert.doesNotMatch(threeModelSource, /requestAnimationFrame\(animate\)/);
   assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
+  assert.match(continuousSource, /eps:frameFor\('eps'\), adcs:frameFor\('adcs'\)/);
+  assert.match(continuousSource, /comm:frameFor\('comm'\), thermal:frameFor\('thermal'\)/);
   assert.match(htmlSource, /mechanismLinkCommDownlink/);
   assert.match(continuousSource, /topologyLinks/);
   assert.match(continuousSource, /classList\.toggle\('is-observed'/);
