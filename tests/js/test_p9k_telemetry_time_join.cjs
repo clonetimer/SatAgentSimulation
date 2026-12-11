@@ -195,7 +195,7 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(threeModelSource, /incoming\.sim_time_s>previous\.time/);
   assert.match(threeModelSource, /incoming\.sequence===previous\.sequence\+1/);
   assert.match(threeModelSource, /!incoming\.sequence_gap_before/);
-  assert.match(threeModelSource, /wheel\.rotation\.y\+=speed\*dt/);
+  assert.match(threeModelSource, /wheel\.rotation\.z\+=speed\*dt/);
   assert.doesNotMatch(threeModelSource, /function animate\(now\)/);
   assert.doesNotMatch(threeModelSource, /requestAnimationFrame\(animate\)/);
   assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
