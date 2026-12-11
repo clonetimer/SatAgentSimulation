@@ -413,7 +413,7 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('solar')")
             assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
             page.evaluate("window.SatRealtimeSpacecraftModel.selectLink('downlink')")
-            assert page.locator('#continuousDeviceModelLinks [data-link-id=\"comm-rate\"]").get_attribute('aria-pressed') == 'true'
+            assert page.locator("#continuousDeviceModelLinks [data-link-id='comm-rate']").get_attribute('aria-pressed') == 'true'
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()
