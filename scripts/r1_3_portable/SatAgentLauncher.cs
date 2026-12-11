@@ -52,15 +52,59 @@ internal static class SatAgentLauncher
         start.EnvironmentVariables["PYTHONHOME"] = Path.Combine(root, "runtime");
         start.EnvironmentVariables["SAT_SIM_INTERACTIVE_ENABLED"] = "1";
 
+        string browserHost = host == "0.0.0.0" ? "127.0.0.1" : host;
+        string baseUrl = "http://" + browserHost + ":" + port;
         Console.WriteLine("SatAgentSimulation R1.3 starting...");
         Console.WriteLine("Data directory: " + data);
-        Console.WriteLine("URL: http://" + (host == "0.0.0.0" ? "127.0.0.1" : host) + ":" + port + "/");
+        Console.WriteLine("Waiting for local service health before opening browser: " + baseUrl + "/health");
         using (Process process = Process.Start(start))
         {
+            bool healthy = false;
+            Exception lastError = null;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(120);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (process.HasExited)
+                {
+                    Console.Error.WriteLine("SatAgentSimulation service exited before becoming healthy (exit " + process.ExitCode + ").");
+                    Console.Error.WriteLine("Check the bundled runtime, data directory and port " + port + ".");
+                    return process.ExitCode == 0 ? 3 : process.ExitCode;
+                }
+                try
+                {
+                    var request = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(baseUrl + "/health");
+                    request.Method = "GET";
+                    request.Timeout = 1500;
+                    request.ReadWriteTimeout = 1500;
+                    using (var response = (System.Net.HttpWebResponse)request.GetResponse())
+                    using (var reader = new StreamReader(response.GetResponseStream()))
+                    {
+                        string payload = reader.ReadToEnd();
+                        if ((int)response.StatusCode == 200 &&
+                            (payload.IndexOf("\"ok\":true", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             payload.IndexOf("\"status\":\"ok\"", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            healthy = true;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception error) { lastError = error; }
+                System.Threading.Thread.Sleep(500);
+            }
+            if (!healthy)
+            {
+                Console.Error.WriteLine("Service did not become healthy within 120 seconds; browser was not opened.");
+                if (lastError != null) Console.Error.WriteLine(lastError.Message);
+                try { if (!process.HasExited) process.Kill(); } catch { }
+                return 4;
+            }
+
+            Console.WriteLine("Service healthy. Opening " + baseUrl + "/");
             if (!noBrowser)
             {
-                try { Process.Start(new ProcessStartInfo("http://" + (host == "0.0.0.0" ? "127.0.0.1" : host) + ":" + port + "/") { UseShellExecute = true }); }
-                catch { }
+                try { Process.Start(new ProcessStartInfo(baseUrl + "/") { UseShellExecute = true }); }
+                catch (Exception error) { Console.Error.WriteLine("Browser auto-open failed: " + error.Message); }
             }
             process.WaitForExit();
             return process.ExitCode;
