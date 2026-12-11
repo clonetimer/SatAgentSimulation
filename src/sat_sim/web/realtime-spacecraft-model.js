@@ -42,6 +42,10 @@ if (canvas && status) {
     addMesh(new THREE.CylinderGeometry(0.055,0.055,1.72,8),goldMat,body,[x,0,z]);
   for (let i=0;i<4;i++) addMesh(new THREE.BoxGeometry(0.36,0.035,0.46),darkMat,body,[-0.62+i*0.42,0.12,1.04]);
   const busGlow = addMesh(new THREE.BoxGeometry(0.56,0.28,0.08),mat(0x43d7bd,0.25,0.2,0x087b66),body,[0,0.02,1.08]);
+  const pduModule = new THREE.Group(); pduModule.position.set(0,-0.42,1.12); body.add(pduModule);
+  addMesh(new THREE.BoxGeometry(0.78,0.48,0.22),darkMat,pduModule);
+  addMesh(new THREE.BoxGeometry(0.58,0.29,0.06),mat(0x246a83,0.4,0.24,0x063a4c),pduModule,[0,0,0.14]);
+  for(let i=0;i<4;i++) addMesh(new THREE.SphereGeometry(0.045,8,6),mat([0x4ad9b4,0x55bff0,0xffc46b,0x72d58a][i],0.2,0.18,[0x064c39,0x073e58,0x50320a,0x16452b][i]),pduModule,[-0.2+i*0.13,0,0.19]);
 
   // Solar wings with individual photovoltaic cells and articulated hinges.
   const solarWings=[];
@@ -121,7 +125,7 @@ if (canvas && status) {
 
   let selectedDevice='battery',selectedLink=null,drag=null,frame=0,dirty=true,lastTime=0,raf=0;
   const snapshot={eps:null,adcs:null,comm:null,thermal:null};
-  const deviceNodes={battery,solar:solarWings[0],pdu:body,adcs:wheelRotors[0],payload,comm:antenna,thermal:radiator};
+  const deviceNodes={battery,solar:solarWings[0],pdu:pduModule,adcs:wheelRotors[0],payload,comm:antenna,thermal:radiator};
   Object.entries(deviceNodes).forEach(([id,node])=>{node.userData.deviceId=id;});
   const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
   const resize=()=>{const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();dirty=true;draw();};
