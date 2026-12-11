@@ -1591,17 +1591,17 @@
     <filter id="nodeGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
   <g class="mechanism-links">
-    <path id="mechanismLinkSolarBus" class="mechanism-link" d="M225 205 C285 205 300 175 355 175"/>
-    <path id="mechanismLinkBusAdcs" class="mechanism-link" d="M400 245 C340 285 220 300 145 330"/>
-    <path id="mechanismLinkBusPayload" class="mechanism-link" d="M450 245 L450 330"/>
-    <path id="mechanismLinkBusComm" class="mechanism-link" d="M500 245 C570 285 680 300 755 330"/>
-    <path id="mechanismLinkBusThermal" class="mechanism-link mechanism-link-thermal" d="M545 175 C600 175 615 205 665 205"/>
-    <path id="mechanismLinkPayloadData" class="mechanism-link mechanism-link-data" d="M545 375 L665 375"/>
-    <path id="mechanismLinkCommDownlink" class="mechanism-link mechanism-link-data" d="M755 330 C820 285 840 260 820 235"/>
-    <path id="mechanismLinkThermalBattery" class="mechanism-link mechanism-link-thermal" d="M665 205 C610 80 550 55 545 55"/>
+    <path id="mechanismLinkSolarBus" class="mechanism-link" data-link-id="solar-output" d="M225 205 C285 205 300 175 355 175"/>
+    <path id="mechanismLinkBusAdcs" class="mechanism-link" data-link-id="bus-adcs" d="M400 245 C340 285 220 300 145 330"/>
+    <path id="mechanismLinkBusPayload" class="mechanism-link" data-link-id="bus-payload" d="M450 245 L450 330"/>
+    <path id="mechanismLinkBusComm" class="mechanism-link" data-link-id="bus-comm" d="M500 245 C570 285 680 300 755 330"/>
+    <path id="mechanismLinkBusThermal" class="mechanism-link mechanism-link-thermal" data-link-id="bus-heater" d="M545 175 C600 175 615 205 665 205"/>
+    <path id="mechanismLinkPayloadData" class="mechanism-link mechanism-link-data" data-link-id="payload-data" d="M545 375 L665 375"/>
+    <path id="mechanismLinkCommDownlink" class="mechanism-link mechanism-link-data" data-link-id="comm-rate" d="M755 330 C820 285 840 260 820 235"/>
+    <path id="mechanismLinkThermalBattery" class="mechanism-link mechanism-link-thermal" data-link-id="battery-heat" d="M665 205 C610 80 550 55 545 55"/>
   </g>
   <g class="mechanism-nodes">
-    <g id="mechanismNodeSolar" class="mechanism-node">
+    <g id="mechanismNodeSolar" class="mechanism-node" data-device-id="solar" role="button" tabindex="0" aria-label="选择solar设备">
       <rect x="35" y="145" width="190" height="120" rx="12"/>
       <g class="device-art solar-art">
         <path d="M50 165 L210 165 L210 245 L50 245 Z" fill="url(#solarCell)" stroke="#80b9e8" stroke-width="2"/>
@@ -1611,7 +1611,7 @@
       </g>
       <text x="130" y="285" text-anchor="middle">太阳电池阵</text><text class="node-subtitle" x="130" y="301" text-anchor="middle">SOLAR ARRAY</text>
     </g>
-    <g id="mechanismNodeBus" class="mechanism-node">
+    <g id="mechanismNodeBus" class="mechanism-node" data-device-id="pdu" role="button" tabindex="0" aria-label="选择pdu设备">
       <rect x="355" y="125" width="190" height="120" rx="16"/>
       <g class="device-art bus-art">
         <path d="M385 155 L450 138 L515 155 L515 215 L450 233 L385 215 Z" fill="url(#spacecraftHull)" stroke="#d8e7f5" stroke-width="2"/>
@@ -1621,27 +1621,27 @@
       </g>
       <text x="450" y="265" text-anchor="middle">能源舱 / PDU</text><text class="node-subtitle" x="450" y="281" text-anchor="middle">POWER BUS</text>
     </g>
-    <g id="mechanismNodeBattery" class="mechanism-node">
+    <g id="mechanismNodeBattery" class="mechanism-node" data-device-id="battery" role="button" tabindex="0" aria-label="选择battery设备">
       <rect x="355" y="15" width="190" height="82" rx="12"/>
       <g class="device-art battery-art"><rect x="415" y="29" width="70" height="36" rx="6" fill="url(#goldFoil)" stroke="#f8e4b5" stroke-width="2"/><path d="M485 40 H492 V54 H485" stroke="#f8e4b5" stroke-width="4" fill="none"/><path d="M427 47 H473 M450 35 V59" stroke="#fff3d1" stroke-width="3" stroke-linecap="round"/></g>
       <text x="450" y="81" text-anchor="middle">蓄电池</text><text class="node-subtitle" x="450" y="94" text-anchor="middle">BATTERY</text>
     </g>
-    <g id="mechanismNodeAdcs" class="mechanism-node">
+    <g id="mechanismNodeAdcs" class="mechanism-node" data-device-id="adcs" role="button" tabindex="0" aria-label="选择adcs设备">
       <rect x="45" y="330" width="200" height="90" rx="12"/>
       <g class="device-art adcs-art"><circle cx="105" cy="370" r="23" fill="#314e6a" stroke="#b8d5eb" stroke-width="3"/><circle cx="105" cy="370" r="7" fill="#a6d9ef"/><circle cx="155" cy="370" r="23" fill="#314e6a" stroke="#b8d5eb" stroke-width="3"/><circle cx="155" cy="370" r="7" fill="#a6d9ef"/><path d="M105 347 V393 M82 370 H128 M155 347 V393 M132 370 H178" stroke="#8fc3e8" stroke-width="2"/></g>
       <text x="145" y="407" text-anchor="middle">姿控 / 反作用轮</text>
     </g>
-    <g id="mechanismNodePayload" class="mechanism-node">
+    <g id="mechanismNodePayload" class="mechanism-node" data-device-id="payload" role="button" tabindex="0" aria-label="选择payload设备">
       <rect x="350" y="330" width="200" height="90" rx="12"/>
       <g class="device-art payload-art"><path d="M410 354 L430 345 H470 L490 354 V386 H410 Z" fill="url(#goldFoil)" stroke="#f4dba5" stroke-width="2"/><circle cx="450" cy="366" r="17" fill="url(#lensGlow)" stroke="#b8eaff" stroke-width="3"/><circle cx="450" cy="366" r="5" fill="#e4fbff"/></g>
       <text x="450" y="407" text-anchor="middle">任务载荷</text>
     </g>
-    <g id="mechanismNodeComm" class="mechanism-node">
+    <g id="mechanismNodeComm" class="mechanism-node" data-device-id="comm" role="button" tabindex="0" aria-label="选择comm设备">
       <rect x="655" y="330" width="200" height="90" rx="12"/>
       <g class="device-art comm-art"><path d="M720 386 Q755 340 790 386" fill="none" stroke="#c6d8e9" stroke-width="4"/><path d="M755 370 V391 M739 391 H771" stroke="#d9e8f4" stroke-width="3"/><path d="M730 355 Q755 329 780 355 M718 344 Q755 307 792 344" fill="none" stroke="#5bd8ee" stroke-width="2.5" stroke-linecap="round"/></g>
       <text x="755" y="407" text-anchor="middle">测控通信 / 天线</text>
     </g>
-    <g id="mechanismNodeThermal" class="mechanism-node">
+    <g id="mechanismNodeThermal" class="mechanism-node" data-device-id="thermal" role="button" tabindex="0" aria-label="选择thermal设备">
       <rect x="655" y="145" width="200" height="120" rx="12"/>
       <g class="device-art thermal-art"><path d="M700 170 H810 V228 H700 Z" fill="#263e57" stroke="#b4cce0" stroke-width="2"/><path d="M715 170 V228 M735 170 V228 M755 170 V228 M775 170 V228 M795 170 V228" stroke="#7fa9c9" stroke-width="3"/><path d="M690 184 H820 M690 212 H820" stroke="#7fa9c9" stroke-width="2"/><path d="M755 178 C740 194 770 200 755 218" fill="none" stroke="#ffb45c" stroke-width="3" stroke-linecap="round"/></g>
       <text x="755" y="247" text-anchor="middle">热控 / 散热组件</text><text class="node-subtitle" x="755" y="261" text-anchor="middle">THERMAL</text>
