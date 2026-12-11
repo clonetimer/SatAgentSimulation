@@ -162,7 +162,7 @@ if (canvas && status) {
     for(const [id,link] of links) {
       link.line.material.opacity=link.observed?0.48:0.08;
       link.line.material.color.set(id===selectedLink?0xffd16a:link.color);
-      link.particle.visible=link.observed;
+      link.particle.visible=link.flowActive;
       link.particle.material.color.set(id===selectedLink?0xffd16a:link.color);
       link.line.material.needsUpdate=true;
     }
@@ -173,7 +173,7 @@ if (canvas && status) {
     if(snapshot.adcs?.quality==='GOOD') {
       wheelRotors.forEach((wheel,index)=>{const speed=snapshot.adcs.values?.['adcs.rw.measured_speed_rad_s_'+index];if(Number.isFinite(speed))wheel.rotation.y+=speed*dt;});
     }
-    for(const link of links.values()) if(link.observed) {
+    for(const link of links.values()) if(link.flowActive) {
       const speed=link.stream==='comm'?Math.max(0.12,Math.min(1.8,Math.abs(Number(link.value)||0)/2e6)):Math.max(0.18,Math.min(1.4,Math.abs(Number(link.value)||0)/80));
       const t=((now/1000)*speed)%1;link.particle.position.copy(link.curve.getPointAt(t));
     }
@@ -190,6 +190,7 @@ if (canvas && status) {
       const frameData=snapshot[link.stream],value=frameData?.values?.[link.field];
       link.value=value;link.observed=Boolean(frameData?.quality==='GOOD' && value!==null && value!==undefined
         && (typeof value!=='number'||Number.isFinite(value)) && frameData.session_id);
+      link.flowActive=link.observed && typeof value==='number' && Math.abs(value)>1e-9;
     }
     applyVisualState();status.textContent=Object.values(snapshot).some(x=>x?.quality==='GOOD')?'原生遥测已驱动':'等待 GOOD 原生遥测';
     dirty=true;draw();
@@ -198,5 +199,6 @@ if (canvas && status) {
   function selectLink(id){if(!links.has(id))return;window.dispatchEvent(new CustomEvent('satellite-mechanism-link-select',{detail:{linkId:id}}));}
   function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
   window.SatRealtimeSpacecraftModel={update,selectDevice,selectLink,stop};
-  resize();start();
+  resize();
+  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)start();
 }
