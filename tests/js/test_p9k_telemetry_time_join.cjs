@@ -143,6 +143,12 @@ test('R1.3 simulation clock advances only continuous GOOD same-source frames',()
   const next=delta(first.next,telemetryFrame(1,0.25));
   assert.equal(next.delta,0.25);
   assert.equal(delta(next.next,telemetryFrame(1,0.25)).delta,0,'pause must not advance');
+  const duplicate=delta(next.next,telemetryFrame(1,0.25));
+  assert.equal(duplicate.next.sequence,1,'duplicate poll must preserve baseline');
+  const stale=delta(next.next,telemetryFrame(0,0.1));
+  assert.equal(stale.next.sequence,1,'late old packet must not rewind clock');
+  assert.equal(delta(stale.next,telemetryFrame(2,0.5)).delta,0.25,
+    'late packet must not corrupt the following continuous step');
   assert.equal(delta(next.next,telemetryFrame(2,0.5)).delta,0.25,'single step advances');
   assert.equal(delta(next.next,telemetryFrame(3,0.1)).delta,0,'rewind must not integrate');
   assert.equal(delta(next.next,telemetryFrame(4,1.0)).delta,0,'sequence gap must not integrate');
