@@ -1,7 +1,9 @@
 // Read a bounded window of the sealed journal. Scrubbing selects an original sample.
 const archiveOrbitFields=['orbit.position_m_x','orbit.position_m_y','orbit.position_m_z'];
-const archiveSceneBatches=[[...archiveOrbitFields,'orbit.eclipse_factor'],attitudeQuaternion,
-  [...wholeGroundLinkFields,groundStationHeightField]];
+// The scene's required replay contract is native orbit position plus
+// truth attitude. Eclipse and ground-link overlays are optional decorations:
+// their telemetry may live on different streams or be absent in a valid run.
+const archiveSceneBatches=[archiveOrbitFields,attitudeQuaternion];
 const archiveManeuverFields=[
   'propulsion.enabled','propulsion.thruster_count','propulsion.burn_active','propulsion.burn_permitted',
   'propulsion.burn_request_status','propulsion.total_thrust_n','propulsion.fuel_mass_kg',
