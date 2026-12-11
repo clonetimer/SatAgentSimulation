@@ -17,5 +17,7 @@
   "assets": [
     "SatAgentSimulation-R1.3-windows-x64-portable.zip",
     "SHA256SUMS.txt"
-  ]
+  ],
+  "build_revision": "859a87699e6f8903b1febe92997c4445818bcbf5",
+  "source_ref": "pinned merge commit"
 }
