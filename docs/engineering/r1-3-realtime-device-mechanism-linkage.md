@@ -116,3 +116,10 @@
 - 将 Three.js 运动时间增量判定提取为纯函数 `simulationFrameDelta(previous, incoming)`，通过 Node `vm` 执行实际生产代码片段，而不再只做源码字符串匹配。
 - 测试覆盖：首帧不积分、连续 GOOD 帧积分、暂停同帧不积分、单步推进、时间倒退、序号缺口、显式 gap、跨 session、跨 stream、INVALID/UNAVAILABLE、NaN 时间及负序号。
 - 该测试证明时钟判定合同；尚不能代替 Chromium + 真实 Basilisk 暂停/单步/恢复端到端验收。
+
+
+## Chromium 三维动画动态验证（2026-12-11）
+
+- Three.js 模型新增只读 `diagnostics()`，返回反作用轮角度、链路粒子相位、已观测/活动状态和流仿真时间，不提供对物理状态的写接口。
+- Chromium 测试在真实 WebGL 画布中注入**明确标记为测试夹具**的连续 GOOD 帧、重复暂停帧、INVALID 帧及零功率帧，检查转角积分、粒子相位推进/停止、异常帧不推进和零值活动状态关闭。
+- 该测试验证浏览器渲染模型的时间驱动行为，不替代 Basilisk 原生数据源真实性、故障传播或真实暂停/恢复遥控闭环验收。
