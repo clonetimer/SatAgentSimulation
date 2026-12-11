@@ -36,6 +36,7 @@ def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--version",default="1.3.0")
+    parser.add_argument("--source-ref",default="ce341699427bd576f5145f14f36064358a328294")
     args=parser.parse_args()
     if sys.platform!="win32" or platform.machine().upper() not in {"AMD64","X86_64"} or sys.version_info[:2]!=(3,12):
         parser.error("build requires Windows x64 CPython 3.12")
@@ -45,7 +46,7 @@ def main() -> int:
     stage.mkdir(parents=True)
     source=stage/"source"
     source.mkdir()
-    archive=subprocess.run(["git","archive","--format=tar","HEAD"],cwd=ROOT,check=True,stdout=subprocess.PIPE).stdout
+    archive=subprocess.run(["git","archive","--format=tar",args.source_ref],cwd=ROOT,check=True,stdout=subprocess.PIPE).stdout
     import tarfile, io
     with tarfile.open(fileobj=io.BytesIO(archive),mode="r:") as tar: tar.extractall(source)
     # vendor_scene_assets.py materializes pinned browser assets into the working
@@ -59,6 +60,9 @@ def main() -> int:
         generated = web / relative
         if generated.is_file():
             shutil.copy2(generated, source / "src" / "sat_sim" / "web" / relative)
+    third_party = ROOT / "third_party"
+    if third_party.is_dir():
+        shutil.copytree(third_party, source / "third_party", dirs_exist_ok=True)
     copy_runtime(stage/"runtime")
     launcher=ROOT/"scripts"/"r1_3_portable"/"SatAgentLauncher.cs"
     exe=stage/"SatAgentSimulation.exe"
