@@ -126,6 +126,7 @@ test('does not invent missing scene streams or substitute whole.fast', () => {
 const continuousSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.js'), 'utf8');
 const htmlSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/index.html'), 'utf8');
 const continuousCssSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.css'), 'utf8');
+const threeModelSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/realtime-spacecraft-model.js'), 'utf8');
 test('continuous console independently polls whole.adcs and joins it with the whole.orbit scene stream', () => {
   assert.match(continuousSource, /sceneAdcsTelemetryRequest/);
   assert.match(continuousSource, /state\.sceneAdcsStream/);
@@ -174,6 +175,15 @@ test('continuous console independently polls whole.adcs and joins it with the wh
   assert.match(continuousCssSource, /mechanism-flow/);
   assert.match(continuousCssSource, /prefers-reduced-motion/);
   assert.match(continuousCssSource, /focus-visible/);
+  assert.match(htmlSource, /realtimeSpacecraftCanvas/);
+  assert.match(htmlSource, /realtime-spacecraft-model\.js/);
+  assert.match(threeModelSource, /new THREE\.WebGLRenderer/);
+  assert.match(threeModelSource, /new THREE\.PerspectiveCamera/);
+  assert.match(threeModelSource, /adcs\.rw\.measured_speed_rad_s_/);
+  assert.match(threeModelSource, /comm\.downlink_bps/);
+  assert.match(threeModelSource, /eps\.branch\.adcs_power_w/);
+  assert.match(threeModelSource, /link\.observed/);
+  assert.match(continuousSource, /SatRealtimeSpacecraftModel\?\.update/);
   assert.match(htmlSource, /mechanismLinkCommDownlink/);
   assert.match(continuousSource, /topologyLinks/);
   assert.match(continuousSource, /classList\.toggle\('is-observed'/);
