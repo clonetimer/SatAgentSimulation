@@ -127,6 +127,36 @@ const continuousSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim
 const htmlSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/index.html'), 'utf8');
 const continuousCssSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/continuous.css'), 'utf8');
 const threeModelSource = fs.readFileSync(path.join(__dirname, '../../src/sat_sim/web/realtime-spacecraft-model.js'), 'utf8');
+const clockStart=threeModelSource.indexOf('function simulationFrameDelta(');
+const clockEnd=threeModelSource.indexOf('\nfunction ',clockStart+10);
+assert.ok(clockStart>=0 && clockEnd>clockStart,'simulation clock helper must be standalone');
+const clockContext=vm.createContext({});
+vm.runInContext(threeModelSource.slice(clockStart,clockEnd)+'\nglobalThis.simulationFrameDelta=simulationFrameDelta;',clockContext);
+const delta=clockContext.simulationFrameDelta;
+const telemetryFrame=(sequence,simTime,overrides={})=>({
+  session_id:'session-a',stream:'whole.adcs',quality:'GOOD',
+  sequence,sim_time_s:simTime,...overrides,
+});
+test('R1.3 simulation clock advances only continuous GOOD same-source frames',()=>{
+  const first=delta(null,telemetryFrame(0,0));
+  assert.equal(first.delta,0);
+  const next=delta(first.next,telemetryFrame(1,0.25));
+  assert.equal(next.delta,0.25);
+  assert.equal(delta(next.next,telemetryFrame(1,0.25)).delta,0,'pause must not advance');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5)).delta,0.25,'single step advances');
+  assert.equal(delta(next.next,telemetryFrame(3,0.1)).delta,0,'rewind must not integrate');
+  assert.equal(delta(next.next,telemetryFrame(4,1.0)).delta,0,'sequence gap must not integrate');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{session_id:'session-b'})).delta,0,'session switch');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{stream:'whole.orbit'})).delta,0,'stream switch');
+  assert.equal(delta(next.next,telemetryFrame(2,0.5,{sequence_gap_before:true})).delta,0,'explicit gap');
+  for(const quality of ['INVALID','UNAVAILABLE',null]) {
+    const invalid=delta(next.next,telemetryFrame(2,0.5,{quality}));
+    assert.equal(invalid.delta,0);
+    assert.equal(invalid.next,null);
+  }
+  assert.equal(delta(next.next,telemetryFrame(2,Number.NaN)).delta,0);
+  assert.equal(delta(next.next,telemetryFrame(-1,0.5)).delta,0);
+});
 test('continuous console independently polls whole.adcs and joins it with the whole.orbit scene stream', () => {
   assert.match(continuousSource, /sceneAdcsTelemetryRequest/);
   assert.match(continuousSource, /state\.sceneAdcsStream/);
