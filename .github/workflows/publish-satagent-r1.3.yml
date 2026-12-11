@@ -1,0 +1,96 @@
+name: Publish SatAgentSimulation R1.3 release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-manifests/satagent-r1.3.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Prepare release assets from the merged R1.3 commit
+        shell: bash
+        env:
+          RELEASE_TARGET: ce341699427bd576f5145f14f36064358a328294
+          RELEASE_TAG: satagent-r1.3-20261211
+        run: |
+          set -euo pipefail
+          git cat-file -e "${RELEASE_TARGET}^{commit}"
+          root="dist/satagent-r1.3"
+          mkdir -p "$root"
+          git archive --format=zip --prefix=SatAgentSimulation-R1.3/ "$RELEASE_TARGET" -o "$root/SatAgentSimulation-R1.3-source.zip"
+          git show "$RELEASE_TARGET:docs/engineering/r1-3-realtime-device-mechanism-linkage.md" > "$root/R1.3-acceptance-report.md"
+          cat > "$root/README-R1.3-release.txt" <<'EOF'
+          SatAgentSimulation R1.3
+          Tag: satagent-r1.3-20261211
+          Source commit: ce341699427bd576f5145f14f36064358a328294
+
+          This release contains the merged R1.3 source archive and its engineering
+          acceptance report. The source package is a reproducible source snapshot;
+          it is not a standalone Windows executable or a flight-qualified product.
+          Verify downloaded files with SHA256SUMS.txt.
+          EOF
+          (
+            cd "$root"
+            sha256sum SatAgentSimulation-R1.3-source.zip R1.3-acceptance-report.md README-R1.3-release.txt > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+      - name: Publish GitHub Release and upload verified assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: satagent-r1.3-20261211
+          target_commitish: ce341699427bd576f5145f14f36064358a328294
+          name: SatAgentSimulation R1.3 · 实时仿真设备模型与机理链路联动
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/satagent-r1.3/SatAgentSimulation-R1.3-source.zip
+            dist/satagent-r1.3/R1.3-acceptance-report.md
+            dist/satagent-r1.3/README-R1.3-release.txt
+            dist/satagent-r1.3/SHA256SUMS.txt
+          body: |
+            ## SatAgentSimulation R1.3
+
+            实时仿真设备模型与机理链路联动。
+
+            ### 主要交付
+            - 实时设备模型与 Basilisk 原生遥测联动。
+            - ADCS、EPS、载荷、通信与热控机理链路。
+            - 同一整星会话的跨分系统 A/B/A 原生验证。
+            - 600 s 热控 OFF/ON 配对响应验证。
+            - 历史场景归档回放，Bounded / Continuous 两种模式。
+            - Chromium 真实播放、暂停冻结与恢复继续验收。
+
+            ### 验收说明
+            - 专项 A 与专项 B 均通过。
+            - 真实 Chromium / Basilisk 证据与时间测量记录见 R1.3-acceptance-report.md。
+            - 该发布提供源码快照与验收报告，不代表真实航天器在轨标定或飞行资格验证。
+
+            ### Assets
+            - SatAgentSimulation-R1.3-source.zip：合并提交源码快照。
+            - R1.3-acceptance-report.md：工程验收报告。
+            - README-R1.3-release.txt：版本与验证说明。
+            - SHA256SUMS.txt：以上文件的 SHA-256 校验值。
+
+      - name: Upload release build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: satagent-r1.3-release-build-evidence
+          path: dist/satagent-r1.3/
+          if-no-files-found: warn
+          retention-days: 30
