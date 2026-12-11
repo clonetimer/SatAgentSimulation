@@ -144,3 +144,10 @@
 - 在 `tests/test_native_sampling_contract.py` 的真实默认整星持续会话测试中，已覆盖 start → pause → step(6 quanta) → resume → pause → step(1 quantum) → stop。
 - 通过 `/interactive/sessions/{id}/control` 的实际 HTTP 控制端点驱动原生会话，检查 resume 返回 RUNNING、pause/step 返回 PAUSED，单步后 `whole.continuous` 最新 `sim_time_s` 精确增加一个 0.5 s quantum，且遥测时间严格递增。
 - 该测试与 Chromium 测试夹具分层：前者证明原生 Basilisk 会话控制和时间发布；后者证明 Three.js 消费帧时的角位移/粒子相位行为。两者合并构成控制面与视觉消费端的证据，但仍不是硬件在环测试。
+
+
+## EPS 支路卸载—恢复原生功率节点 A/B（2026-12-11）
+
+- 扩展 `tests/interactive/test_command_adapters.py::test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_it`：在同一真实 `UnifiedPersistentRuntime` 中先记录姿控支路基线，再通过原生 `eps.branch.limit.set` 将姿控支路限额设为 0 W，最后恢复至 50 W。
+- 除验证 PDU limiter 的 requested/delivered/limited 量外，新增检查实际 PowerNode recorder 映射的 `eps.branch.adcs_power_w`：基线必须为正，限额为零时实际支路功率为零且低于基线，恢复后重新为正并回到基线容差范围。
+- 该测试验证原生功率节点确实随供电限制变化，不仅验证 limiter 内部报告；仍属于同一仿真会话内的命令前/故障/恢复对照，不等同于整星多分系统因果实验报告。
