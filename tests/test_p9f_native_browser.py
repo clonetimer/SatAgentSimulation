@@ -804,8 +804,15 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                     replay_mode.select_option("scene")
                     with page.expect_response(lambda r: "/telemetry-history/" in r.url) as scene_history:
                         replay.get_by_role("button").click()
-                    record = scene_history.value.json()
-                    assert record["session_id"] == session_id and record["exact_original_samples"]
+                    scene_response = scene_history.value
+                    record = scene_response.json()
+                    report["scene_history_response"] = {
+                        "status": scene_response.status,
+                        "url": scene_response.url,
+                        "body": record,
+                    }
+                    assert scene_response.status == 200, report["scene_history_response"]
+                    assert record.get("session_id") == session_id and record.get("exact_original_samples") is True, report["scene_history_response"]
                     slider.focus()
                     slider.press("End")
                     last = record["frames"][-1]
