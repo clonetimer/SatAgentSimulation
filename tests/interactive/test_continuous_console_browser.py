@@ -436,15 +436,20 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
                 const stepped=model.diagnostics();
                 model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
                 const paused=model.diagnostics();
+                model.update({adcs:frame(0,0,'GOOD',99),eps:eps(0,0,999)});
+                const stale=model.diagnostics();
                 model.update({adcs:frame(2,1,'INVALID'),eps:eps(2,1,0)});
                 const invalid=model.diagnostics();
                 model.update({adcs:null,eps:null,comm:null,thermal:null});
-                return {initial,stepped,paused,invalid};
+                return {initial,stepped,paused,stale,invalid};
             }""")
             assert abs(motion['stepped']['wheelAngles'][0] - motion['initial']['wheelAngles'][0] - 1.0) < 1e-6
             assert motion['paused']['wheelAngles'] == motion['stepped']['wheelAngles']
             assert motion['stepped']['flowPhases']['adcs'] > motion['initial']['flowPhases']['adcs']
             assert motion['paused']['flowPhases']['adcs'] == motion['stepped']['flowPhases']['adcs']
+            assert motion['stale']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stale']['values']['adcs'] == motion['stepped']['values']['adcs']
+            assert motion['stale']['streamTimes'] == motion['stepped']['streamTimes']
             assert motion['invalid']['wheelAngles'] == motion['paused']['wheelAngles']
             assert motion['invalid']['active']['adcs'] is False
             # Leaving the wizard must not stop the live session; the wizard
