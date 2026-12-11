@@ -149,5 +149,6 @@ body[data-active-view="continuous"] .sidebar-capabilities { display: none; }
 @media (prefers-reduced-motion: reduce) { #continuousMechanismTopology .mechanism-link.is-observed { animation: none; } }
 @media (max-width: 520px) { #continuousMechanismTopology { min-height: 190px; } #continuousMechanismTopology .mechanism-node text { font-size: 12px; } }
 #continuousMechanismTopology [data-device-id], #continuousMechanismTopology [data-link-id] { cursor: pointer; outline: none; }
+#continuousMechanismTopology [data-link-id] { pointer-events: stroke; }
 #continuousMechanismTopology [data-device-id]:focus-visible > rect, #continuousMechanismTopology [data-link-id]:focus-visible { stroke: #ffe08a; stroke-width: 4; filter: drop-shadow(0 0 5px rgba(255,224,138,.75)); }
 #continuousMechanismTopology .mechanism-link.is-observed { pointer-events: stroke; }
