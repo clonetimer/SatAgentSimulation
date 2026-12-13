@@ -360,6 +360,9 @@ function drawRecentOrbitTrack(ctx,samples){
 }
 
 function renderLiveScene(ctx,scene,v,history,phase,illumination,groundLink){
+  // Prefer telemetry-grounded engineering schematics where available.
+  // Dedicated Three.js reaction-wheel / IMU component pages bypass this path.
+  if(typeof renderLiveDeviceModel==='function'&&renderLiveDeviceModel(ctx,scene,v,phase))return scene.name;
   const transform=ctx.getTransform();
   const width=ctx.canvas.width/transform.a,height=ctx.canvas.height/transform.d;
   ctx.fillStyle='#0d2030';ctx.fillRect(0,0,width,height);ctx.font='15px sans-serif';ctx.lineWidth=2;
