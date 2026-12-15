@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any, Mapping
 
 from components.power_sink.installed import MODES, installed_load
 from components.pdu.branch_limits import branch_limits
-from components.pdu.recovery import recovery_policy
+from components.pdu.recovery import BRANCHES, recovery_policy
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
+from subsystems.native_degradation import compile_degradation_specs, degradation_fields_at
+from sat_sim.adapter_effects import fault_identifier
 from subsystems.event_severity import event_severity, scale_parameter_effects
 
 CAPABILITY_ID = "subsystem.eps.unified_native.v1"
@@ -61,14 +63,46 @@ def _event_window(event: Mapping[str, Any]) -> tuple[float, float | None]:
     return start, None
 
 
+def eps_degradation_specs(events, step_s):
+    from subsystems.eps.degradation import build_degradation_update_specs, default_degradation_scenarios
+
+    if not events:
+        return ()
+    templates = build_degradation_update_specs(
+        default_degradation_scenarios()["combined_eps_aging"], update_period_s=step_s,
+    )
+    return compile_degradation_specs(events, templates, _event_window)
+
+
+def _trip_branch(event: Mapping[str, Any]) -> str:
+    branch = _mapping(event.get("parameters")).get("branch", event.get("branch"))
+    if branch not in BRANCHES:
+        raise ValueError("跳闸支路须为姿控、加热器、通信或载荷")
+    return branch
+
+
+def validate_eps_branch_trip(event: Mapping[str, Any], config: Any) -> None:
+    branch = _trip_branch(event)
+    sink = config.installed_power_load
+    if getattr(config, f"{branch}_power_w") <= 0 and not (sink and sink.branch == branch):
+        raise ValueError("所选支路未装机，请先设置支路负载功率或接入功率负载")
+
+
 def eps_fault_specs(fault_events, persistent_end_s):
-    from subsystems.eps.faults import build_fault_event_specs, default_fault_scenarios
+    from subsystems.eps.faults import branch_trip_scenario, build_fault_event_specs, default_fault_scenarios
 
     fault_specs: list[dict[str, Any]] = []
     for index, event in enumerate(fault_events):
         start_s, end_s = _event_window(event)
         severity = event_severity(event)
-        generated = build_fault_event_specs(default_fault_scenarios()["combined_eps_fault"])
+        effect = _effect_id(event, "fault")
+        if effect == "eps_branch_trip":
+            scenario = branch_trip_scenario(_trip_branch(event))
+        elif effect == "generation_storage_distribution_failure":
+            scenario = default_fault_scenarios()["combined_eps_fault"]
+        else:
+            raise ValueError(f"unsupported EPS fault effect {effect!r}")
+        generated = build_fault_event_specs(scenario)
         for item in generated:
             row = dict(item)
             row["effects"] = scale_parameter_effects(tuple(row.get("effects", ())), severity)
@@ -81,7 +115,7 @@ def eps_fault_specs(fault_events, persistent_end_s):
             row["time_s"] = start_s if is_start else stop_s
             if index:
                 row["event_name"] = f"{row['event_name']}.{index}"
-            row["fault_event_id"] = event.get("id")
+            row["fault_event_id"] = fault_identifier(event)
             fault_specs.append(row)
     return tuple(fault_specs)
 
@@ -121,7 +155,7 @@ def eps_configuration(values, duration_s, step_s):
 
 class EpsUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
-    fault_effects = ("generation_storage_distribution_failure",)
+    fault_effects = ("generation_storage_distribution_failure", "eps_branch_trip")
     degradation_effects = ("energy_margin_degradation",)
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> tuple[ValidationIssue, ...]:
@@ -156,6 +190,11 @@ class EpsUnifiedNativeAdapter:
             effect = _effect_id(event, "fault")
             if effect not in self.fault_effects:
                 issues.append(ValidationIssue("error", f"$.events.faults[{index}]", f"unsupported EPS fault effect {effect!r}", "event_effect"))
+            elif effect == "eps_branch_trip":
+                try:
+                    validate_eps_branch_trip(event, eps_configuration(values, 1., 1.))
+                except (ValueError, TypeError) as error:
+                    issues.append(ValidationIssue("error", f"$.events.faults[{index}].parameters.branch", str(error), "configuration"))
         for index, event in enumerate(_event_rows(spec, "degradation")):
             effect = _effect_id(event, "degradation")
             if effect not in self.degradation_effects:
@@ -172,37 +211,24 @@ class EpsUnifiedNativeAdapter:
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from subsystems.eps.degradation import build_degradation_update_specs, default_degradation_scenarios
-        from subsystems.eps.runner import battery_power_trace, run_eps_basilisk_scenario
-        from subsystems.runtime_injection import runtime_injection_evidence
+        from subsystems.eps.runner import _eps_public_row, run_eps_basilisk_scenario
+        from subsystems.runtime_injection import AppliedFaultHistory, runtime_injection_evidence
 
         config = eps_configuration(_values(spec), max(_sim(spec, "duration_s", 120.0), 0.1),
                                    max(_sim(spec, "step_s", 1.0), 1e-4))
         outputs = _mapping(spec.get("outputs"))
         telemetry_streams = tuple(item for item in (outputs.get("telemetry_streams") or ()) if isinstance(item, Mapping))
         fault_events = _event_rows(spec, "fault")
+        for event in fault_events:
+            if _effect_id(event, "fault") == "eps_branch_trip":
+                validate_eps_branch_trip(event, config)
         degradation_events = _event_rows(spec, "degradation")
         fault_specs = eps_fault_specs(fault_events, config.duration_s + config.step_s)
-        degradation_specs: list[dict[str, Any]] = []
-        for event in degradation_events:
-            start_s, _ = _event_window(event)
-            severity = event_severity(event)
-            generated = build_degradation_update_specs(
-                default_degradation_scenarios()["combined_eps_aging"],
-                update_period_s=max(config.step_s, 1.0),
-            )
-            for item in generated:
-                row = dict(item)
-                row["start_s"] = start_s
-                degradation = row.get("degradation")
-                if degradation is not None and hasattr(degradation, "start_s"):
-                    base_severity = float(getattr(degradation, "severity", 1.0))
-                    row["degradation"] = replace(degradation, start_s=start_s, severity=base_severity * severity)
-                degradation_specs.append(row)
+        degradation_specs = eps_degradation_specs(degradation_events, config.step_s)
         summary, rows, context = run_eps_basilisk_scenario(
             config,
             fault_event_specs=tuple(fault_specs),
-            degradation_update_specs=tuple(degradation_specs),
+            degradation_update_specs=degradation_specs,
             telemetry_streams=telemetry_streams,
             return_context=True,
         )
@@ -215,46 +241,25 @@ class EpsUnifiedNativeAdapter:
             if pre_event_solar_rows
             else float(config.solar_power_w) * float(config.solar_efficiency)
         )
-        pdu_module = context.modules.get("pdu")
-        pdu_trace_rows = tuple(getattr(pdu_module, "trace", ()) or ())
+        history = AppliedFaultHistory(fault_specs, context.base_parameters.get("runtime_injection_records", ()))
         trace_rows_list: list[dict[str, Any]] = []
         for row in rows:
-            pdu_row = min(pdu_trace_rows, key=lambda item: abs(float(item.time_s) - float(row.time_s))) if pdu_trace_rows else None
-            fault_active = any(
-                row.time_s >= (window := _event_window(event))[0]
-                and (window[1] is None or row.time_s <= window[1])
-                for event in fault_events
-            )
-            degradation_active = any(row.time_s >= _event_window(event)[0] for event in degradation_events)
+            reasons = row.shed_reason.split("|")
+            fault_ids = history.ids_at(row.time_s)
+            fault_active = bool(fault_ids)
+            degradation = degradation_fields_at(degradation_specs, row.time_s)
             trace_rows_list.append({
-                "time_s": row.time_s,
+                **_eps_public_row(row),
                 "mode": mode,
-                "eps.battery_storage_j": row.battery_storage_j,
-                "eps.battery_capacity_j": row.battery_capacity_j,
                 "eps.nominal_battery_capacity_j": float(config.battery_capacity_wh) * 3600.0,
-                "eps.battery_soc": row.battery_soc,
-                "eps.solar_power_w": row.solar_power_w,
                 "eps.nominal_solar_power_w": nominal_solar_power_w,
                 "eps.nominal_payload_load_w": abs(float(config.payload_power_w)) if config.payload_requested else 0.0,
-                "eps.bus_load_w": row.bus_load_w,
-                "eps.payload_load_enabled_w": row.payload_load_enabled_w,
-                "eps.pdu_payload_channel_enabled": bool(pdu_row.payload_channel_enabled) if pdu_row is not None else None,
-                "eps.pdu_shed_reason": str(pdu_row.shed_reason) if pdu_row is not None else None,
-                "eps.pdu_charge_recovery_required": int("charge_recovery_required" in pdu_row.shed_reason.split("|")) if pdu_row is not None else None,
-                "eps.adcs_load_enabled_w": row.adcs_load_enabled_w,
-                "eps.comm_load_enabled_w": row.comm_load_enabled_w,
-                "eps.heater_load_enabled_w": row.heater_load_enabled_w,
-                **({f"eps.pdu.{branch}_enabled": int(getattr(pdu_row, f"{branch}_enabled"))
-                    for branch in ("adcs", "comm", "heater", "payload")} if pdu_row is not None else {}),
-                "eps.net_power_w": row.net_power_w,
-                **battery_power_trace(row),
-                **row.pdu_branch_power,
-                "eps.power_sink.demand_w": row.installed_load_power_w,
-                "eps.load_shed_active": row.load_shed_active,
-                "eps.shed_reason": row.shed_reason,
+                "eps.pdu_payload_channel_enabled": "payload_channel_trip" not in reasons,
+                "eps.pdu_charge_recovery_required": int("charge_recovery_required" in reasons),
                 "label.fault_active": fault_active,
-                "label.degradation_active": degradation_active,
-                "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
+                "event.active_fault_ids": fault_ids,
+                **degradation,
+                "label.health_state": "fault" if fault_active else ("degraded" if degradation["label.degradation_active"] else "nominal"),
             })
         trace_rows = tuple(trace_rows_list)
         project_names = {"payload_request", "adcs_request", "comm_request", "heater_request", "pdu", "installed_load_drive"}

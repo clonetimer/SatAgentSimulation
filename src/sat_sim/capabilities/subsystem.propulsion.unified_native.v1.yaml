@@ -32,10 +32,10 @@ modes:
     supported: true
   fault:
     supported: true
-    fault_types: [thrust_or_feed_failure]
+    fault_types: [thrust_or_feed_failure, propulsion_thruster_valve_stuck_closed]
   degradation:
     supported: true
-    degradation_types: [performance_degradation]
+    degradation_types: [performance_degradation, propulsion_thruster_thrust_loss]
 parameters:
   propulsion_min_pulse_s: {type: number, unit: s, min: 0.000001, max: 10, default: 0.05, required: false}
   pulse_schedule: {type: "array[array[number]]", required: false, default: []}
@@ -226,6 +226,8 @@ outputs:
   - propulsion.thrust_force_n
   - propulsion.thrust_force_n_0
   - propulsion.thrust_force_n_1
+  - propulsion.thruster_available_ratio_0
+  - propulsion.thruster_available_ratio_1
   - propulsion.thrust_force_b_x_n
   - propulsion.thrust_factor
   qoi:
@@ -257,6 +259,18 @@ operator:
     - propulsion.velocity_x_m_s
     - label.fault_active
     verification: declared
+  - effect_id: propulsion_thruster_valve_stuck_closed
+    kind: fault
+    owner: project_thruster_effects
+    implementation: basilisk_native
+    evidence_fields: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
+    verification: declared
+  - effect_id: propulsion_thruster_thrust_loss
+    kind: degradation
+    owner: project_thruster_effects
+    implementation: basilisk_native
+    evidence_fields: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
+    verification: declared
   - effect_id: performance_degradation
     kind: degradation
     owner: unified_native_propulsion
@@ -268,8 +282,7 @@ operator:
     - label.degradation_active
     verification: declared
   limitations:
-  - Focused subsystem burn; not yet coupled into the recommended whole-spacecraft unified runtime.
-  - Runtime effects are limited to governed aggregate thrust/feed failure and performance degradation scenarios.
+  - Unit valve closure and thrust loss limit available thrust and mass flow without changing the commanded pulse.
   - Parameters are engineering estimates and are not hardware calibrated.
 lifecycle:
   status: active

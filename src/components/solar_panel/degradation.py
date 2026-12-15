@@ -25,6 +25,20 @@ class SolarPanelDegradation(DegradationState):
     radiation_damage_factor: float = 0.0
 
     @property
+    def efficiency_ratio(self) -> float:
+        return max(0.0, min(1.0, 1.0 - self.efficiency_loss_pct / 100.0))
+
+    @property
+    def available_area_ratio(self) -> float:
+        """Represent radiation damage by the fraction of array still converting light."""
+        return max(0.0, min(1.0, 1.0 - self.radiation_damage_factor))
+
+    @property
+    def power_ratio(self) -> float:
+        """Relative to the healthy array at the same illumination and orientation."""
+        return self.efficiency_ratio * self.available_area_ratio
+
+    @property
     def component_type(self) -> str:
         """返回部件类型标识。
 
@@ -265,11 +279,14 @@ def compute_degradation_state(rate, years_elapsed: float = 1.0):
     raise ValueError(f"不支持的退化速率类型: {type(rate).__name__}")
 
 def apply_solar_panel_degradation(solar_config, degradation: SolarPanelDegradation):
-    total_loss_pct = degradation.efficiency_loss_pct + degradation.radiation_damage_factor * 100.0
+    # compute_solar_power multiplies incident power by conversion efficiency.
+    # Keep the two independent losses on separate factors of that product.
     updates = {}
     if hasattr(solar_config, "max_power_w"):
-        updates["max_power_w"] = _loss(solar_config.max_power_w, total_loss_pct)
+        factor = degradation.available_area_ratio if hasattr(solar_config, "efficiency") else degradation.power_ratio
+        updates["max_power_w"] = solar_config.max_power_w * factor
     if hasattr(solar_config, "efficiency"):
-        updates["efficiency"] = min(1.0, _loss(solar_config.efficiency, degradation.efficiency_loss_pct))
+        factor = degradation.efficiency_ratio if hasattr(solar_config, "max_power_w") else degradation.power_ratio
+        updates["efficiency"] = _bounded_fraction(solar_config.efficiency * factor, upper=1.0)
     return _safe_replace(solar_config, **updates)
 

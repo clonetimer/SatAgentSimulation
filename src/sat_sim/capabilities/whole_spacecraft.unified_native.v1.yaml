@@ -56,24 +56,34 @@ modes:
     supported: true
     timed_events_supported: true
     effects:
+    - adcs_cmg_gimbal_stuck
+    - adcs_mtb_coil_open
+    - adcs_mtb_coil_short
     - adcs_rw_jamming
     - adcs_rw_motor_failure
     - adcs_star_tracker_dropout
+    - adcs_imu_unit_loss
+    - adcs_star_unit_dropout
     - gyro_bias_step
     - payload_instrument_off
     - comm_data_downlink_link_loss
     - eps_battery_capacity_loss
+    - eps_branch_trip
     - propulsion_thruster_ignition_failure
+    - propulsion_thruster_valve_stuck_closed
   degradation:
     supported: true
     timed_events_supported: true
     effects:
+    - adcs_cmg_rate_loss
+    - adcs_mtb_capacity_loss
     - gyro_noise_increase
     - adcs_rw_torque_authority_loss
     - rw_friction_degradation
     - solar_panel_efficiency_loss
     - thermal_radiator_rejection_loss
     - propulsion_burn_impulse_loss
+    - propulsion_thruster_thrust_loss
   constraint:
     supported: true
     timed_events_supported: true
@@ -1950,12 +1960,14 @@ outputs:
   - adcs.cmg.gimbal_angle_rad_*
   - adcs.cmg.gimbal_rate_rad_s_*
   - adcs.cmg.drive_limit_rad_s_*
+  - adcs.cmg.commanded_limit_rad_s_*
   - adcs.cmg.home_status_*
   - adcs.magnetic_bars.torque_nm_*
   - adcs.imu_2.gyro_rad_s_*
   - adcs.star_tracker_2.q*
   - adcs.magnetic_bars.dipole_am2_*
   - adcs.magnetic_bars.drive_limit_am2_*
+  - adcs.magnetic_bars.commanded_limit_am2_*
   - adcs.magnetic_unloading.enabled
   - adcs.sensor_route.imu.*
   - adcs.sensor_timing.*
@@ -1983,6 +1995,7 @@ outputs:
   - eps.battery_energy_j
   - eps.battery_soc
   - eps.net_power_w
+  - eps.pdu_shed_reason
   - eps.pdu.branch_limited_power_w
   - eps.pdu.bus_limit_w
   - eps.pdu.bus_requested_power_w
@@ -2461,6 +2474,36 @@ operator:
     - payload.generated_bps
     - data.storage_bits
     verification: declared
+  - effect_id: adcs_cmg_gimbal_stuck
+    kind: fault
+    owner: cmg
+    implementation: basilisk_native
+    evidence_fields: ['adcs.cmg.gimbal_rate_rad_s_{unit_index}', 'adcs.cmg.drive_limit_rad_s_{unit_index}', 'adcs.cmg.commanded_limit_rad_s_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_cmg_rate_loss
+    kind: degradation
+    owner: cmg
+    implementation: basilisk_native
+    evidence_fields: ['adcs.cmg.gimbal_rate_rad_s_{unit_index}', 'adcs.cmg.drive_limit_rad_s_{unit_index}', 'adcs.cmg.commanded_limit_rad_s_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_coil_open
+    kind: fault
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_coil_short
+    kind: fault
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_capacity_loss
+    kind: degradation
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
   - effect_id: adcs_rw_jamming
     kind: fault
     owner: project_rw_command_fault_manager
@@ -2477,6 +2520,18 @@ operator:
     - adcs.rw.effective_torque_ratio_{wheel_index}
     - adcs.rw.effective_max_torque_nm_{wheel_index}
     - adcs.control.applied_torque_nm_{wheel_index}
+    verification: declared
+  - effect_id: adcs_imu_unit_loss
+    kind: fault
+    owner: project_imu_fault_injector
+    implementation: basilisk_native
+    evidence_fields: [adcs.sensor_route.imu.fault_mask, adcs.sensor_route.imu.used_mask, adcs.sensor.imu_sample_valid]
+    verification: declared
+  - effect_id: adcs_star_unit_dropout
+    kind: fault
+    owner: project_star_tracker_fault_injector
+    implementation: basilisk_native
+    evidence_fields: [adcs.sensor_route.star.fault_mask, adcs.sensor_route.star.used_mask, adcs.star_tracker.valid]
     verification: declared
   - effect_id: adcs_star_tracker_dropout
     kind: fault
@@ -2505,6 +2560,19 @@ operator:
     - comm.downlink_bps
     - comm.downlinked_bits
     verification: declared
+  - effect_id: eps_branch_trip
+    kind: fault
+    owner: project_eps_pdu
+    implementation: basilisk_native
+    evidence_fields:
+    - eps.pdu_shed_reason
+    - eps.pdu.adcs_delivered_power_w
+    - eps.pdu.comm_delivered_power_w
+    - eps.pdu.heater_delivered_power_w
+    - eps.pdu.payload_delivered_power_w
+    - eps.net_power_w
+    - label.fault_active
+    verification: declared
   - effect_id: eps_battery_capacity_loss
     kind: fault
     owner: project_whole_parameter_event_controller
@@ -2513,6 +2581,18 @@ operator:
     - eps.battery_capacity_ratio
     - eps.battery_capacity_j
     - eps.battery_soc
+    verification: declared
+  - effect_id: propulsion_thruster_valve_stuck_closed
+    kind: fault
+    owner: project_thruster_effects
+    implementation: basilisk_native
+    evidence_fields: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
+    verification: declared
+  - effect_id: propulsion_thruster_thrust_loss
+    kind: degradation
+    owner: project_thruster_effects
+    implementation: basilisk_native
+    evidence_fields: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
     verification: declared
   - effect_id: propulsion_thruster_ignition_failure
     kind: fault
@@ -2649,6 +2729,39 @@ operator:
       adcs_star_tracker_dropout:
       - adcs.star_tracker.valid
       - adcs.fusion.source_mode
+      adcs_cmg_gimbal_stuck:
+      - adcs.cmg.gimbal_rate_rad_s_{unit_index}
+      - adcs.cmg.drive_limit_rad_s_{unit_index}
+      - adcs.cmg.commanded_limit_rad_s_{unit_index}
+      - adcs.pointing_error_deg
+      adcs_cmg_rate_loss:
+      - adcs.cmg.gimbal_rate_rad_s_{unit_index}
+      - adcs.cmg.drive_limit_rad_s_{unit_index}
+      - adcs.cmg.commanded_limit_rad_s_{unit_index}
+      - adcs.pointing_error_deg
+      adcs_mtb_coil_open:
+      - adcs.magnetic_bars.dipole_am2_{unit_axis}
+      - adcs.magnetic_bars.drive_limit_am2_{unit_index}
+      - adcs.magnetic_bars.commanded_limit_am2_{unit_index}
+      - adcs.pointing_error_deg
+      adcs_mtb_coil_short:
+      - adcs.magnetic_bars.dipole_am2_{unit_axis}
+      - adcs.magnetic_bars.drive_limit_am2_{unit_index}
+      - adcs.magnetic_bars.commanded_limit_am2_{unit_index}
+      - adcs.pointing_error_deg
+      adcs_mtb_capacity_loss:
+      - adcs.magnetic_bars.dipole_am2_{unit_axis}
+      - adcs.magnetic_bars.drive_limit_am2_{unit_index}
+      - adcs.magnetic_bars.commanded_limit_am2_{unit_index}
+      - adcs.pointing_error_deg
+      adcs_imu_unit_loss:
+      - adcs.sensor_route.imu.fault_mask
+      - adcs.sensor_route.imu.used_mask
+      - adcs.sensor.imu_sample_valid
+      adcs_star_unit_dropout:
+      - adcs.sensor_route.star.fault_mask
+      - adcs.sensor_route.star.used_mask
+      - adcs.star_tracker.valid
       gyro_bias_step:
       - adcs.sensor.gyro_bias_norm_rad_s
       - adcs.sensor.gyro_bias_rad_s_x
@@ -2671,6 +2784,8 @@ operator:
       - adcs.rw.effective_max_speed_rad_s_{wheel_index}
       - adcs.rw.speed_rad_s_{wheel_index}
       - adcs.control.applied_torque_nm_{wheel_index}
+      propulsion_thruster_valve_stuck_closed: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
+      propulsion_thruster_thrust_loss: ['propulsion.thruster_available_ratio_{unit_index}', 'propulsion.thrust_force_n_{unit_index}', 'propulsion.fuel_mass_dot_kg_s']
       propulsion_thruster_ignition_failure:
       - propulsion.burn_active
       - propulsion.burn_permitted
@@ -2696,6 +2811,14 @@ operator:
       - comm.active
       - comm.downlink_bps
       - comm.downlinked_bits
+      eps_branch_trip:
+      - eps.pdu_shed_reason
+      - eps.pdu.adcs_delivered_power_w
+      - eps.pdu.comm_delivered_power_w
+      - eps.pdu.heater_delivered_power_w
+      - eps.pdu.payload_delivered_power_w
+      - eps.net_power_w
+      - label.fault_active
       eps_battery_capacity_loss:
       - eps.battery_capacity_ratio
       - eps.battery_capacity_j

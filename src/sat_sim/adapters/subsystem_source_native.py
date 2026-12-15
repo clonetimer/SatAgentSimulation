@@ -11,7 +11,7 @@ import math
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
-from sat_sim.adapter_effects import sampled_fault_view
+from sat_sim.adapter_effects import applied_degradation_ids, applied_fault_ids, sampled_degradation_view, sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -355,12 +355,13 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
         eps_ok = _bool_profile(params, "eps_allows_payload_profile", "eps_allows_payload", True, n_steps)
         th_ok = _bool_profile(params, "thermal_allows_payload_profile", "thermal_allows_payload", True, n_steps)
         faults = sampled_fault_view(spec, _event_rows(spec, "fault"))
-        degradations = _event_rows(spec, "degradation")
+        degradations = sampled_degradation_view(spec, _event_rows(spec, "degradation"))
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         state = initialize_payload_state(cfg)
         for idx, time_s in enumerate(times):
             profile_index = min(idx, n_steps - 1)
-            fault_active = any(_event_active(event, time_s, include_end=False) for event in faults)
+            fault_ids = applied_fault_ids(faults, time_s, _event_active)
+            fault_active = bool(fault_ids)
             fraction = max((_degradation_fraction(event, time_s) for event in degradations), default=0.0)
             degradation_active = fraction > 0.0
             effective_cfg = dc_replace(
@@ -412,6 +413,7 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
                 "payload.source_native.block_reasons": ",".join(r.block_reasons),
                 "label.payload_state": "enabled" if r.payload_enabled else "blocked",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": fault_ids,
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or not r.payload_enabled else "nominal"),
             })
@@ -431,6 +433,7 @@ class PayloadSourceNativeAdapter(_BaseSubsystemAdapter):
                     "payload.sensor.target_in_fov": in_view,
                     "payload.sensor.cumulative_frames": cumulative_frames,
                 })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 

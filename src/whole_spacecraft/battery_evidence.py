@@ -52,6 +52,9 @@ class NativeBatteryEvidence:
     startup_excluded_sample_count: int
     storage_delta_j: float
     integrated_net_power_j: float
+    capacity_clipped_energy_j: float
+    curtailed_charge_j: float
+    unserved_discharge_j: float
 
     @property
     def start_s(self) -> float:
@@ -161,16 +164,32 @@ def check_native_battery_evidence(
     if len(valid) < 2:
         raise NativeBatteryEvidenceError("INSUFFICIENT_VALID_SAMPLES", "at least two valid native states are required for an observed conservation interval")
     delta_j = valid[-1].energy_j - valid[0].energy_j
+    clipped, curtailed, unserved = [], [], []
+
+    def intervals() -> Iterable[float]:
+        # SimpleBattery integrates power first and then clips to the new
+        # bounds. Predict these losses from the preceding measured state and
+        # the inputs, never from the observed residual (which must stay
+        # independently testable). A restored capacity cannot restore energy.
+        for left, right in zip(valid, valid[1:]):
+            change = right.net_power_w * ((right.source_time_ns - left.source_time_ns) * 1.0e-9)
+            room = right.capacity_j - left.energy_j
+            if room < 0.0:
+                clipped.append(max(0.0, -room + min(change, 0.0)))
+            if change > max(0.0, room):
+                curtailed.append(change - max(0.0, room))
+            if left.energy_j + change < 0.0:
+                unserved.append(-(left.energy_j + change))
+            yield change
+
     try:
-        integrated_j = fsum(
-            right.net_power_w * ((right.source_time_ns - left.source_time_ns) * 1.0e-9)
-            for left, right in zip(valid, valid[1:])
-        )
+        integrated_j = fsum(intervals())
+        boundary = fsum(clipped), fsum(curtailed), fsum(unserved)
     except (OverflowError, ValueError) as exc:
         raise NativeBatteryEvidenceError("NONFINITE_BALANCE", "native power integral") from exc
-    if not isfinite(delta_j) or not isfinite(integrated_j):
+    if not all(map(isfinite, (delta_j, integrated_j, *boundary))):
         raise NativeBatteryEvidenceError("NONFINITE_BALANCE", "native energy delta or power integral")
-    return NativeBatteryEvidence(valid, times, excluded, delta_j, integrated_j)
+    return NativeBatteryEvidence(valid, times, excluded, delta_j, integrated_j, *boundary)
 
 
 def check_public_battery_samples(

@@ -23,7 +23,7 @@ CASES = (
     ("component.pdu.v1", "pdu", "over_current", "contact_resistance_growth",
      "eps.pdu.requested_power_w", "higher", "eps.pdu.delivered_power_w", "lower"),
     ("component.star_tracker.v1", "star_tracker", "misalignment", "centroid_noise_growth",
-     "adcs.star_tracker.sigma_x", "higher", "adcs.star_tracker.sigma_x", "higher"),
+     "adcs.star_tracker.sigma_x", "higher", "adcs.star_tracker.noise_std_arcsec", "higher"),
     ("component.sun_sensor.v1", "sun_sensor", "contamination", "sensitivity_decay",
      "adcs.sun_sensor.intensity", "lower", "adcs.sun_sensor.intensity", "lower"),
     ("component.thruster.v1", "thruster", "nozzle_blockage", "thrust_coefficient_drift",

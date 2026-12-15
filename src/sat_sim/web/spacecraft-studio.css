@@ -237,6 +237,13 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
   .live-command-modal :is(select,input,button){min-height:44px}
 }
 .live-command-modal .live-command-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:8px}
+.live-command-modal [data-event] .live-command-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.live-command-modal [data-event] .live-command-fields :is(input,select){max-width:100%;width:100%;min-height:38px}
+.live-command-modal [data-event] .live-command-fields>label:nth-child(2){grid-column:1/-1;grid-row:2}
+.live-command-modal [data-event] .live-command-fields>label:nth-child(3){grid-column:2;grid-row:1}
+@media(max-width:480px){
+  .live-command-modal [data-event] .live-command-fields{display:flex;flex-direction:column;gap:8px}
+}
 .live-command-modal [data-attitude] .live-command-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
 #liveMonitor select[aria-label="观测对象与遥测量"]{width:auto;max-width:100%}
 #liveMonitor .live-flight-visuals canvas{max-width:480px}

@@ -5309,11 +5309,39 @@
     validateClientForm({show:false});
   }
 
+  // The full wizard accepts a smaller set than the lite workbench. Filter
+  // before selection so the quick-start and editor cannot offer rejected items.
+  const wizardEventSets = {
+    'subsystem.adcs_unified_native.v1': {
+      fault: new Set(['adcs_rw_jamming', 'adcs_rw_motor_failure', 'gyro_bias_step']),
+      degradation: new Set(['adcs_rw_torque_authority_loss', 'gyro_noise_increase']),
+    },
+    'subsystem.eps.unified_native.v1': {
+      fault: new Set(['generation_storage_distribution_failure']),
+      degradation: new Set(['energy_margin_degradation']),
+    },
+    'subsystem.comm_data.unified_native.v1': {
+      fault: new Set(['transmitter_rate_loss']),
+      degradation: new Set(['transmitter_rate_degradation']),
+    },
+    'whole_spacecraft.unified_native.v1': {
+      fault: new Set([
+        'payload_instrument_off', 'comm_data_downlink_link_loss', 'eps_battery_capacity_loss',
+        'adcs_rw_jamming', 'adcs_rw_motor_failure', 'adcs_star_tracker_dropout', 'gyro_bias_step',
+        'propulsion_thruster_ignition_failure',
+      ]),
+      degradation: new Set([
+        'solar_panel_efficiency_loss', 'thermal_radiator_rejection_loss', 'gyro_noise_increase',
+        'adcs_rw_torque_authority_loss', 'rw_friction_degradation', 'propulsion_burn_impulse_loss',
+      ]),
+      constraint: new Set(['power_safe_mode_threshold', 'adcs_reaction_wheel_speed_limit']),
+    },
+  };
+
   function effectCatalog(kind) {
-    if (!state.schema) return [];
-    if (kind === 'fault') return state.schema.event_catalog.faults || [];
-    if (kind === 'degradation') return state.schema.event_catalog.degradations || [];
-    return state.schema.event_catalog.constraints || [];
+    const items = state.schema?.event_catalog?.[kind + 's'] || [];
+    const allowed = wizardEventSets[state.selectedCapabilityId]?.[kind];
+    return allowed ? items.filter(item => allowed.has(item.effect)) : items;
   }
 
   function renderEffectSelect() {
@@ -5354,65 +5382,6 @@
     }
     const kind = el('effectKind').value;
     const effect = el('effectSelect').value;
-    if (state.selectedCapabilityId === 'subsystem.adcs_unified_native.v1') {
-      const allowedAdcsEffects = new Set([
-        'adcs_rw_jamming',
-        'adcs_rw_motor_failure',
-        'gyro_bias_step',
-        'adcs_rw_torque_authority_loss',
-        'gyro_noise_increase',
-      ]);
-      if (!allowedAdcsEffects.has(effect)) {
-        showNotice('当前 ADCS 向导仅允许五类已通过物理 A/B 验收的故障与退化。', 'warning');
-        return;
-      }
-    }
-    const nativeSubsystemEventAllowlist = {
-      'subsystem.eps.unified_native.v1': {
-        fault: new Set(['generation_storage_distribution_failure']),
-        degradation: new Set(['energy_margin_degradation']),
-      },
-      'subsystem.comm_data.unified_native.v1': {
-        fault: new Set(['transmitter_rate_loss']),
-        degradation: new Set(['transmitter_rate_degradation']),
-      },
-    };
-    const nativeAllowed = nativeSubsystemEventAllowlist[state.selectedCapabilityId]?.[kind];
-    if (nativeAllowed && !nativeAllowed.has(effect)) {
-      showNotice('该分系统仅允许已经通过官方 Basilisk 配对 A/B 与正式证据验收的事件。', 'warning');
-      return;
-    }
-    const wholeSpacecraftVerifiedEffects = {
-      fault: new Set([
-        'payload_instrument_off',
-        'comm_data_downlink_link_loss',
-        'eps_battery_capacity_loss',
-        'adcs_rw_jamming',
-        'adcs_rw_motor_failure',
-        'adcs_star_tracker_dropout',
-        'gyro_bias_step',
-        'propulsion_thruster_ignition_failure',
-      ]),
-      degradation: new Set([
-        'solar_panel_efficiency_loss',
-        'thermal_radiator_rejection_loss',
-        'gyro_noise_increase',
-        'adcs_rw_torque_authority_loss',
-        'rw_friction_degradation',
-        'propulsion_burn_impulse_loss',
-      ]),
-      constraint: new Set([
-        'power_safe_mode_threshold',
-        'adcs_reaction_wheel_speed_limit',
-      ]),
-    };
-    const wholeAllowed = state.selectedCapabilityId === 'whole_spacecraft.unified_native.v1'
-      ? wholeSpacecraftVerifiedEffects[kind]
-      : null;
-    if (wholeAllowed && !wholeAllowed.has(effect)) {
-      showNotice('整星向导仅开放已通过整星配对 A/B 与正式证据验收的事件；未声明事件保持隐藏。', 'warning');
-      return;
-    }
     const template = effectCatalog(kind).find((item) => item.effect === effect);
     if (!template) return;
     const key = kind === 'fault' ? 'faults' : (kind === 'degradation' ? 'degradations' : 'constraints');

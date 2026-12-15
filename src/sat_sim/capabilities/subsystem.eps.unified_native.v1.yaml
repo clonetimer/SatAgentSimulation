@@ -32,7 +32,7 @@ modes:
     supported: true
   fault:
     supported: true
-    fault_types: [generation_storage_distribution_failure]
+    fault_types: [generation_storage_distribution_failure, eps_branch_trip]
   degradation:
     supported: true
     degradation_types: [energy_margin_degradation]
@@ -179,6 +179,7 @@ outputs:
   - eps.pdu_shed_reason
   - eps.adcs_load_enabled_w
   - eps.comm_load_enabled_w
+  - eps.heater_load_enabled_w
   - eps.net_power_w
   - eps.pdu.branch_limited_power_w
   - eps.pdu.bus_requested_power_w
@@ -233,6 +234,20 @@ operator:
     - eps.net_power_w
     - label.fault_active
     verification: declared
+  - effect_id: eps_branch_trip
+    kind: fault
+    owner: unified_native_eps
+    implementation: basilisk_native
+    evidence_fields:
+    - eps.pdu_shed_reason
+    - eps.pdu.adcs_delivered_power_w
+    - eps.pdu.comm_delivered_power_w
+    - eps.pdu.heater_delivered_power_w
+    - eps.pdu.payload_delivered_power_w
+    - eps.net_power_w
+    - eps.battery_storage_j
+    - label.fault_active
+    verification: declared
   - effect_id: energy_margin_degradation
     kind: degradation
     owner: unified_native_eps
@@ -258,6 +273,15 @@ operator:
       - eps.nominal_payload_load_w
       - eps.net_power_w
       - label.fault_active
+      eps_branch_trip:
+      - eps.pdu_shed_reason
+      - eps.pdu.adcs_delivered_power_w
+      - eps.pdu.comm_delivered_power_w
+      - eps.pdu.heater_delivered_power_w
+      - eps.pdu.payload_delivered_power_w
+      - eps.net_power_w
+      - eps.battery_storage_j
+      - label.fault_active
       energy_margin_degradation:
       - eps.battery_capacity_j
       - eps.nominal_battery_capacity_j
@@ -266,7 +290,7 @@ operator:
       - eps.net_power_w
       - label.degradation_active
   limitations:
-  - Runtime fault and degradation effects use governed EPS aggregate scenarios and do not claim arbitrary electrical faults.
+  - The targeted PDU trip acts on installed switched loads only. Other EPS effects use aggregate scenarios.
   - PDU control is project-native and parameters are engineering estimates.
 lifecycle:
   status: active
@@ -304,6 +328,7 @@ model_projection:
   exposed_effects:
   - spacecraft.eps.nominal
   - spacecraft.eps.generation_storage_distribution_failure
+  - spacecraft.eps.eps_branch_trip
   - spacecraft.eps.energy_margin_degradation
   evidence:
   - spacecraft.eps.soc_evidence

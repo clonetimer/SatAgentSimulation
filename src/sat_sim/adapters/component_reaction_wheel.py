@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
+from sat_sim.adapter_effects import DegradationSchedule, effect_parameter
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -217,6 +218,11 @@ class ReactionWheelAdapter:
                     issues.append(ValidationIssue("error", f"$.faults[{i}].target_type", "must be 'reaction_wheel'", "capability_fault"))
         constraints = self._normalized_constraints(spec)
         for i, constraint in enumerate(constraints):
+            fields = constraint.get("parameters") or {}
+            index = fields.get("wheel_index", 0)
+            if type(index) is not int or not 0 <= index < num_wheels:
+                issues.append(ValidationIssue("error", f"$.modifiers.constraints[{i}].parameters.wheel_index",
+                                              "目标反作用轮未装机", "range"))
             ctype = str(constraint.get("constraint_type") or "")
             if ctype not in {"reaction_wheel_speed_limit", "rw_speed_saturation", "reaction_wheel_saturation"}:
                 issues.append(ValidationIssue("error", f"$.modifiers.constraints[{i}].constraint_type", f"unsupported for {self.capability_id}: {ctype!r}", "capability_constraint"))
@@ -328,9 +334,7 @@ class ReactionWheelAdapter:
             damping_nms=self._expand_tuple(params.get("damping_nms", 1.0e-5), num_wheels, 1.0e-5),
             wheel_axes_B=self._default_axes(num_wheels),
         )
-        degradation_payload = self._rw_degradation_payload(spec)
-        degradation = ReactionWheelDegradation(**degradation_payload) if degradation_payload else None
-        config = apply_reaction_wheel_degradation(base_config, degradation) if degradation else base_config
+        schedule = self._degradation_schedule(spec)
         state = ReactionWheelState(self._expand_tuple(params.get("initial_wheel_speeds_rad_s", 100.0), num_wheels, 100.0))
         faults = self._normalized_faults(spec)
         constraints = self._normalized_constraints(spec)
@@ -348,8 +352,10 @@ class ReactionWheelAdapter:
                             if any(k in params for k in ("rw_motor_current_limit_a", "rw_motor_torque_constant_nm_per_a"))
                             else float("inf"))
 
-        def effective_config_and_torque(time_s: float, command: tuple[float, ...]) -> tuple[Any, tuple[float, ...], bool, bool]:
-            eff = config
+        def effective_config_and_torque(time_s: float, command: tuple[float, ...], *, interior=None) -> tuple[Any, tuple[float, ...], bool, bool]:
+            losses = schedule.values(time_s if interior is None else interior)
+            eff = (apply_reaction_wheel_degradation(base_config, ReactionWheelDegradation(**losses))
+                   if losses else base_config)
             torque = list(command)
             nonlocal last_drive_time
             for i, request in enumerate(command):
@@ -372,7 +378,7 @@ class ReactionWheelAdapter:
                 elif ftype == "rw_motor_failure":
                     options = fault.get("parameters")
                     options = options if isinstance(options, Mapping) else {}
-                    ratio = float(options.get("remaining_torque_ratio", 1.0 - 0.8 * mag))
+                    ratio = float(options.get("remaining_torque_ratio", 1.0 - mag))
                     torques = list(eff.max_motor_torque_nm)
                     torques[idx] *= max(0.0, min(1.0, ratio))
                     eff = replace(eff, max_motor_torque_nm=tuple(torques))
@@ -409,12 +415,17 @@ class ReactionWheelAdapter:
                 "adcs.reaction_wheel.effective_max_torque_nm_0": eff.max_motor_torque_nm[0],
                 "adcs.reaction_wheel.nominal_damping_nms_0": base_config.damping_nms[0],
                 "adcs.reaction_wheel.damping_nms_0": eff.damping_nms[0],
-                "label.health_state": "fault_active" if fault_active else ("degraded" if degradation else "nominal"),
+                "label.health_state": "fault_active" if fault_active else ("degraded" if schedule.values(time_s) else "nominal"),
+                "label.degradation_active": bool(schedule.values(time_s)),
+                "event.active_degradation_ids": schedule.ids(time_s),
                 "label.fault_active": bool(fault_active),
                 "event.active_fault_ids": [str(fault["fault_id"]) for fault in active_faults_at(time_s)
                                            if fault.get("fault_id")],
-                "label.degradation_active": bool(degradation),
                 "label.constraint_active": bool(constraint_active),
+                "event.active_constraint_ids": [
+                    str(item.get("constraint_id") or item.get("id") or item["constraint_type"])
+                    for item in self._active_faults(constraints, time_s)
+                ],
             }
             for i in range(min(num_wheels, 4)):
                 row[f"adcs.reaction_wheel.speed_rad_s_{i}"] = state.wheel_speeds_rad_s[i]
@@ -449,16 +460,18 @@ class ReactionWheelAdapter:
             command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else tuple(0.0 for _ in range(num_wheels))
             if command_override is not None:
                 command = command_override(command)
-            eff, applied, _, _ = effective_config_and_torque(t, command)
-            state = step_wheel_speed(state, applied, eff, dt, coulomb_nm=params.get("rw_coulomb_friction_nm", 0))
-            # Enforce the configured physical speed limit.  Reaching the limit is
-            # an operational constraint activation, not a hardware fault.
-            state = ReactionWheelState(tuple(
-                max(-eff.max_speed_rad_s[i], min(eff.max_speed_rad_s[i], state.wheel_speeds_rad_s[i]))
-                for i in range(num_wheels)
-            ))
-            hit_speed_limit = any(abs(state.wheel_speeds_rad_s[i]) >= 0.999 * max(eff.max_speed_rad_s[i], 1e-15) for i in range(num_wheels))
-            t += dt
+            hit_speed_limit = False
+            for stop in schedule.stops(t, t + dt):
+                eff, applied, _, _ = effective_config_and_torque(t, command, interior=(t + stop) / 2)
+                state = step_wheel_speed(state, applied, eff, stop - t, coulomb_nm=params.get("rw_coulomb_friction_nm", 0))
+                # Enforce the configured physical speed limit.  Reaching the limit is
+                # an operational constraint activation, not a hardware fault.
+                state = ReactionWheelState(tuple(
+                    max(-eff.max_speed_rad_s[i], min(eff.max_speed_rad_s[i], state.wheel_speeds_rad_s[i]))
+                    for i in range(num_wheels)
+                ))
+                hit_speed_limit |= any(abs(state.wheel_speeds_rad_s[i]) >= 0.999 * max(eff.max_speed_rad_s[i], 1e-15) for i in range(num_wheels))
+                t = stop
             sample_index += 1
             next_command = torque_profile[min(sample_index, len(torque_profile) - 1)] if torque_profile else command
             if command_override is not None:
@@ -556,21 +569,20 @@ if __name__ == "__main__":
 
     @staticmethod
     def _rw_degradation_payload(spec: Mapping[str, Any]) -> dict[str, Any]:
-        d = spec.get("degradations") if isinstance(spec.get("degradations"), Mapping) else {}
-        adcs = d.get("adcs") if isinstance(d.get("adcs"), Mapping) else {}
-        rw = adcs.get("reaction_wheel") if isinstance(adcs.get("reaction_wheel"), Mapping) else {}
-        payload = dict(rw)
-        modifiers = spec.get("modifiers") if isinstance(spec.get("modifiers"), Mapping) else {}
-        for item in modifiers.get("degradations", []) or []:
-            if not isinstance(item, Mapping):
-                continue
-            effect = str(item.get("degradation_type") or item.get("modifier_type") or item.get("effect") or "")
-            severity = max(0.0, float(item.get("severity", item.get("scale", 1.0)) or 0.0))
-            if effect == "friction_increase_pct":
-                payload["friction_increase_pct"] = max(float(payload.get("friction_increase_pct", 0.0)), min(100.0, 100.0 * severity))
-            elif effect == "bearing_wear_factor":
-                payload["bearing_wear_factor"] = max(float(payload.get("bearing_wear_factor", 0.0)), min(1.0, severity))
-        return payload
+        return ReactionWheelAdapter._degradation_schedule(spec).values()
+
+    @staticmethod
+    def _degradation_schedule(spec):
+        def friction_pct(event):
+            # Named percentage fields use 0..100, generic severity uses 0..1.
+            if "value_pct" in event.parameters or "friction_increase_pct" in event.parameters:
+                return min(100., max(0., effect_parameter(event, "value_pct", "friction_increase_pct", default=0.)))
+            return 100. * min(1., max(0., effect_parameter(event, default=1.)))
+
+        return DegradationSchedule(spec, "adcs", "reaction_wheel", {
+            "friction_increase_pct": friction_pct,
+            "bearing_wear_factor": lambda e: min(1.0, max(0.0, effect_parameter(e, "factor", "bearing_wear_factor", default=1.0))),
+        })
 
     @staticmethod
     def _numeric_or_numeric_sequence(value: Any, *, positive: bool = False, nonnegative: bool = False) -> bool:

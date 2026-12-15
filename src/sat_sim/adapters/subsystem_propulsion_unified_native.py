@@ -2,11 +2,18 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any, Mapping
 
 from sat_sim.adapter_base import SimulationResult
+from sat_sim.bsk_engine.installed_thrusters import (
+    THRUSTER_EFFECTS, THRUST_LOSS, VALVE_CLOSED, parse_thruster_event, thruster_event_fields,
+    validate_thruster_event,
+)
 from sat_sim.task_validator import ValidationIssue
+from subsystems.native_degradation import compile_degradation_specs, degradation_fields_at
+from sat_sim.adapter_effects import fault_identifier
+from subsystems.event_severity import event_severity
 
 CAPABILITY_ID = "subsystem.propulsion.unified_native.v1"
 
@@ -84,11 +91,45 @@ def propulsion_config(spec):
     )
 
 
+def propulsion_unit_events(spec):
+    events = []
+    for kind in ("fault", "degradation"):
+        for i, event in enumerate(_event_rows(spec, kind)):
+            if _effect_id(event, kind) not in THRUSTER_EFFECTS:
+                continue
+            if not any(event.get(key) for key in ("id", "event_id", "modifier_id", f"{kind}_id")):
+                event = {**event, "id": f"{kind}_{i + 1}"}
+            unit_event = parse_thruster_event(event, kind)
+            validate_thruster_event(unit_event, _values(spec), whole=False)
+            events.append(unit_event)
+    return tuple(events)
+
+
+def propulsion_degradation_specs(events, step_s):
+    from subsystems.propulsion.degradation import build_degradation_update_specs, default_degradation_scenarios
+
+    events = tuple(e for e in events if _effect_id(e, "degradation") != THRUST_LOSS)
+    if not events:
+        return ()
+    templates = build_degradation_update_specs(
+        default_degradation_scenarios()["combined_propulsion_aging"], update_period_s=step_s,
+    )
+    # Native mass flow follows MaxThrust / (steadyIsp * g0). Writing a
+    # mass-flow proxy as an on-time command would start a new burn every tick.
+    native = tuple({
+        **template,
+        "effects": tuple(effect for effect in template["effects"] if effect.parameter != "mass_flow_factor"),
+    } for template in templates)
+    return compile_degradation_specs(events, native, _event_window)
+
+
 def propulsion_fault_specs(fault_events, persistent_end_s):
     from subsystems.propulsion.faults import build_fault_event_specs, default_fault_scenarios
 
     fault_specs: list[dict[str, Any]] = []
     for index, event in enumerate(fault_events):
+        if _effect_id(event, "fault") == VALVE_CLOSED:
+            continue
         start_s, end_s = _event_window(event)
         for item in build_fault_event_specs(default_fault_scenarios()["feed_system_restriction"]):
             row = dict(item)
@@ -99,15 +140,15 @@ def propulsion_fault_specs(fault_events, persistent_end_s):
             row["time_s"] = start_s if is_start else stop_s
             if index:
                 row["event_name"] = f"{row['event_name']}.{index}"
-            row["fault_event_id"] = event.get("id")
+            row["fault_event_id"] = fault_identifier(event)
             fault_specs.append(row)
     return tuple(fault_specs)
 
 
 class PropulsionUnifiedNativeAdapter:
     capability_id = CAPABILITY_ID
-    fault_effects = ("thrust_or_feed_failure",)
-    degradation_effects = ("performance_degradation",)
+    fault_effects = ("thrust_or_feed_failure", VALVE_CLOSED)
+    degradation_effects = ("performance_degradation", THRUST_LOSS)
 
     def validate(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> tuple[ValidationIssue, ...]:
         issues: list[ValidationIssue] = []
@@ -150,53 +191,48 @@ class PropulsionUnifiedNativeAdapter:
         for index, event in enumerate(_event_rows(spec, "degradation")):
             if _effect_id(event, "degradation") not in self.degradation_effects:
                 issues.append(ValidationIssue("error", f"$.events.degradations[{index}]", f"unsupported propulsion degradation effect {_effect_id(event, 'degradation')!r}", "event_effect"))
+            try:
+                event_severity(event)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", f"$.events.degradations[{index}].severity", str(exc), "range"))
         if _event_rows(spec, "constraint"):
             issues.append(ValidationIssue("error", "$.events.constraints", "runtime propulsion constraints are not supported", "event_effect"))
+        try:
+            propulsion_unit_events(spec)
+        except (ValueError, TypeError) as exc:
+            issues.append(ValidationIssue("error", "$.events", str(exc), "installed_thruster"))
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from subsystems.propulsion.degradation import build_degradation_update_specs, default_degradation_scenarios
         from subsystems.propulsion.runner import run_propulsion_basilisk_scenario
-        from subsystems.runtime_injection import runtime_injection_evidence
+        from subsystems.runtime_injection import AppliedFaultHistory, runtime_injection_evidence
         config = propulsion_config(spec)
         fault_events = _event_rows(spec, "fault")
         degradation_events = _event_rows(spec, "degradation")
+        unit_events = propulsion_unit_events(spec)
         fault_specs = propulsion_fault_specs(fault_events, config.duration_s + config.step_s)
-        degradation_specs: list[dict[str, Any]] = []
-        for event in degradation_events:
-            start_s, _ = _event_window(event)
-            for item in build_degradation_update_specs(
-                default_degradation_scenarios()["combined_propulsion_aging"],
-                update_period_s=max(config.step_s, 0.1),
-            ):
-                row = dict(item)
-                row["start_s"] = start_s
-                degradation = row.get("degradation")
-                if degradation is not None and hasattr(degradation, "start_s"):
-                    row["degradation"] = replace(degradation, start_s=start_s)
-                degradation_specs.append(row)
+        degradation_specs = propulsion_degradation_specs(degradation_events, config.step_s)
         summary, rows, context = run_propulsion_basilisk_scenario(
             native_config=config,
+            thruster_events=unit_events,
             fault_event_specs=tuple(fault_specs),
-            degradation_update_specs=tuple(degradation_specs),
+            degradation_update_specs=degradation_specs,
             return_context=True,
         )
         mode = str(_mapping(spec.get("model")).get("target", {}).get("mode") or _mapping(spec.get("target")).get("mode") or "nominal")
         trace_rows_list: list[dict[str, Any]] = []
         thruster_recorders = [context.recorders[f"thruster_{i}"] for i in range(config.thruster_count)]
         thrust_by_unit = [rec.thrustForce for rec in thruster_recorders]
-        ratings_by_unit = [rec.maxThrust for rec in thruster_recorders] if config.unusable_residual_kg else ()
+        ratings_by_unit = [rec.maxThrust for rec in thruster_recorders]
+        nominal_ratings = config.installed_geometry.thrust_n
         from components.fuel_tank.model import installed_tank_config, pressure_from_mass
         pressure_config = installed_tank_config(_values(spec), config.tank_capacity_kg)
+        history = AppliedFaultHistory(fault_specs, context.base_parameters.get("runtime_injection_records", ()))
         for sample_index, row in enumerate(rows):
-            fault_active = any(
-                row.time_s >= (window := _event_window(event))[0]
-                and (window[1] is None or row.time_s <= window[1])
-                for event in fault_events
-            )
-            degradation_active = any(row.time_s >= _event_window(event)[0] for event in degradation_events)
+            fault_ids = history.ids_at(row.time_s)
+            degradation = degradation_fields_at(degradation_specs, row.time_s)
             thrust_factor = row.thrust_factor
-            if ratings_by_unit:
+            if config.unusable_residual_kg:
                 thrust_factor = max(
                     (float(force[sample_index] / rating[sample_index])
                      for force, rating in zip(thrust_by_unit, ratings_by_unit, strict=True)
@@ -220,14 +256,17 @@ class PropulsionUnifiedNativeAdapter:
                 "propulsion.thrust_force_b_x_n": row.thrust_force_b_x_n,
                 "propulsion.thrust_factor": thrust_factor,
                 **{f"propulsion.thrust_force_n_{i}": float(series[sample_index]) for i, series in enumerate(thrust_by_unit)},
+                **{f"propulsion.thruster_available_ratio_{i}": float(series[sample_index]) / nominal_ratings[i]
+                   if nominal_ratings[i] else 0.0 for i, series in enumerate(ratings_by_unit)},
                 **{f"propulsion.{key}": value for key, value in vars(row).items() if key.startswith("net_")},
-                "label.fault_active": fault_active,
-                "label.degradation_active": degradation_active,
-                "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
+                **thruster_event_fields(unit_events, row.time_s, {
+                    **degradation, "label.fault_active": bool(fault_ids), "event.active_fault_ids": fault_ids,
+                }),
             })
         trace_rows = tuple(trace_rows_list)
         module_tags = [str(getattr(item, "ModelTag", key)) for key, item in context.modules.items() if key not in {"thruster_bundle", "fuel_tank_bundle"}]
-        project_modules = [name for name in ("delayed_burn_controller", "thruster_valve_delays", "tank_feed_limit", "tank_feed_restore")
+        project_modules = [name for name in ("delayed_burn_controller", "thruster_valve_delays", "tank_feed_limit", "tank_feed_restore",
+                                             "thruster_effects", "thruster_effects_restore")
                            if name in context.modules]
         command_connections = (["THRArrayOnTimeCmdMsg->thruster_valve_delays",
                                 "thruster_valve_delays->thrusterDynamicEffector"]
@@ -235,6 +274,8 @@ class PropulsionUnifiedNativeAdapter:
                                else ["THRArrayOnTimeCmdMsg->thrusterDynamicEffector"])
         if "tank_feed_limit" in project_modules:
             command_connections += ["fuelTank.massState->tank_feed_limit", "tank_feed_limit->thrusterDynamicEffector"]
+        if "thruster_effects" in project_modules:
+            command_connections += ["thruster_effects->thrusterDynamicEffector", "thrusterDynamicEffector->thruster_effects_restore"]
         project_count = len(project_modules)
         runtime_injection = runtime_injection_evidence(
             context,

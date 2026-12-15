@@ -6,13 +6,13 @@ import os
 from typing import Any
 
 from sat_sim.adapters.subsystem_comm_data_unified_native import (
-    CommDataUnifiedNativeAdapter, comm_data_configuration, comm_data_fault_specs,
+    CommDataUnifiedNativeAdapter, comm_data_configuration, comm_data_fault_specs, comm_data_degradation_specs,
 )
 from sat_sim.adapters.subsystem_eps_unified_native import (
-    EpsUnifiedNativeAdapter, eps_configuration, eps_fault_specs,
+    EpsUnifiedNativeAdapter, eps_configuration, eps_fault_specs, eps_degradation_specs,
 )
 from sat_sim.adapters.subsystem_propulsion_unified_native import (
-    PropulsionUnifiedNativeAdapter, propulsion_fault_specs,
+    PropulsionUnifiedNativeAdapter, propulsion_fault_specs, propulsion_degradation_specs,
 )
 from sat_sim.bsk_engine.event_manager import parse_bsk_events
 from sat_sim.bsk_engine.unified_native import (
@@ -44,6 +44,11 @@ NATIVE_SUBSYSTEM_FAULTS = {
     COMM_DATA_CAPABILITY_ID: (CommDataUnifiedNativeAdapter, comm_data_fault_specs),
     PropulsionPersistentRuntime.capability_id: (PropulsionUnifiedNativeAdapter, propulsion_fault_specs),
 }
+NATIVE_SUBSYSTEM_DEGRADATIONS = {
+    EPS_CAPABILITY_ID: eps_degradation_specs,
+    COMM_DATA_CAPABILITY_ID: comm_data_degradation_specs,
+    PropulsionPersistentRuntime.capability_id: propulsion_degradation_specs,
+}
 PRESET_FAULT_CAPABILITIES = SAMPLED_PRESET_FAULT_CAPABILITIES | NATIVE_SUBSYSTEM_FAULTS.keys() | {
     WHOLE_UNIFIED_CAPABILITY_ID, ADCS_UNIFIED_CAPABILITY_ID,
 }
@@ -61,6 +66,8 @@ def runtime_support_reason(capability_id: str, continuous: bool, *, supervised: 
 
 
 def runtime_capability_catalog() -> dict[str, Any]:
+    from .event_commands import event_support
+
     supervised = os.environ.get("SAT_SIM_SUPERVISED_NATIVE_RUNTIME") == "1"
     return {
         "schema_version": "interactive-runtime-capabilities.v1",
@@ -70,6 +77,7 @@ def runtime_capability_catalog() -> dict[str, Any]:
             "supported": runtime_support_reason(capability_id, continuous, supervised=supervised) is None,
             "reason_code": runtime_support_reason(capability_id, continuous, supervised=supervised),
             "preset_faults_supported": capability_id in PRESET_FAULT_CAPABILITIES,
+            **event_support(capability_id),
             "sampled_temporary_faults": list(sampled_fault_templates(capability_id)) if capability_id in SAMPLED_ADAPTERS else [],
         } for capability_id in sorted(APPROVED_CAPABILITY_IDS) for continuous in (False, True)],
     }
@@ -151,6 +159,7 @@ def build_persistent_runtime(
         return UnifiedPersistentRuntime(config, continuous=spec.continuous), None if spec.continuous else duration_s
 
     fault_specs = ()
+    degradation_specs = ()
     if _has_preplanned_events(task_spec):
         native_faults = NATIVE_SUBSYSTEM_FAULTS.get(spec.capability_id)
         if not native_faults and spec.capability_id not in SAMPLED_PRESET_FAULT_CAPABILITIES:
@@ -161,13 +170,19 @@ def build_persistent_runtime(
             raise ValueError("PREPLANNED_EVENTS_CAPABILITY_MISMATCH")
         if native_faults:
             events = _mapping(task_spec.get("events"))
-            if events.get("degradations") or events.get("constraints") or task_spec.get("modifiers"):
-                raise ValueError("当前分系统实时预设支持故障事件")
+            if events.get("constraints") or task_spec.get("modifiers"):
+                raise ValueError("当前分系统实时预设支持故障与退化事件")
             adapter, compile_faults = native_faults
             errors = [issue.message for issue in adapter().validate(task_spec) if issue.severity == "error"]
             if errors:
                 raise ValueError(", ".join(errors))
-            faults = sorted(events.get("faults", ()), key=lambda event: event["start_s"])
+            degradation_specs = NATIVE_SUBSYSTEM_DEGRADATIONS[spec.capability_id](
+                events.get("degradations", ()), step_s,
+            )
+            # Per-thruster overlays operate independently of the common valve.
+            faults = sorted((event for event in events.get("faults", ())
+                             if event["effect"] != "propulsion_thruster_valve_stuck_closed"),
+                            key=lambda event: event["start_s"])
             for previous, following in zip(faults, faults[1:]):
                 if previous.get("end_s") is None or following["start_s"] <= previous["end_s"]:
                     raise ValueError("同一分系统的预设故障须留出恢复间隔")
@@ -183,7 +198,7 @@ def build_persistent_runtime(
     if spec.capability_id == PropulsionPersistentRuntime.capability_id:
         task = {**task_spec, "capability_id": spec.capability_id,
                 "simulation": {**_mapping(task_spec.get("simulation")), "duration_s": duration_s, "step_s": step_s}}
-        return PropulsionPersistentRuntime(task, spec.continuous, fault_specs), end_time
+        return PropulsionPersistentRuntime(task, spec.continuous, fault_specs, degradation_specs), end_time
     if spec.capability_id in SAMPLED_ADAPTERS:
         period = _simulation_number(task_spec, "sample_s", spec.quantum_s)
         if period < step_s:
@@ -197,10 +212,12 @@ def build_persistent_runtime(
 
     if spec.capability_id == EPS_CAPABILITY_ID:
         config = eps_configuration(values, duration_s, step_s)
-        return EpsPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs), end_time
+        return EpsPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs,
+                                    degradation_specs=degradation_specs), end_time
 
     config = comm_data_configuration(values, duration_s, step_s)
-    return CommDataPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs), end_time
+    return CommDataPersistentRuntime(config, continuous=spec.continuous, fault_specs=fault_specs,
+                                     degradation_specs=degradation_specs), end_time
 
 
 __all__ = [

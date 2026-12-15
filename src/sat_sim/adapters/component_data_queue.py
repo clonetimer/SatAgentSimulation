@@ -12,7 +12,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from components.data_queue import multi_queue
-from sat_sim.adapter_effects import sampled_fault_view
+from sat_sim.adapter_effects import applied_degradation_ids, applied_fault_ids, sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.adapters.component_source_native_misc import (
     _degradation_fraction,
@@ -161,6 +161,7 @@ class DataQueueAdapter:
         degradations = _normalized_events(spec, "degradations", "degradation_type")
 
         previous_time = 0.0
+        available_bits = 0.0
         for i, time_s in enumerate(times):
             step_idx = max(0, min(i - 1, n_steps - 1))
             effective_capacity = capacity_bits
@@ -236,6 +237,12 @@ class DataQueueAdapter:
                 if packet_bits:
                     streams["comm.data_queue.assembly_bits"] = sum(q.assembly_bits for q in queues)
                     streams["comm.data_queue.slot_progress_bits"] = multi_state.slot_progress_bits
+            assembly_bits = (packet_state.assembly_bits if packet_state is not None
+                             else streams.get("comm.data_queue.assembly_bits", 0.0))
+            if not i:
+                available_bits = queue_bits + assembly_bits + dropped_bits + downlinked_bits
+            else:
+                available_bits += effective_generated * (time_s - previous_time)
             yield {
                 "task_id": task_id,
                 "case_id": case_id,
@@ -245,6 +252,9 @@ class DataQueueAdapter:
                 "target_name": "data_queue",
                 "mode": mode,
                 "comm.data_queue.queue_bits": queue_bits,
+                "comm.data_queue.conservation_error_bits": (
+                    available_bits - queue_bits - assembly_bits - downlinked_bits - dropped_bits
+                ),
                 **streams,
                 **({"comm.data_queue.assembly_bits": packet_state.assembly_bits,
                     "comm.data_queue.transmit_progress_bits": packet_state.transmit_progress_bits}
@@ -258,6 +268,8 @@ class DataQueueAdapter:
                 "comm.data_queue.downlink_bps": effective_downlink,
                 "label.data_queue_full": full,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
+                "event.active_degradation_ids": applied_degradation_ids(degradations, time_s, _degradation_fraction),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or full else "nominal"),
             }

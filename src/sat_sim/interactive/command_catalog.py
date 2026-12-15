@@ -88,6 +88,21 @@ class CommandCatalog:
                 units={"duration_s": "s"},
                 effect_fields=("label.fault_active", "event.active_fault_ids"),
             ))
+        contracts.append(CommandContract(
+            operation="session.event.inject", target="session", required_role=ActorRole.FAULT_OPERATOR,
+            parameter_schema={
+                "type": "object", "additionalProperties": False,
+                "required": ["kind", "effect", "duration_s"],
+                "properties": {
+                    "kind": {"enum": ["fault", "degradation"]},
+                    "effect": {"type": "string", "minLength": 1, "maxLength": 128},
+                    "duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400},
+                    "magnitude": {"type": "number", "minimum": 0, "maximum": 1},
+                    "parameters": {"type": "object"},
+                },
+            }, units={"duration_s": "s"},
+            effect_fields=("event.active_fault_ids", "event.active_degradation_ids"),
+        ))
         return cls(tuple(contracts))
 
     @classmethod

@@ -6,12 +6,14 @@ this module binds them to EPS-level Basilisk targets and event metadata.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from enum import Enum
 from typing import Any, List, Optional
 
 from components.battery import faults as _battery_faults
 from components.solar_panel import faults as _solar_panel_faults
 from components.pdu import faults as _pdu_faults
+from components.pdu.recovery import BRANCHES
 from components.power_sink import faults as _power_sink_faults
 from components.battery.faults import BatteryFaultType
 from components.solar_panel.faults import SolarPanelFaultType
@@ -64,6 +66,25 @@ _COMPONENT_FAULT_MODULES = {
 
 def _pick(component: str, index: int = 0) -> Any:
     return pick_default(_COMPONENT_FAULT_MODULES[component], "default_faults", component, index)
+
+
+def branch_trip_scenario(branch: str) -> SubsystemFaultScenario:
+    """Bind one canonical PDU trip to the selected EPS load channel."""
+    if branch not in BRANCHES:
+        raise ValueError("跳闸支路须为姿控、加热器、通信或载荷")
+    target = f"pdu.{branch}_channel"
+    parameter = "channel_enabled" if branch == "payload" else f"{branch}_channel_enabled"
+    fault = _pdu_faults.PduChannelTripFault(target_id=target)
+    fault.effects = tuple(replace(effect, parameter=parameter, description=f"protective trip opens {target}")
+                          for effect in fault.effects)
+    return SubsystemFaultScenario(
+        name="eps_branch_trip",
+        component_faults=(bind_fault(
+            "pdu", fault, target_id=target,
+            mapping={"module": "pdu", "parameter": parameter, "injection": "command_gate"},
+        ),),
+        description=f"Protective trip opens {target} only.",
+    )
 
 
 def default_fault_scenarios() -> dict[str, SubsystemFaultScenario]:
@@ -209,6 +230,11 @@ def apply_runtime_eps_fault(
     from components.battery.faults import apply_runtime_battery_fault
 
     target_id = str(getattr(spec, "target_id", "") or "")
+    contactor = component_registry.get("battery_contactor")
+    if contactor is not None and getattr(spec.fault_type, "value", spec.fault_type) == BatteryFaultType.OpenCircuit.value:
+        set_attr(contactor, "closed", False)
+        return ({"component": "battery", "target_id": target_id or "battery",
+                 "changed": True, "path": "battery_contactor"},)
     battery = component_registry.get(target_id) or component_registry.get("battery")
     if battery is None and resolve_component is not None:
         battery = resolve_component(target_id or "battery", "battery")

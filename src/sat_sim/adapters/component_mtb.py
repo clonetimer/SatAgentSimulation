@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from sat_sim.adapter_effects import sampled_fault_view
+from sat_sim.adapter_effects import applied_degradation_ids, applied_fault_ids, sampled_degradation_view, sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
 
@@ -156,7 +156,7 @@ class MtbAdapter:
         profile_raw = params.get("command_profile_am2")
         profile = list(profile_raw) if isinstance(profile_raw, list) and profile_raw else []
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
-        degradations = _normalized_events(spec, "degradations", "degradation_type")
+        degradations = sampled_degradation_view(spec, _normalized_events(spec, "degradations", "degradation_type"))
 
         state = MtbState(_vector3(params.get("initial_dipole_am2"), (0.0, 0.0, 0.0)))
         previous_command = direct_command
@@ -219,8 +219,10 @@ class MtbAdapter:
                 "adcs.mtb.effective_dipole_limit_am2_0": limits[0], "adcs.mtb.effective_dipole_limit_am2_1": limits[1], "adcs.mtb.effective_dipole_limit_am2_2": limits[2],
                 "adcs.mtb.saturation_flag": saturated,
                 "label.fault_active": fault_active, "label.degradation_active": degradation_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             }
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _event_active)
             yield row
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:

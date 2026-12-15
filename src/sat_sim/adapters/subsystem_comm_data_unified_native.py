@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any, Mapping
 
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
+from subsystems.native_degradation import compile_degradation_specs, degradation_fields_at
+from sat_sim.adapter_effects import fault_identifier
 from subsystems.event_severity import event_severity, scale_parameter_effects
 
 CAPABILITY_ID = "subsystem.comm_data.unified_native.v1"
@@ -100,6 +102,49 @@ def comm_data_configuration(values, duration_s, step_s):
     )
 
 
+def comm_data_degradation_specs(events, step_s):
+    from components.degradation_base import TimeFunctionDegradation
+    from components.fault_base import ParameterEffect
+    from subsystems.comm_data.degradation import build_degradation_update_specs, default_degradation_scenarios
+
+    if not events:
+        return ()
+    templates = build_degradation_update_specs(
+        default_degradation_scenarios()["rf_path_aging"], update_period_s=step_s,
+    )
+    source = next(item for item in templates if item["component"] == "transmitter")
+    effect = ParameterEffect(
+        "data_rate_bps", "degrade_multiply", 0.60,
+        "time-dependent transmitter data-rate degradation at the native nodeBaudRate input",
+    )
+    # The power-decay subclass restores its own RF effects in __post_init__.
+    # Keep its time law but explicitly target the transmitter's data rate.
+    decay = source["degradation"]
+    mechanism = TimeFunctionDegradation(
+        rate_per_s=decay.rate_per_s, max_fraction=decay.max_fraction, law=decay.law,
+        name="TransmitterDataRateDegradation",
+        degradation_type="transmitter_rate_degradation",
+        physical_mechanism="time-dependent reduction of the native SimpleTransmitter nodeBaudRate input",
+        effects=(effect,),
+    )
+    templates = ({
+        **source,
+        "scenario": mechanism.degradation_type,
+        "event_name": "transmitter_rate_degradation.transmitter.update",
+        "degradation_name": mechanism.name,
+        "degradation_type": mechanism.degradation_type,
+        "degradation": mechanism,
+        "effects": mechanism.effects,
+        "basilisk_mapping": {
+            "module": "simpleTransmitter",
+            "parameter": "data_rate_bps",
+            "injection": "periodic_module_parameter",
+        },
+        "parameter": "data_rate_bps",
+    },)
+    return compile_degradation_specs(events, templates, _event_window)
+
+
 def comm_data_fault_specs(fault_events, persistent_end_s):
     from subsystems.comm_data.faults import build_fault_event_specs, default_fault_scenarios
     from components.fault_base import ParameterEffect
@@ -138,7 +183,7 @@ def comm_data_fault_specs(fault_events, persistent_end_s):
             row["time_s"] = start_s if is_start else stop_s
             if index:
                 row["event_name"] = f"{row['event_name']}.{index}"
-            row["fault_event_id"] = event.get("id")
+            row["fault_event_id"] = fault_identifier(event)
             fault_specs.append(row)
     return tuple(fault_specs)
 
@@ -229,10 +274,8 @@ class CommDataUnifiedNativeAdapter:
         return tuple(issues)
 
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
-        from subsystems.comm_data.degradation import build_degradation_update_specs, default_degradation_scenarios
         from subsystems.comm_data.runner import run_comm_data_basilisk_scenario
-        from subsystems.runtime_injection import runtime_injection_evidence
-        from components.fault_base import ParameterEffect
+        from subsystems.runtime_injection import AppliedFaultHistory, runtime_injection_evidence
 
         values = _values(spec)
         config = comm_data_configuration(
@@ -243,65 +286,21 @@ class CommDataUnifiedNativeAdapter:
         fault_events = _event_rows(spec, "fault")
         degradation_events = _event_rows(spec, "degradation")
         fault_specs = comm_data_fault_specs(fault_events, config.duration_s + config.step_s)
-        degradation_specs: list[dict[str, Any]] = []
-        for event in degradation_events:
-            start_s, _ = _event_window(event)
-            severity = event_severity(event)
-            rate_degradation = ParameterEffect(
-                "data_rate_bps",
-                "degrade_multiply",
-                0.60,
-                "time-dependent transmitter data-rate degradation at the native nodeBaudRate input",
-            )
-            generated = build_degradation_update_specs(
-                default_degradation_scenarios()["rf_path_aging"],
-                update_period_s=max(config.step_s, 1.0),
-            )
-            for item in generated:
-                if str(item.get("component")) != "transmitter":
-                    continue
-                row = dict(item)
-                row["scenario"] = "transmitter_rate_degradation"
-                row["event_name"] = "transmitter_rate_degradation.transmitter.update"
-                row["degradation_name"] = "TransmitterDataRateDegradation"
-                row["degradation_type"] = "transmitter_rate_degradation"
-                row["start_s"] = start_s
-                row["effects"] = (rate_degradation,)
-                row["basilisk_mapping"] = {
-                    "module": "simpleTransmitter",
-                    "parameter": "data_rate_bps",
-                    "injection": "periodic_module_parameter",
-                }
-                row["parameter"] = "data_rate_bps"
-                degradation = row.get("degradation")
-                if degradation is not None and hasattr(degradation, "start_s"):
-                    base_severity = float(getattr(degradation, "severity", 1.0))
-                    row["degradation"] = replace(
-                        degradation,
-                        start_s=start_s,
-                        severity=base_severity * severity,
-                        name="TransmitterDataRateDegradation",
-                        degradation_type="transmitter_rate_degradation",
-                        physical_mechanism="time-dependent reduction of the native SimpleTransmitter nodeBaudRate input",
-                        effects=(rate_degradation,),
-                    )
-                degradation_specs.append(row)
+        degradation_specs = comm_data_degradation_specs(degradation_events, config.step_s)
         summary, rows, context = run_comm_data_basilisk_scenario(
             config,
             fault_event_specs=tuple(fault_specs),
-            degradation_update_specs=tuple(degradation_specs),
+            degradation_update_specs=degradation_specs,
             telemetry_streams=telemetry_streams,
             return_context=True,
         )
         mode = str(_mapping(spec.get("model")).get("target", {}).get("mode") or _mapping(spec.get("target")).get("mode") or "nominal")
+        history = AppliedFaultHistory(fault_specs, context.base_parameters.get("runtime_injection_records", ()))
         trace_rows_list: list[dict[str, Any]] = []
         for row in rows:
-            fault_active = any(
-                row.time_s >= (window := _event_window(event))[0]
-                and (window[1] is None or row.time_s <= window[1])
-                for event in fault_events
-            )
-            degradation_active = any(row.time_s >= _event_window(event)[0] for event in degradation_events)
+            fault_ids = history.ids_at(row.time_s)
+            fault_active = bool(fault_ids)
+            degradation = degradation_fields_at(degradation_specs, row.time_s)
             trace_rows_list.append({
                 **row.radio,
                 "time_s": row.time_s,
@@ -315,8 +314,9 @@ class CommDataUnifiedNativeAdapter:
                 "comm_data.transmitter_storage_node_rate_abs_bps": abs(float(row.transmitter_storage_node_baud_bps)),
                 "comm_data.nominal_transmitter_storage_node_baud_bps": abs(float(config.transmitter_baud_bps)),
                 "label.fault_active": fault_active,
-                "label.degradation_active": degradation_active,
-                "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
+                "event.active_fault_ids": fault_ids,
+                **degradation,
+                "label.health_state": "fault" if fault_active else ("degraded" if degradation["label.degradation_active"] else "nominal"),
             })
         trace_rows = tuple(trace_rows_list)
         runtime_injection = runtime_injection_evidence(

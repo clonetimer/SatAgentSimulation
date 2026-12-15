@@ -300,13 +300,16 @@
         ],
         [
           "propulsion.fuel_tank.pressure_pa",
-          "贮箱压力",
+          "贮箱压力读数",
           "Pa",
           "number",
           "trace"
         ],
         ["propulsion.fuel_tank.true_pressure_pa", "贮箱实际压力", "Pa", "number", "trace"],
         ["propulsion.fuel_tank.leak_rate_kg_s", "总泄漏设定流量", "kg/s", "number", "trace"],
+        ["propulsion.fuel_tank.supplied_mass_flow_kg_s", "实际供给流量", "kg/s", "number", "trace"],
+        ["propulsion.fuel_tank.cumulative_supplied_mass_kg", "累计供给质量", "kg", "number", "trace"],
+        ["propulsion.fuel_tank.cumulative_leaked_mass_kg", "累计泄漏质量", "kg", "number", "trace"],
         [
           "propulsion.fuel_tank.commanded_mass_flow_kg_s",
           "质量流量指令",

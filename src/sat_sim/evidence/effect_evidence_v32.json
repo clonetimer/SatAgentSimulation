@@ -6,9 +6,12 @@
       "component.reaction_wheel.v1",
       "component.solar_panel.v1",
       "subsystem.adcs_unified_native.v1",
+      "subsystem.comm_data.unified_native.v1",
+      "subsystem.eps.unified_native.v1",
+      "subsystem.propulsion.unified_native.v1",
       "whole_spacecraft.unified_native.v1"
     ],
-    "effect_count": 27
+    "effect_count": 62
   },
   "classification_semantics": {
     "VERIFIED_NATIVE_EFFECT": "Direct effect-specific evidence is verified for the registered implementation. implementation distinguishes source_native from basilisk_native; this is not hardware or flight validation.",
@@ -1359,6 +1362,643 @@
         "The paired whole-spacecraft A/B verifies reduced integrated thrust/fuel/orbit response for the configured single burn; it does not generalize to multi-burn missions or hardware transient dynamics."
       ],
       "rationale": "The project burn controller reduces the directly recorded official THRArrayOnTimeCmdMsg.OnTimeRequest; the whole-spacecraft recorder captures the shortened thrust pulse and actual fuel consumption, while the paired nominal bundle verifies the full configured burn duration and greater impulse."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_cmg_gimbal_stuck",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+        "adcs.cmg.drive_limit_rad_s_{unit_index}",
+        "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.cmg.drive_limit_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        },
+        {
+          "id": "selected_drive_output_zero",
+          "field": "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_cmg_rate_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+        "adcs.cmg.drive_limit_rad_s_{unit_index}",
+        "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.cmg.drive_limit_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_mtb_coil_open",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        },
+        {
+          "id": "selected_drive_output_zero",
+          "field": "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_mtb_coil_short",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_mtb_capacity_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_imu_unit_loss",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.sensor_route.imu.fault_mask",
+        "adcs.sensor_route.imu.used_mask",
+        "adcs.sensor.imu_sample_valid"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_sensor_offline",
+          "field": "adcs.sensor_route.imu.fault_mask",
+          "operator": "bit_set",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        },
+        {
+          "id": "selected_sensor_excluded_from_fusion",
+          "field": "adcs.sensor_route.imu.used_mask",
+          "operator": "bit_clear",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The failed sensor is unavailable to the native estimator, while a healthy alternate remains eligible. The operator enable mask is independent of these sample-routing masks."
+    },
+    {
+      "capability_id": "subsystem.adcs_unified_native.v1",
+      "effect_id": "adcs_star_unit_dropout",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.sensor_route.star.fault_mask",
+        "adcs.sensor_route.star.used_mask",
+        "adcs.star_tracker.valid"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_sensor_offline",
+          "field": "adcs.sensor_route.star.fault_mask",
+          "operator": "bit_set",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        },
+        {
+          "id": "selected_sensor_excluded_from_fusion",
+          "field": "adcs.sensor_route.star.used_mask",
+          "operator": "bit_clear",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The failed sensor is unavailable to the native estimator, while a healthy alternate remains eligible. The operator enable mask is independent of these sample-routing masks."
+    },
+    {
+      "capability_id": "subsystem.eps.unified_native.v1",
+      "effect_id": "eps_branch_trip",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "eps.pdu_shed_reason",
+        "eps.pdu.adcs_delivered_power_w",
+        "eps.pdu.comm_delivered_power_w",
+        "eps.pdu.heater_delivered_power_w",
+        "eps.pdu.payload_delivered_power_w",
+        "eps.net_power_w",
+        "eps.battery_storage_j",
+        "label.fault_active"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_switch_disabled",
+          "field": "eps.pdu.{branch}_enabled",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0
+        },
+        {
+          "id": "selected_channel_unpowered",
+          "field": "eps.pdu.{branch}_delivered_power_w",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected channel switch is open and its delivered power is zero in the PDU recorder."
+    },
+    {
+      "capability_id": "subsystem.propulsion.unified_native.v1",
+      "effect_id": "propulsion_thruster_valve_stuck_closed",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "propulsion.thruster_available_ratio_{unit_index}",
+        "propulsion.thrust_force_n_{unit_index}",
+        "propulsion.fuel_mass_dot_kg_s"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_thruster_capacity",
+          "field": "propulsion.thruster_available_ratio_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0,
+          "tolerance": 1e-09
+        },
+        {
+          "id": "selected_thruster_zero_force",
+          "field": "propulsion.thrust_force_n_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0,
+          "tolerance": 1e-09
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The recorded thrust authority is referenced to the selected installed thruster rating even outside a firing interval. A closed valve must also yield zero recorded thrust."
+    },
+    {
+      "capability_id": "subsystem.propulsion.unified_native.v1",
+      "effect_id": "propulsion_thruster_thrust_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "propulsion.thruster_available_ratio_{unit_index}",
+        "propulsion.thrust_force_n_{unit_index}",
+        "propulsion.fuel_mass_dot_kg_s"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_thruster_capacity",
+          "field": "propulsion.thruster_available_ratio_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value_source": "resource_remaining_ratio",
+          "default_value": 0.8,
+          "tolerance": 1e-09
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The recorded thrust authority is referenced to the selected installed thruster rating even outside a firing interval. A closed valve must also yield zero recorded thrust."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_cmg_gimbal_stuck",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+        "adcs.cmg.drive_limit_rad_s_{unit_index}",
+        "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.cmg.drive_limit_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        },
+        {
+          "id": "selected_drive_output_zero",
+          "field": "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_cmg_rate_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.cmg.gimbal_rate_rad_s_{unit_index}",
+        "adcs.cmg.drive_limit_rad_s_{unit_index}",
+        "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.cmg.drive_limit_rad_s_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.cmg.commanded_limit_rad_s_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_mtb_coil_open",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        },
+        {
+          "id": "selected_drive_output_zero",
+          "field": "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_mtb_coil_short",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_mtb_capacity_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.magnetic_bars.dipole_am2_{unit_axis}",
+        "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+        "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+        "adcs.pointing_error_deg"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_drive_limit",
+          "field": "adcs.magnetic_bars.drive_limit_am2_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "right_field": "adcs.magnetic_bars.commanded_limit_am2_{unit_index}",
+          "scale_parameter": "remaining_ratio"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected drive limit is read from the in-task actuator and compared to its live operator setting. A locked or open drive must also produce zero motion or dipole."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_imu_unit_loss",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.sensor_route.imu.fault_mask",
+        "adcs.sensor_route.imu.used_mask",
+        "adcs.sensor.imu_sample_valid"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_sensor_offline",
+          "field": "adcs.sensor_route.imu.fault_mask",
+          "operator": "bit_set",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        },
+        {
+          "id": "selected_sensor_excluded_from_fusion",
+          "field": "adcs.sensor_route.imu.used_mask",
+          "operator": "bit_clear",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The failed sensor is unavailable to the native estimator, while a healthy alternate remains eligible. The operator enable mask is independent of these sample-routing masks."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "adcs_star_unit_dropout",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "adcs.sensor_route.star.fault_mask",
+        "adcs.sensor_route.star.used_mask",
+        "adcs.star_tracker.valid"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_sensor_offline",
+          "field": "adcs.sensor_route.star.fault_mask",
+          "operator": "bit_set",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        },
+        {
+          "id": "selected_sensor_excluded_from_fusion",
+          "field": "adcs.sensor_route.star.used_mask",
+          "operator": "bit_clear",
+          "scope": "active_all",
+          "value": "{unit_bit}"
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The failed sensor is unavailable to the native estimator, while a healthy alternate remains eligible. The operator enable mask is independent of these sample-routing masks."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "eps_branch_trip",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "eps.pdu_shed_reason",
+        "eps.pdu.adcs_delivered_power_w",
+        "eps.pdu.comm_delivered_power_w",
+        "eps.pdu.heater_delivered_power_w",
+        "eps.pdu.payload_delivered_power_w",
+        "eps.net_power_w",
+        "label.fault_active"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_switch_disabled",
+          "field": "eps.pdu.{branch}_enabled",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0
+        },
+        {
+          "id": "selected_channel_unpowered",
+          "field": "eps.pdu.{branch}_delivered_power_w",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The selected channel switch is open and its delivered power is zero in the PDU recorder."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "propulsion_thruster_valve_stuck_closed",
+      "kind": "fault",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "propulsion.thruster_available_ratio_{unit_index}",
+        "propulsion.thrust_force_n_{unit_index}",
+        "propulsion.fuel_mass_dot_kg_s"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_thruster_capacity",
+          "field": "propulsion.thruster_available_ratio_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0,
+          "tolerance": 1e-09
+        },
+        {
+          "id": "selected_thruster_zero_force",
+          "field": "propulsion.thrust_force_n_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value": 0.0,
+          "tolerance": 1e-09
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The recorded thrust authority is referenced to the selected installed thruster rating even outside a firing interval. A closed valve must also yield zero recorded thrust."
+    },
+    {
+      "capability_id": "whole_spacecraft.unified_native.v1",
+      "effect_id": "propulsion_thruster_thrust_loss",
+      "kind": "degradation",
+      "classification": "VERIFIED_NATIVE_EFFECT",
+      "implementation": "basilisk_native",
+      "executable": true,
+      "evidence_fields": [
+        "propulsion.thruster_available_ratio_{unit_index}",
+        "propulsion.thrust_force_n_{unit_index}",
+        "propulsion.fuel_mass_dot_kg_s"
+      ],
+      "runtime_assertions": [
+        {
+          "id": "selected_thruster_capacity",
+          "field": "propulsion.thruster_available_ratio_{unit_index}",
+          "operator": "eq",
+          "scope": "active_all",
+          "value_source": "resource_remaining_ratio",
+          "default_value": 0.8,
+          "tolerance": 1e-09
+        }
+      ],
+      "claim_limitations": [
+        "Engineering-runtime effect evidence only; no hardware calibration or flight-validation claim."
+      ],
+      "rationale": "The recorded thrust authority is referenced to the selected installed thruster rating even outside a firing interval. A closed valve must also yield zero recorded thrust."
     }
   ]
 }

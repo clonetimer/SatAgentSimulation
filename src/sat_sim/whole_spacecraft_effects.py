@@ -351,6 +351,22 @@ def _clone_fault_specs(modifier: ScenarioModifier, scenario: str) -> tuple[Fault
         magnitude = max(0.0, 1.0 - float(modifier.scale))
     else:
         magnitude = None
+    if scenario == "eps_battery_capacity_loss":
+        # Task conversion may supply a generic severity of one. The form
+        # declares the *remaining* capacity, whereas FaultSpec uses loss.
+        for key in ("remaining_capacity_ratio", "remaining_ratio", "loss_fraction", "loss_pct"):
+            if key not in params:
+                continue
+            value = params[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError("蓄电池容量比例必须为数值")
+            magnitude = (1.0 - value if key.startswith("remaining_")
+                         else value / 100.0 if key == "loss_pct" else value)
+            break
+        # The native storage output must have a positive denominator for SOC.
+        # Reject complete loss before execution instead of forging a capacity.
+        if magnitude is not None and not 0.0 <= magnitude < 1.0:
+            raise ValueError("组合整星蓄电池剩余容量比例须大于 0 且不超过 1，断开供电请选蓄电池开路")
     target_override = params.get("target_id")
     out: list[FaultSpec] = []
     for item in baseline:
@@ -488,7 +504,13 @@ def resolve_whole_spacecraft_effects(spec: Mapping[str, Any]) -> ResolvedWholeSp
                     "WHOLE_SPACECRAFT_FAULT_UNSUPPORTED",
                 ))
                 continue
-            specs = _clone_fault_specs(modifier, scenario)
+            try:
+                specs = _clone_fault_specs(modifier, scenario)
+            except ValueError as exc:
+                issues.append(EffectResolutionIssue(
+                    "error", path, str(exc), "WHOLE_SPACECRAFT_FAULT_INVALID_MAGNITUDE",
+                ))
+                continue
             if not specs:
                 issues.append(EffectResolutionIssue(
                     "error",

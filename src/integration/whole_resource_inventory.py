@@ -35,6 +35,8 @@ def _assemble(sim, runtime, declarations, recorders, thermal_graph, adapters):
                 assumptions.append(f"Project heater owns actual electrical draw; electrical-to-heat efficiency={float(efficiency):g}.")
         if role == "comm_load":
             assumptions.append("Native RF power or configured active/idle state profile; no measured flight calibration.")
+        if role == "battery_contactor":
+            assumptions.append("Single bus, no solar bypass. This is net terminal power, not an additional load.")
         if role == "propulsion_load":
             assumptions.append("Fixed auxiliary load per actually active thruster; burn-start permission does not terminate an ongoing burn load.")
         if role == "solar_generation" and type(model).__name__ == "SimplePowerSink":
@@ -58,6 +60,8 @@ def composite_power_inventory(graph) -> dict[str, Any]:
     # solar_source is the actual scheduled battery input in both EPS builders.
     solar = eps.solar_source
     declarations = [(solar, "nodePowerOutMsg", "solar_generation", ("solar_power",))]
+    if (contactor := registry.get("battery_contactor")) is not None:
+        declarations.append((contactor, "electricalPowerOutMsg", "battery_contactor", ()))
     declarations.extend((model, "nodePowerOutMsg", "eps_bus_load", ()) for model in eps.load_sinks.values())
     declarations.append((registry["payload_power_node"], "nodePowerOutMsg", "payload_load", ("payload_power",)))
     for index, model in enumerate(registry["adcs_power_nodes"]):

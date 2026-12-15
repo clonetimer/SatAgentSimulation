@@ -26,7 +26,7 @@ def test_component_ticks_match_offline_rows(capability_id, continuous):
             runtime.advance_to(end_time)
             rows.extend(runtime.read_delta())
             assert not runtime.read_delta()
-        assert all(row.pop("event.active_fault_ids") == [] for row in rows)
+        assert all(row["event.active_fault_ids"] == [] for row in rows)
         assert tuple(rows) == expected
         if continuous:
             assert runtime.advance_to(2.5)[-1]["time_s"] == 2.5

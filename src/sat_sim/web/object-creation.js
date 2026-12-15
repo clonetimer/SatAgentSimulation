@@ -1347,213 +1347,253 @@
     }catch(error){if(ticket===revision)physical.textContent=error.message}
   };
   let configurationRevision=0, liveConfigurationReview, creationFaultEditor, liveCreationPolicies=[];
-  const livePresetFaults=(draft,continuous)=>liveCreationPolicies.some(row=>
-    row.capability_id===draft.obj.execution_capability_id&&row.continuous===Boolean(continuous)&&
-    row.supported&&row.preset_faults_supported);
+  const eventKinds={fault:'故障',degradation:'退化',constraint:'运行约束'};
   function invalidate(){configurationRevision++;checked=null;liveConfigurationReview=null;get('checkObject').textContent='检查配置';get('objectCheck').textContent='';get('confirmedValues').replaceChildren()}
-  const offlineFaultTypes={
-    'component.reaction_wheel':['rw_jamming','rw_motor_failure'],
-    'component.cmg':['gimbal_stuck','wheel_drive_fault','rate_limit_fault'],
-    'component.mtb':['mtb_coil_open','mtb_coil_short','mtb_communication_loss'],
-    'component.imu':['bias_step','axis_dropout','noise_burst'],
-    'component.star_tracker':['blinding','dropout','misalignment'],
-    'component.sun_sensor':['false_eclipse','cell_failure','contamination'],
-    'component.magnetometer':['axis_bias','axis_dropout','saturation'],
-    'component.thruster':['valve_stuck_closed','valve_stuck_open','nozzle_blockage'],
-    'component.fuel_tank':['leak','outlet_blockage','pressure_sensor_fault'],
-    'component.solar_panel':['solar_panel_failure','solar_panel_degradation','deployment_failure'],
-    'component.battery':['open_circuit','sudden_capacity_loss'],
-    'component.pdu':['channel_trip','over_current','switch_stuck'],
-    'component.power_sink':['overload','open_load','intermittent_load'],
-    'component.thermal_node':['thermal_runaway','sensor_bias','blocked_heat_path'],
-    'component.heater':['stuck_off','stuck_on','relay_chatter'],
-    'component.radiator':['radiator_rejection_loss','radiator_surface_contamination'],
-    'component.payload':['instrument_off','saturation','pointing_limit'],
-    'component.payload_sensor':['pixel_dropout','blur','radiation_hit'],
-    'component.antenna':['pointing_loss','feed_open','gain_drop'],
-    'component.transmitter':['power_amplifier_fault','frequency_drift_fault','signal_loss'],
-    'component.ground_station':['tracking_loss','weather_fade','receiver_outage'],
-    'component.link_budget':['jamming','fade','antenna_mispointing'],
-    'component.onboard_storage':['bad_block','read_only','corruption'],
-    'component.data_queue':['overflow','read_stall','priority_inversion'],
-    'subsystem.adcs':['adcs_rw_jamming','adcs_rw_motor_failure','gyro_bias_step'],
-    'subsystem.eps':['generation_storage_distribution_failure'],
-    'subsystem.propulsion':['thrust_or_feed_failure'],
-    'subsystem.thermal':['heating_or_rejection_failure'],
-    'subsystem.payload':['instrument_failure'],
-    'subsystem.comm_data':['transmitter_rate_loss'],
-    'whole_spacecraft':['payload_instrument_off','adcs_rw_jamming','adcs_rw_motor_failure','adcs_star_tracker_dropout',
-      'gyro_bias_step','comm_data_downlink_link_loss','eps_battery_capacity_loss','propulsion_thruster_ignition_failure']
-  };
-  function faultChoices(draft){
-    const supported=offlineFaultTypes[draft.obj.object_id];
-    if(!supported || draft.fields.get('physics_backend')?.read()==='basilisk_native')return [];
-    return (draft.eventCatalog?.faults||[]).filter(template=>supported.includes(template.effect));
+  function livePolicy(draft,continuous){
+    return liveCreationPolicies.find(row=>row.capability_id===draft.obj.execution_capability_id&&
+      row.continuous===Boolean(continuous)&&row.supported);
   }
-  function faultFields(template,values){
+  window.studioEventCatalogFor=async capabilityId=>{
+    const response=await json('/forms/capabilities/'+encodeURIComponent(capabilityId));
+    return response.form_schema.event_catalog;
+  };
+  function presetChoices(draft,liveTiming){
+    const catalog=draft.eventCatalog;
+    if(!catalog||catalog.unavailable_reason||draft.fields.get('physics_backend')?.read()==='basilisk_native')return {};
+    const policy=liveTiming&&livePolicy(draft,liveTiming.continuous);
+    const groups={};
+    for(const kind of Object.keys(eventKinds)){
+      const entries=catalog[kind+'s'];
+      if(!entries?.length||liveTiming&&!policy?.['preset_'+kind+'s_supported'])continue;
+      groups[kind]=[...entries].sort((a,b)=>a.label.localeCompare(b.label,'zh-CN-u-co-pinyin'));
+    }
+    return groups;
+  }
+  function eventValues(draft){
+    const values={...draft.base.parameters.values};
+    for(const key of ['num_wheels','rw_configuration','panel_count','loads_w','installed_star_trackers',
+      'installed_imus','active_attitude_actuator','adcs_actuator_installation','magnetic_unloading_installed',
+      'propulsion_enabled','propulsion_thruster_count','power_sink_branch',...protectedBranches.map(key=>key+'_power_w')]){
+      const field=draft.fields.get(key);
+      if(field)values[key]=installedValue(draft,key,field)??values[key];
+    }
+    return values;
+  }
+  function eventFields(template,values){
     if(!template)return [];
     const fields=template.parameter_fields.map(field=>({required:true,...field}));
+    const numberOptions=(field,count,label,base=1)=>{
+      field.enum=Array.from({length:count},(_,i)=>i+base);
+      field.enum_labels=Object.fromEntries(field.enum.map((value,i)=>[value,(i+1)+' 号'+label]));
+    };
     for(const field of fields){
       if(field.name==='wheel_index'){
-        const count=values.num_wheels??(template.effect.startsWith('adcs_rw_')?(values.rw_configuration==='pyramid_4'?4:3):1);
-        field.label='目标轮';field.enum=Array.from({length:count},(_,i)=>i);
-        field.enum_labels=Object.fromEntries(field.enum.map(i=>[i,(i+1)+' 号反作用轮']));
+        const count=values.num_wheels??(values.rw_configuration==='orthogonal_3'?3:
+          values.rw_configuration==='pyramid_4'?4:(field.maximum??3)+1);
+        field.label='目标轮';numberOptions(field,count,'反作用轮',0);
+      }else if(field.name==='unit'){
+        const id=template.effect;
+        if(id.startsWith('adcs_imu_'))numberOptions(field,values.installed_imus??2,'惯性测量单元');
+        if(id.startsWith('adcs_star_'))numberOptions(field,values.installed_star_trackers??2,'星敏感器');
+        if(id.startsWith('adcs_cmg_'))numberOptions(field,4,'控制力矩陀螺');
+        if(id.startsWith('adcs_mtb_'))numberOptions(field,3,'磁棒');
+        if(id.startsWith('propulsion_thruster_'))numberOptions(field,values.propulsion_thruster_count??2,'推力器');
       }else if(field.name==='axis_index'){
         const magneticBar=template.owner==='mtb';
         field.label=magneticBar?'目标磁棒':template.owner==='imu'?'目标陀螺轴':'目标测量轴';
         field.enum=[0,1,2];
         field.enum_labels=magneticBar?{0:'1 号磁棒',1:'2 号磁棒',2:'3 号磁棒'}:{0:'X 轴',1:'Y 轴',2:'Z 轴'};
       }else if(field.name==='failed_panel_count'){
-        field.maximum=values.panel_count??1;
+        field.maximum=values.panel_count??field.maximum;
       }else if(field.name==='branch'){
-        field.enum=Object.keys(values.loads_w??{});
-        field.enum_labels={bus:'平台',adcs:'姿控',payload:'载荷',comm:'数传',heater:'加热器'};
+        if(template.effect==='eps_branch_trip'){
+          if(template.owner==='unified_native_eps')field.enum=field.enum.filter(key=>
+            values[key+'_power_w']!==0||values.power_sink_branch===key);
+        }else{
+          field.enum=Object.keys(values.loads_w??powerBranches);
+          field.enum_labels=powerBranches;
+        }
         if(!field.enum.includes(field.default))field.default=field.enum[0];
       }
     }
-    if(template.magnitude_applicable)fields.push({name:'magnitude',type:'number',required:true,
-      label:template.effect==='rate_limit_fault'?'速率削减比例':'故障幅值',minimum:0,maximum:1,default:template.default_event.magnitude});
+    if(template.magnitude_applicable&&template.default_event.magnitude!=null)
+      fields.push({name:'magnitude',type:'number',required:true,
+        label:template.kind==='degradation'?'退化幅值':template.effect==='rate_limit_fault'?'速率削减比例':'故障幅值',
+        minimum:0,maximum:1,default:template.default_event.magnitude});
     return fields;
   }
-  function faultUnavailable(effect,values){
-    if(effect==='adcs_star_tracker_dropout' && values.installed_star_trackers===0)return '当前未装机星敏感器';
+  function eventUnavailable(effect,values){
+    if(effect.startsWith('adcs_star_')&&values.installed_star_trackers===0)return '当前未装机星敏感器';
+    if(effect.startsWith('adcs_imu_')&&values.installed_imus===0)return '当前未装机惯性测量单元';
+    const primary=values.active_attitude_actuator;
+    if(effect.startsWith('adcs_cmg_')&&primary&&primary!=='cmg_pyramid'&&
+        values.adcs_actuator_installation&&values.adcs_actuator_installation!=='wheels_and_cmg')return '当前未装机控制力矩陀螺';
+    if(effect.startsWith('adcs_mtb_')&&primary&&primary!=='magnetic_bars'&&
+        values.magnetic_unloading_installed===false)return '当前未装机磁力矩器';
+    if(['propulsion_thruster_valve_stuck_closed','propulsion_thruster_thrust_loss'].includes(effect)&&
+        values.propulsion_enabled===false)return '当前整星未启用推进分系统';
     return '';
   }
-  function sampledFaultControls(draft, continuous){
-    const policy=liveCreationPolicies.find(row=>row.capability_id===draft.obj.execution_capability_id&&
-      row.continuous===continuous&&row.supported);
-    const templates=faultChoices(draft).filter(template=>policy?.sampled_temporary_faults?.includes(template.effect));
-    if(!templates.length)return null;
-    const values={...draft.base.parameters.values};
-    for(const key of ['panel_count','loads_w']){
-      if(draft.fields.has(key))values[key]=draft.fields.get(key).read()??values[key];
-    }
-    return {target:draft.obj.object_id,templates,addFields(template,container){
-      const controls=faultFields(template,values).map(field=>{
-        const initial=field.name==='magnitude'?template.default_event.magnitude:template.default_event.parameters[field.name];
-        const editor=control({...field,path:'temporary.'+field.name},initial);
-        container.append(editor.label);
-        return [field.name,editor];
-      });
-      return ()=>{
-        const fault_parameters={};
-        let magnitude;
-        for(const [key,editor] of controls){
-          const value=editor.read();
-          if(value===undefined)continue;
-          if(key==='magnitude')magnitude=value;
-          else fault_parameters[key]=value;
-        }
-        return {fault_parameters,...(magnitude===undefined?{}:{magnitude})};
-      };
-    }};
+  window.studioEventUnavailable=eventUnavailable;
+  function checkEventValue(field,value){
+    if(value==null || (field.enum && !field.enum.includes(value)) ||
+        (field.type==='vector3_or_number' && (!Array.isArray(value) || value.length!==3 || !value.every(Number.isFinite))) ||
+        (field.type==='integer'&&!Number.isInteger(value)) ||
+        (typeof value==='number' && (!Number.isFinite(value) || value<(field.minimum??-Infinity) || value>(field.maximum??Infinity))))
+      throw Error('请检查「'+field.label+'」。');
   }
-  function faultEditor(draft){
-    const choices=faultChoices(draft);
-    if(!choices.length)return null;
-    const details=make('details'),summary=make('summary'),list=make('section'),add=make('button','添加故障');
-    details.className='object-fault-events';add.type='button';
-    const values={...draft.base.parameters.values};
-    for(const key of ['num_wheels','rw_configuration','panel_count','loads_w','installed_star_trackers']){
-      if(draft.fields.has(key))values[key]=draft.fields.get(key).read()??values[key];
+  function parameterEditors(field,value,path){
+    if(field.type==='vector3_or_number'){
+      const editors=['X','Y','Z'].map((axis,index)=>control({...field,type:'number',
+        label:field.label+' '+axis+' 轴',path:path+'.'+index},Array.isArray(value)?value[index]:value));
+      return {editors,read:()=>editors.map(editor=>editor.read())};
     }
+    const editor=control({...field,path},value);
+    return {editors:[editor],read:editor.read};
+  }
+  window.studioEventControlsFor=(template,values,container)=>{
+    const controls=eventFields(template,values).map(field=>{
+      const {editors,read}=parameterEditors(field,field.default,'temporary.'+field.name);
+      for(const editor of editors)container.append(editor.label);
+      return {field,read};
+    });
+    return ()=>{
+      const fault_parameters={};
+      let magnitude;
+      for(const {field,read} of controls){
+        const value=read();
+        checkEventValue(field,value);
+        if(field.name==='magnitude')magnitude=value;
+        else fault_parameters[field.name]=value;
+      }
+      return {fault_parameters,...(magnitude===undefined?{}:{magnitude})};
+    };
+  };
+  function sampledFaultControls(draft,continuous){
+    const policy=livePolicy(draft,continuous);
+    const templates=(presetChoices(draft).fault??[]).filter(template=>policy?.sampled_temporary_faults?.includes(template.effect));
+    if(!templates.length)return null;
+    const values=eventValues(draft);
+    return {target:draft.obj.object_id,templates,
+      addFields:(template,container)=>window.studioEventControlsFor(template,values,container)};
+  }
+  function eventEditor(draft,liveTiming){
+    const choices=presetChoices(draft,liveTiming),kinds=Object.keys(choices);
+    if(!kinds.length)return null;
+    const values=eventValues(draft),whole=draft.obj.object_id==='whole_spacecraft';
+    const details=make('details'),summary=make('summary'),list=make('section'),add=make('button','添加事件');
+    details.className='object-fault-events';add.type='button';
+    const caption=kinds.map(kind=>eventKinds[kind]).join('、');
     function render(){
-      summary.textContent='故障事件 · '+(draft.events.length?'已添加 '+draft.events.length+' 项':'未添加');
+      summary.textContent=caption+' · '+(draft.events.length?'已添加 '+draft.events.length+' 项':'正常工况');
       list.replaceChildren(...draft.events.map((entry,index)=>{
-        const row=make('fieldset'),kind=make('select'),parameters=make('section');
+        const row=make('fieldset'),category=make('select'),effect=make('select'),parameters=make('section');
         parameters.className='object-fault-parameters';
-        row.append(make('legend','故障 '+(index+1)));
+        row.append(make('legend','事件 '+(index+1)));
         function field(label,input){const group=make('label',label);group.append(input);row.append(group);return group}
-        kind.add(new Option('选择故障类型',''));
-        for(const template of choices){
-          const unavailable=faultUnavailable(template.effect,values);
+        for(const kind of kinds)category.add(new Option(eventKinds[kind],kind));
+        if(!choices[entry.kind])category.add(new Option(eventKinds[entry.kind]+'（当前模式不可用）',entry.kind));
+        category.value=entry.kind;
+        category.disabled=!whole&&draft.events.length>1;
+        category.onchange=()=>{
+          entry.kind=category.value;entry.effect='';entry.parameters={};render();invalidate();
+          list.children[index].querySelector('[name="event.effect"]').focus();
+        };
+        if((kinds.length>1&&(whole||!index))||!choices[entry.kind])field('事件类别',category);
+        if(!whole&&!index&&kinds.length>1&&draft.events.length>1)
+          row.append(make('small','本次仿真可添加多项同类事件。要切换类别，请先保留一项。'));
+        effect.add(new Option('选择'+eventKinds[entry.kind]+'类型',''));
+        for(const template of choices[entry.kind]??[]){
+          const unavailable=eventUnavailable(template.effect,values);
           const suffix=unavailable?'（'+unavailable+'）':template.implementation==='proxy'?'（简化模型）':'';
           const option=new Option(template.label+suffix,template.effect);
-          option.disabled=Boolean(unavailable);kind.add(option);
+          option.disabled=Boolean(unavailable);effect.add(option);
         }
-        kind.value=entry.effect;kind.required=true;
+        effect.value=entry.effect;effect.required=true;effect.name='event.effect';
         let endField;
-        const persistence=make('small','容量损失持续至本次仿真结束。');
-        const faultNote=make('small');
+        const persistence=make('small',liveTiming?.continuous?'持续至本次会话结束。':'持续至本次仿真结束。');
+        const note=make('small');
         const showParameters=()=>{
-          const template=choices.find(choice=>choice.effect===entry.effect);
+          const template=choices[entry.kind]?.find(choice=>choice.effect===entry.effect);
           endField.hidden=endField.querySelector('input').disabled=Boolean(template?.persistent);
           persistence.hidden=!template?.persistent;
-          faultNote.textContent=faultUnavailable(entry.effect,values)||template?.description||'';
-          faultNote.hidden=!faultNote.textContent;
-          parameters.replaceChildren(...faultFields(template,values).flatMap(field=>{
+          note.textContent=eventUnavailable(entry.effect,values)||template?.description||'';
+          note.hidden=!note.textContent;
+          parameters.replaceChildren(...eventFields(template,values).flatMap(field=>{
             const value=Object.hasOwn(entry.parameters,field.name)?entry.parameters[field.name]:field.default;
-            if(field.type==='vector3_or_number')return ['X','Y','Z'].map((axis,index)=>{
-              const c=control({...field,type:'number',label:field.label+' '+axis+'轴',path:'event.'+field.name+'.'+index},value[index]);
-              c.input.addEventListener('input',()=>{
-                const vector=[...(entry.parameters[field.name]??field.default)];
-                vector[index]=c.input.valueAsNumber;entry.parameters[field.name]=vector;invalidate();
-              });
-              return c.label;
+            const {editors,read}=parameterEditors(field,value,'event.'+field.name);
+            return editors.map(editor=>{
+              editor.input.addEventListener('input',()=>{entry.parameters[field.name]=read();invalidate()});
+              return editor.label;
             });
-            const c=control({...field,path:'event.'+field.name},value);
-            c.input.addEventListener('input',()=>{entry.parameters[field.name]=c.input.value===''?null:c.read();invalidate()});
-            return c.label;
           }));
         };
-        kind.onchange=()=>{entry.effect=kind.value;entry.parameters={};showParameters();invalidate()};
-        field('故障类型',kind);
-        row.append(faultNote,parameters);
+        effect.onchange=()=>{
+          entry.effect=effect.value;entry.parameters={};showParameters();
+          if(endField.hidden)entry.end=endField.querySelector('input').value='';
+          invalidate();
+        };
+        field(eventKinds[entry.kind]+'类型',effect);
+        row.append(note,parameters);
         for(const [key,label] of [['start','开始时刻（s）'],['end','结束时刻（s）']]){
           const input=make('input');input.type='number';input.min='0';input.step='any';input.value=entry[key];
-          input.required=key==='start';if(key==='end')input.placeholder='仿真结束';
+          input.required=key==='start';if(key==='end')input.placeholder=liveTiming?.continuous?'会话结束':'仿真结束';
           input.oninput=()=>{entry[key]=input.value;invalidate()};
           const group=field(label,input);if(key==='end')endField=group;
         }
         row.append(persistence);
         showParameters();
-        const remove=make('button','删除');remove.type='button';remove.setAttribute('aria-label','删除故障 '+(index+1));
+        const remove=make('button','删除');remove.type='button';remove.setAttribute('aria-label','删除事件 '+(index+1));
         remove.onclick=()=>{draft.events.splice(index,1);render();invalidate();add.focus()};row.append(remove);
         return row;
       }));
     }
     add.onclick=()=>{
-      draft.events.push({effect:'',parameters:{},start:'0',end:''});render();invalidate();
-      list.lastElementChild.querySelector('select').focus();
+      const kind=draft.events.at(-1)?.kind??kinds[0];
+      draft.events.push({kind,effect:'',parameters:{},start:'0',end:''});render();invalidate();
+      list.lastElementChild.querySelector('select:not(:disabled)').focus();
     };
     details.append(summary,list,add);render();return details;
   }
-  function buildFaultEvents(draft,form,continuous=false){
-    const choices=faultChoices(draft);
+  function buildPresetEvents(draft,form,liveTiming){
+    const choices=presetChoices(draft,liveTiming);
     if(!draft.events.length)return;
-    if(!choices.length)throw Error('当前物理后端仅支持正常工况，请切回项目参考模型以使用已配置的故障。');
-    if(continuous){
+    if(liveTiming?.continuous){
       for(const event of draft.events){
         const last=Math.max(Number(event.start),Number(event.end));
         if(Number.isFinite(last))form.simulation.duration_s=Math.max(form.simulation.duration_s,Math.ceil(last)+1);
       }
     }
     const duration=form.simulation.duration_s;
-    form.events.faults=draft.events.map((entry,index)=>{
-      const template=choices.find(choice=>choice.effect===entry.effect);
+    const events={faults:[],degradations:[],constraints:[]};
+    draft.events.forEach((entry,index)=>{
+      const template=choices[entry.kind]?.find(choice=>choice.effect===entry.effect);
       const start=Number(entry.start),end=template?.persistent||entry.end===''?null:Number(entry.end);
-      const title='故障 '+(index+1)+'：';
-      if(!template)throw Error(title+'请选择故障类型。');
-      const unavailable=faultUnavailable(entry.effect,form.parameters.values);
+      const title='事件 '+(index+1)+' · ';
+      if(!choices[entry.kind])throw Error(title+'当前模式不支持预设'+eventKinds[entry.kind]+
+        (liveTiming?'，请切回离线模式调整。':'，请切回项目参考模型调整。'));
+      if(!template)throw Error(title+'请选择'+eventKinds[entry.kind]+'类型。');
+      const unavailable=eventUnavailable(entry.effect,form.parameters.values);
       if(unavailable)throw Error(title+unavailable+'。');
       if(template.implementation==='proxy')form.assurance.allow_proxy=true;
       if(entry.start==='' || !Number.isFinite(start) || start<0 || start>=duration)throw Error(title+'开始时刻须在仿真时长内。');
       if(end!==null && (!Number.isFinite(end) || end<=start || end>duration))throw Error(title+'结束时刻须晚于开始时刻且不超过仿真时长。');
       const event={...template.default_event,id:entry.effect+'_'+(index+1),start_s:start,
         ...(end===null?{}:{end_s:end}),parameters:{...template.default_event.parameters}};
-      for(const field of faultFields(template,form.parameters.values)){
+      for(const field of eventFields(template,form.parameters.values)){
         const value=Object.hasOwn(entry.parameters,field.name)?entry.parameters[field.name]:field.default;
-        if(value==null || (field.enum && !field.enum.includes(value)) ||
-           (field.type==='vector3_or_number' && (!Array.isArray(value) || value.length!==3 || !value.every(Number.isFinite))) ||
-           (typeof value==='number' && (!Number.isFinite(value) || value<(field.minimum??-Infinity) || value>(field.maximum??Infinity))))
-          throw Error(title+'请检查「'+field.label+'」。');
+        try{checkEventValue(field,value)}catch(error){throw Error(title+error.message)}
         if(field.name==='magnitude')event.magnitude=value;
         else event.parameters[field.name]=value;
       }
       if(entry.effect==='rw_motor_failure')event.parameters.remaining_torque_ratio=0;
-      return event;
-    }).sort((a,b)=>a.start_s-b.start_s);
-    form.model.target.mode='fault';
+      events[entry.kind+'s'].push(event);
+    });
+    const selected=Object.keys(eventKinds).filter(kind=>events[kind+'s'].length);
+    if(selected.length>1&&draft.obj.object_id!=='whole_spacecraft')throw Error('单机和分系统每次仿真请选择一种事件类别。');
+    for(const entries of Object.values(events))entries.sort((a,b)=>a.start_s-b.start_s);
+    form.events=events;
+    form.model.target.mode=selected.length===1?selected[0]:'mixed';
   }
   function buildForm(draft,liveTiming,sources){
       const form=structuredClone(draft.base);
@@ -1649,9 +1689,7 @@
         streams.push({stream_id:row.id,fields:row.fields,sample_s:period,format:'csv'});
       }
       form.outputs.telemetry_streams=[...(form.outputs.telemetry_streams||[]),...streams];
-      if(liveTiming && !livePresetFaults(draft,liveTiming.continuous) && draft.events.length)
-        throw Error('当前实时模型只支持正常工况。请在离线仿真中删除故障事件后再创建实时会话。');
-      if(!liveTiming||livePresetFaults(draft,liveTiming.continuous))buildFaultEvents(draft,form,liveTiming?.continuous);
+      buildPresetEvents(draft,form,liveTiming);
       return form;
   }
   function recordingFields(id,schema){
@@ -1679,6 +1717,10 @@
     liveRequest?.abort();
     invalidate();
     const mode=get('objectMode').value,live=mode!=='offline',panel=get('liveDesign');
+    const open=creationFaultEditor?.open??false;
+    creationFaultEditor?.remove();
+    creationFaultEditor=eventEditor(current,live?{continuous:mode==='continuous'}:null);
+    if(creationFaultEditor)creationFaultEditor.open=open;
     get('timeFields').hidden=live;panel.hidden=!live;get('checkObject').hidden=live;
     if(!live&&creationFaultEditor)get('timeFields').append(creationFaultEditor);
     if(live){
@@ -1690,13 +1732,13 @@
       }:null;
       const groundZ=current.outputs.some(field=>field.name===groundStationHeightField);
       const draft=current;
-      const plannedFaults=livePresetFaults(draft,!finite)?creationFaultEditor:null;
+      const plannedFaults=creationFaultEditor;
       mountSessionConsole(panel,obj,!finite,liveRequest.signal,(timing,sources)=>buildForm(draft,timing,sources),
         {openMonitor,groundZ,plannedFaults,sampledFaults:sampledFaultControls(draft,!finite),
          checkConfiguration:plannedFaults?checkLiveConfiguration:undefined,
          reviewConfiguration:plannedFaults
            ?(form,sources)=>reviewLiveConfiguration(draft,form,sources):undefined});
-      if(!plannedFaults&&draft.events.length)panel.append(make('p','已配置的故障事件适用于离线仿真。'));
+      if(!plannedFaults&&draft.events.length)panel.append(make('p','当前模式不支持预设事件，请切回离线仿真调整。'));
 
     }
   }
@@ -1723,7 +1765,7 @@
       r.label.title=r.fields.join('、');recording.append(r.label);
     }
     if(recording.children.length>1)get('timeFields').append(recording);
-    creationFaultEditor=faultEditor(current);liveCreationPolicies=[];
+    creationFaultEditor=null;liveCreationPolicies=[];
     const obj=current.obj, select=get('objectMode'),note=get('modeNote');
     select.value='offline';
     for(const o of [...select.options].slice(1))o.disabled=true;
@@ -1739,12 +1781,12 @@
         for(const o of [...select.options].slice(1)){
           o.disabled=nativeComponent || !policy.enabled || !policy.creation?.some(row=>row.supported && row.capability_id===obj.execution_capability_id && row.continuous===(o.value==='continuous'));
         }
-        note.textContent=nativeComponent?'单机实时仿真支持项目参考模型。':
+        note.textContent=nativeComponent?'当前单机后端仅支持离线正常工况。要设置故障、退化或运行实时仿真，请切换到项目参考模型。':
           select.options[1].disabled && select.options[2].disabled?'当前对象可运行离线仿真。此服务未开放该对象的独立实时会话。':
           select.options[2].disabled?'当前对象支持限时实时。当前服务未开放持续实时。':'';
       }
       updateModes();
-      if(backend && !current.profiles.length)backend.input.onchange=updateModes;
+      if(backend && !current.profiles.length)backend.input.onchange=()=>{updateModes();modeView()};
     }catch{note.textContent='实时服务能力暂时无法读取，离线仿真可用。'}
   };
   get('dismissObject').onclick=()=>dialog.close();
@@ -1756,14 +1798,16 @@
   },true);
   physical.onsubmit=e=>e.preventDefault();
   function faultPreview(draft,spec,continuous=false){
-    const events=(spec.events?.faults||[]).map(event=>{
-      const template=faultChoices(draft).find(choice=>choice.effect===event.effect);
-      return {...event,label:template?.label??event.effect,readings:faultFields(template,spec.parameters.values).map(field=>{
+    const choices=presetChoices(draft);
+    const events=Object.keys(eventKinds).flatMap(kind=>(spec.events?.[kind+'s']??[]).map(event=>{
+      const template=choices[kind]?.find(choice=>choice.effect===event.effect);
+      return {...event,kind,label:template?.label??event.label,readings:eventFields(template,spec.parameters.values).map(field=>{
         const value=field.name==='magnitude'?event.magnitude:event.parameters?.[field.name];
         const unit=displayUnit(field.unit);
-        return field.label+' '+(field.enum_labels?.[value]??value)+(unit?' '+unit:'');
+        const reading=Array.isArray(value)?value.join('、'):displayValue(field,value);
+        return field.label+' '+reading+(unit?' '+unit:'');
       })};
-    });
+    })).sort((a,b)=>a.start_s-b.start_s);
     return renderPlannedFaults(events,continuous);
   }
   function renderConfiguration(draft,spec,rows,continuous=false){

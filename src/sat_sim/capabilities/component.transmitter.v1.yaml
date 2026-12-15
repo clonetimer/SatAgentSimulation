@@ -162,6 +162,17 @@ outputs:
   - name: comm.transmitter.effective_max_rate_bps
     unit: bit/s
     dtype: number
+  - {name: comm.transmitter.residual_offset_hz, unit: Hz, dtype: number}
+  - {name: comm.transmitter.test_frame_present, unit: bool, dtype: bool}
+  - {name: comm.transmitter.test_frame_decoded, unit: bool, dtype: bool}
+  - {name: comm.transmitter.test_profile, unit: count, dtype: integer}
+  - {name: comm.transmitter.test_symbol_rate_hz, unit: Bd, dtype: number}
+  - {name: comm.waveform.ber, unit: null, dtype: number}
+  - {name: comm.waveform.post_fec_ber, unit: null, dtype: number}
+  - {name: comm.waveform.bit_errors, unit: count, dtype: integer}
+  - {name: comm.waveform.bit_count, unit: count, dtype: integer}
+  - {name: comm.waveform.post_fec_bit_errors, unit: count, dtype: integer}
+  - {name: comm.waveform.post_fec_bit_count, unit: count, dtype: integer}
   - name: comm.transmitter.efficiency
     unit: null
     dtype: number
@@ -204,10 +215,10 @@ operator:
   effects:
   - {effect_id: nominal, kind: nominal, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.effective_rate_bps], verification: declared}
   - {effect_id: power_amplifier_fault, kind: fault, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.tx_power_w], verification: declared}
-  - {effect_id: frequency_drift_fault, kind: fault, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.effective_rate_bps], verification: declared}
+  - {effect_id: frequency_drift_fault, kind: fault, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.residual_offset_hz, comm.waveform.post_fec_ber], verification: declared}
   - {effect_id: signal_loss, kind: fault, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.enabled], verification: declared}
   - {effect_id: output_power_decay, kind: degradation, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.effective_max_tx_power_w], verification: declared}
-  - {effect_id: frequency_stability_drift, kind: degradation, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.effective_max_rate_bps], verification: declared}
+  - {effect_id: frequency_stability_drift, kind: degradation, owner: transmitter, implementation: source_native, evidence_fields: [comm.transmitter.residual_offset_hz, comm.waveform.post_fec_ber], verification: declared}
 source_binding:
   mode: source_native
   status: c2c3_new_source_native_adapter

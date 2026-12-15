@@ -150,6 +150,10 @@ def _compare(left: Any, operator: str, right: Any, tolerance: float) -> bool:
     ln, rn = _number(left), _number(right)
     if ln is None or rn is None:
         return False
+    if operator in {"bit_set", "bit_clear"}:
+        if not (ln.is_integer() and rn.is_integer() and ln >= 0 and rn > 0):
+            return False
+        return bool(int(ln) & int(rn)) == (operator == "bit_set")
     if operator in {"lt", "<"}:
         return ln < rn - tolerance
     if operator in {"le", "<="}:
@@ -200,6 +204,15 @@ def _template_value(value: Any, event: Mapping[str, Any] | None) -> Any:
     if isinstance(event, Mapping):
         context.update(event)
     context.update(_event_parameters(event))
+    context.setdefault("branch", "payload")
+    # Installed units use one-based operator numbering. The recorders address
+    # devices by zero-based array index, XYZ slot, or bit in a routing mask.
+    unit = context.get("unit")
+    if type(unit) is int and 1 <= unit <= 4:
+        context["unit_index"] = unit - 1
+        context["unit_bit"] = 1 << (unit - 1)
+        if unit <= 3:
+            context["unit_axis"] = "xyz"[unit - 1]
     try:
         return value.format_map(context)
     except (KeyError, ValueError):
@@ -242,13 +255,20 @@ def _assertion_result(
             if right_field not in row:
                 continue
             right = row.get(right_field)
+            if (scale_parameter := assertion.get("scale_parameter")) is not None:
+                factor = _number(_event_parameters(event).get(scale_parameter))
+                if factor is None or _number(right) is None:
+                    continue
+                right *= factor
         else:
             right = expected_value
         passed = _compare(left, operator, right, tolerance)
         comparisons.append(passed)
         observed.append({"time_s": row.get("time_s"), "left": left, "right": right, "passed": passed})
     aggregate_all = scope.endswith("_all") or scope == "all"
-    passed = bool(comparisons) and (all(comparisons) if aggregate_all else any(comparisons))
+    passed = bool(comparisons) and (
+        len(comparisons) == len(selected) and all(comparisons) if aggregate_all else any(comparisons)
+    )
     return {
         "assertion_id": str(assertion.get("id") or field),
         "field": field,

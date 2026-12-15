@@ -14,7 +14,8 @@ HF8_PHYSICAL_VALIDATION_SCHEMA_VERSION = "hf8.physical_validation.v2"
 MAX_PHYSICAL_ISSUE_SAMPLES = 2048
 
 SOC_FIELDS = ("eps.battery.soc", "eps.battery_soc", "battery_soc")
-FUEL_FIELDS = ("propulsion.propellant.remaining_kg", "propulsion.fuel_mass_kg", "propellant_remaining_kg")
+FUEL_FIELDS = ("propulsion.propellant.remaining_kg", "propulsion.fuel_mass_kg", "propellant_remaining_kg",
+               "propulsion.fuel_tank.propellant_mass_kg")
 POINTING_FIELDS = ("adcs.pointing_error_deg", "attitude.pointing_error_deg")
 POWER_PROXY_FIELDS = (
     "eps.solar.array_power_w", "eps.solar_array_power_w",
@@ -23,6 +24,10 @@ POWER_PROXY_FIELDS = (
     "thermal.heater.power_w", "coupled.energy.solar_to_eps_w",
     "coupled.energy.eps_to_thermal_heat_w", "comm.power_w", "payload.power_w",
     "propulsion.thrust_n", "propulsion.total_thrust_n", "propulsion.electrical_power_w",
+    "propulsion.thruster.effective_thrust_n", "eps.power_sink.demand_w",
+    "eps.pdu.requested_power_w", "eps.pdu.delivered_power_w", "thermal.heater.delivered_heat_w",
+    "payload.instrument.power_w", "payload.source_native.power_w", "comm.transmitter.power_draw_w",
+    "comm.transmitter.tx_power_w",
 )
 
 
@@ -90,11 +95,9 @@ def _is_kelvin_field(name: str) -> bool:
 
 
 def _is_temperature_field(name: str) -> bool:
-    # NRLMSISE neutral atmospheric temperature is an external environment
-    # state, NOT a spacecraft thermal node. The existing 153.15..423.15 K
-    # hardware safety envelope must never be applied to thermospheric gas.
-    # This is a field-ownership correction, not a tolerance/threshold change.
-    if name == "environment.atmosphere_temperature_k":
+    # Atmospheric gas temperature and equivalent receiver noise temperature
+    # are in kelvin but supply no evidence of spacecraft hardware temperature.
+    if name in {"environment.atmosphere_temperature_k", "comm.link_budget.effective_noise_temp_k"}:
         return False
     return name.endswith(("temp_c", "temperature_c")) or _is_kelvin_field(name)
 
@@ -151,7 +154,8 @@ def check_fuel_monotonicity(trace_rows: Sequence[Mapping[str, Any]], *, toleranc
     return issues
 
 
-DATA_BALANCE_FIELDS = ("coupled.data.conservation_error_bits", "data.max_abs_storage_balance_error_bits")
+DATA_BALANCE_FIELDS = ("coupled.data.conservation_error_bits", "data.max_abs_storage_balance_error_bits",
+                       "comm.storage.conservation_error_bits", "comm.data_queue.conservation_error_bits")
 
 
 def check_data_conservation(trace_rows: Sequence[Mapping[str, Any]], *, tolerance_bits: float = 1.0e-3) -> list[PhysicalValidationIssue]:
@@ -210,6 +214,52 @@ def check_energy_balance_proxy(trace_rows: Sequence[Mapping[str, Any]]) -> list[
     return issues
 
 
+# Exact telemetry names only. Signed angular rates, gain, and attitude
+# coordinates have a finiteness check but no universal operating limits.
+_SIGNED = (
+    "adcs.cmg.wheel_speed_rad_s", "adcs.cmg.gimbal_angle_rad", "adcs.cmg.gimbal_rate_rad_s",
+    "adcs.imu.gyro_x_rad_s", "adcs.imu.gyro_y_rad_s", "adcs.imu.gyro_z_rad_s",
+    "adcs.magnetometer.field_x_t", "adcs.magnetometer.field_y_t", "adcs.magnetometer.field_z_t",
+    "adcs.star_tracker.sigma_x", "adcs.star_tracker.sigma_y", "adcs.star_tracker.sigma_z",
+    "adcs.sun_sensor.direction_x", "adcs.sun_sensor.direction_y", "adcs.sun_sensor.direction_z",
+    "comm.antenna.gain_dbi", "comm.antenna.off_boresight_deg",
+)
+_FRACTIONS = (
+    "comm.link_budget.ber", "comm.transmitter.efficiency", "payload.sensor.quality_score",
+    "payload.sensor.cloud_fraction", "adcs.sun_sensor.effective_shadow_factor",
+    "eps.battery.effective_charge_efficiency", "eps.battery.effective_discharge_efficiency",
+    "thermal.radiator.effective_emissivity",
+)
+_NONNEGATIVE = (
+    "adcs.reaction_wheel.rotational_energy_j", "adcs.reaction_wheel.max_abs_speed_rad_s",
+    "adcs.magnetometer.field_norm_t", "adcs.mtb.torque_norm_nm", "adcs.sun_sensor.intensity",
+    "eps.battery.storage_wh", "eps.battery.effective_capacity_wh", "eps.solar.energy_generated_wh",
+    "propulsion.fuel_tank.true_pressure_pa", "propulsion.thruster.cumulative_propellant_kg",
+    "comm.link_budget.effective_rate_bps", "comm.link_budget.effective_noise_temp_k",
+    "comm.transmitter.effective_rate_bps", "comm.storage.stored_bits", "comm.data_queue.queue_bits",
+    "payload.sensor.generated_bits", "payload.instrument.generated_bps", "payload.source_native.generated_bps",
+    "ground_station.visible_station_count", "ground_station.eligible_station_count",
+    "thermal.radiator.effective_area_m2",
+)
+
+
+def check_component_limits(trace_rows: Sequence[Mapping[str, Any]]) -> list[PhysicalValidationIssue]:
+    issues = []
+    for idx, key, value in _values(trace_rows, _FRACTIONS + _NONNEGATIVE):
+        if value < -1e-9 or (key in _FRACTIONS and value > 1.0 + 1e-9):
+            issues.append(PhysicalValidationIssue(
+                "fail", "component_limits", f"trace[{idx}].{key}", "component value outside physical range",
+                value, "[0, 1]" if key in _FRACTIONS else ">= 0"))
+    for idx, row in enumerate(trace_rows):
+        energy = _finite_number(row.get("eps.battery.storage_wh"))
+        capacity = _finite_number(row.get("eps.battery.effective_capacity_wh"))
+        if energy is not None and capacity is not None and energy > capacity + 1e-8:
+            issues.append(PhysicalValidationIssue(
+                "fail", "component_limits", f"trace[{idx}].eps.battery.storage_wh",
+                "stored energy exceeds effective capacity", energy, f"<= {capacity} Wh"))
+    return issues
+
+
 CHECK_FUNCTIONS = {
     "soc_bounds": check_soc_bounds,
     "thermal_bounds": check_thermal_bounds,
@@ -219,6 +269,7 @@ CHECK_FUNCTIONS = {
     "quaternion_norm": check_quaternion_norm,
     "pointing_convergence": check_pointing_convergence,
     "energy_balance_proxy": check_energy_balance_proxy,
+    "component_limits": check_component_limits,
 }
 
 DEFAULT_CHECKS: tuple[str, ...] = tuple(CHECK_FUNCTIONS.keys())
@@ -229,6 +280,7 @@ _CHECK_FIELDS = {
     "data_conservation": DATA_BALANCE_FIELDS,
     "pointing_convergence": POINTING_FIELDS,
     "energy_balance_proxy": POWER_PROXY_FIELDS,
+    "component_limits": _SIGNED + _NONNEGATIVE + _FRACTIONS,
 }
 
 
@@ -252,6 +304,11 @@ def physical_validation_options(task_spec: Mapping[str, Any] | None) -> dict[str
 def _check_evidence_items(check_id: str, row: Mapping[str, Any]):
     if check_id == "quaternion_norm":
         return _quaternion_norm_items(row)
+    if check_id == "component_limits" and row.get("adcs.star_tracker.valid") is False:
+        # A declared dropout carries null attitude components. Missing samples
+        # must contribute neither a failure nor valid numerical evidence.
+        return ((name, row[name]) for name in _CHECK_FIELDS[check_id] if name in row
+                and not (name.startswith("adcs.star_tracker.sigma_") and row[name] is None))
     if check_id in _CHECK_FIELDS:
         return ((name, row[name]) for name in _CHECK_FIELDS[check_id] if name in row)
     predicate = (lambda name: _is_temperature_field(name) or _is_thermal_safety_field(name)) if check_id == "thermal_bounds" else lambda name: name.endswith("quaternion_norm")

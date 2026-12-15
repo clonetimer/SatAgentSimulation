@@ -27,6 +27,34 @@ def _contract(
 
 
 _CATALOG: dict[str, FaultEffectContract] = {
+    "adcs_imu_unit_loss": _contract(
+        "adcs_imu_unit_loss", "fault", "惯性测量单元信号中断", "imu", "从角速度融合输入中移除指定惯性测量单元的读数。",
+        ("label.fault_active", "adcs.sensor_route.imu.fault_mask", "adcs.sensor_route.imu.used_mask", "adcs.sensor.imu_sample_valid"),
+    ),
+    "adcs_star_unit_dropout": _contract(
+        "adcs_star_unit_dropout", "fault", "单台星敏感器掉测", "star_tracker", "从姿态融合输入中移除指定星敏感器的读数。",
+        ("label.fault_active", "adcs.sensor_route.star.fault_mask", "adcs.sensor_route.star.used_mask", "adcs.star_tracker.valid"),
+    ),
+    "adcs_cmg_gimbal_stuck": _contract(
+        "adcs_cmg_gimbal_stuck", "fault", "CMG 框架卡滞", "cmg", "指定框架停止转动，转子仍保留角动量。",
+        ("label.fault_active", "adcs.cmg.gimbal_rate_rad_s_*", "adcs.pointing_error_deg"),
+    ),
+    "adcs_cmg_rate_loss": _contract(
+        "adcs_cmg_rate_loss", "degradation", "CMG 框架驱动能力下降", "cmg", "按比例降低指定框架的驱动速率，保留原有限速。",
+        ("label.degradation_active", "adcs.cmg.gimbal_rate_rad_s_*", "adcs.pointing_error_deg"),
+    ),
+    "adcs_mtb_coil_open": _contract(
+        "adcs_mtb_coil_open", "fault", "磁棒线圈开路", "magnetic_bars", "指定磁棒的实际磁矩归零。",
+        ("label.fault_active", "adcs.magnetic_bars.dipole_am2_*", "adcs.pointing_error_deg"),
+    ),
+    "adcs_mtb_coil_short": _contract(
+        "adcs_mtb_coil_short", "fault", "磁棒线圈短路", "magnetic_bars", "按剩余磁矩上限模拟短路后的出力下降。",
+        ("label.fault_active", "adcs.magnetic_bars.dipole_am2_*", "adcs.pointing_error_deg"),
+    ),
+    "adcs_mtb_capacity_loss": _contract(
+        "adcs_mtb_capacity_loss", "degradation", "磁棒磁矩能力下降", "magnetic_bars", "按比例降低指定磁棒的可用磁矩上限。",
+        ("label.degradation_active", "adcs.magnetic_bars.dipole_am2_*", "adcs.pointing_error_deg"),
+    ),
     "rw_jamming": _contract(
         "rw_jamming",
         "fault",
@@ -127,6 +155,13 @@ _CATALOG: dict[str, FaultEffectContract] = {
         "二值故障；事件时间窗内下行速率和下行数据量在存储积分前清零。",
         ("label.fault_active", "event.active_effects", "comm.downlink_rate_bps", "comm.downlink_bps", "comm.downlinked_bits", "data.storage_bits"),
     ),
+    "eps_branch_trip": _contract(
+        "eps_branch_trip", "fault", "配电支路跳闸", "pdu",
+        "断开指定支路，支路负载停止取电，解除后服从供电门限和恢复策略。",
+        ("label.fault_active", "event.active_effects", "eps.pdu_shed_reason", "eps.net_power_w",
+         "eps.pdu.payload_enabled", "eps.pdu.comm_enabled", "eps.pdu.heater_enabled", "eps.pdu.adcs_enabled"),
+        {"branch": "目标支路，取 adcs、heater、comm 或 payload"},
+    ),
     "eps_battery_capacity_loss": _contract(
         "eps_battery_capacity_loss", "fault", "电池容量损失", "battery",
         "容量状态突变；有效容量变化进入电池能量和SOC积分。",
@@ -146,6 +181,20 @@ _CATALOG: dict[str, FaultEffectContract] = {
         "power_safe_mode_threshold", "constraint", "低电量安全阈值", "power_manager",
         "运行约束；SOC低于阈值时在负载和数据积分前关闭载荷与下行。",
         ("label.constraint_active", "label.power_safe_mode_engaged", "payload.active", "comm.downlink_rate_bps", "eps.battery_soc"),
+    ),
+    "propulsion_thruster_valve_stuck_closed": _contract(
+        "propulsion_thruster_valve_stuck_closed", "fault", "推力器阀门卡闭", "propulsion",
+        "限制指定推力器的供给，保留其他推力器的原始点火计划。",
+        ("label.fault_active", "propulsion.thruster_available_ratio_0", "propulsion.thruster_available_ratio_1",
+         "propulsion.thrust_force_n_0", "propulsion.thrust_force_n_1", "propulsion.fuel_mass_dot_kg_s"),
+        {"unit": "推力器编号，从 1 开始"},
+    ),
+    "propulsion_thruster_thrust_loss": _contract(
+        "propulsion_thruster_thrust_loss", "degradation", "推力器推力衰减", "propulsion",
+        "仅折减指定推力器的可用推力，相应减少推进剂消耗。",
+        ("label.degradation_active", "propulsion.thruster_available_ratio_0", "propulsion.thruster_available_ratio_1",
+         "propulsion.thrust_force_n_0", "propulsion.thrust_force_n_1", "propulsion.fuel_mass_dot_kg_s"),
+        {"unit": "推力器编号，从 1 开始", "loss_fraction": "损失比例，范围 0 到 1"},
     ),
     "propulsion_thruster_ignition_failure": _contract(
         "propulsion_thruster_ignition_failure", "fault", "推进器点火失败", "propulsion",

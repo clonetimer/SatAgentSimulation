@@ -13,8 +13,9 @@ from . import interactive_enabled
 from .clock import PaceObservation, SoftRealtimeClock
 from .command_catalog import CommandCatalog, CommandValidationError
 from .command_mailbox import DeterministicCommandMailbox
-from .models import CommandAck, CommandState, InteractiveSessionSpec, SessionEvent, SessionSnapshot, SessionState, Telecommand
+from .models import CommandAck, CommandState, InteractiveSessionSpec, SessionEvent, SessionSnapshot, SessionState, Telecommand, utc_now
 from .runtime import PersistentSimulationRuntime
+from .sealed_session import SealedSession, SessionStreams
 from .state_machine import InvalidSessionTransition, SessionStateMachine
 from .telemetry_bus import TelemetryBus
 from .workspace import SessionWorkspace, WorkspaceInspection
@@ -29,7 +30,7 @@ class _ControlRequest:
     error: BaseException | None = None
 
 
-class InteractiveSession:
+class InteractiveSession(SessionStreams):
     """Own a runtime on one worker thread; callers only submit controls."""
 
     def __init__(
@@ -93,18 +94,8 @@ class InteractiveSession:
         self._runtime_summary: dict[str, Any] = {}
         self._terminal_error: str | None = None
         self._archive_status = "NOT_READY" if workspace is not None else "NOT_CONFIGURED"
+        self._sealed_at: str | None = None
         self._archive_error: str | None = None
-        outputs = spec.task_spec.get("outputs") if isinstance(spec.task_spec, dict) else None
-        raw_streams = outputs.get("telemetry_streams", ()) if isinstance(outputs, dict) else ()
-        self._telemetry_stream_specs: tuple[tuple[str, float, tuple[str, ...]], ...] = tuple(
-            (
-                str(item["stream_id"]),
-                float(item["sample_s"]),
-                tuple(str(field) for field in item["fields"]),
-            )
-            for item in raw_streams
-            if isinstance(item, dict) and item.get("stream_id") and float(item.get("sample_s", 0.0)) > 0.0 and item.get("fields")
-        )
         # Native recorder timestamps can fall between requested stream
         # boundaries.  Continuous streams publish the first real sample at
         # or after each due time, never synthetic/interpolated values.
@@ -145,6 +136,7 @@ class InteractiveSession:
             paced=self.spec.paced,
             worker_alive=self._thread.is_alive(),
             archive_status=self._archive_status,
+            updated_at=self._sealed_at or utc_now(),
             archive_error=self._archive_error,
             terminal_error=self._terminal_error,
             pace_observation_count=self._pace_observation_count,
@@ -269,16 +261,6 @@ class InteractiveSession:
     def session_events(self, after_sequence: int = -1) -> tuple[SessionEvent, ...]:
         with self._event_lock:
             return tuple(event for event in self._events if event.sequence > after_sequence)
-
-    @property
-    def allowed_telemetry_streams(self) -> tuple[str, ...]:
-        return tuple(item[0] for item in self._telemetry_stream_specs)
-
-    @property
-    def telemetry_catalog(self) -> tuple[dict[str, Any], ...]:
-        """Configured stream contracts, with no worker state or execution side effects."""
-        return tuple({"stream_id": stream_id, "sample_s": sample_s, "fields": fields}
-                     for stream_id, sample_s, fields in self._telemetry_stream_specs)
 
     def submit_command(self, command: Telecommand) -> CommandAck:
         if not isinstance(command, Telecommand):
@@ -568,7 +550,8 @@ class InteractiveSession:
                 self._workspace.finalize_telemetry()
                 if self.state is SessionState.COMPLETED:
                     from .evidence import seal_interactive_workspace
-                    seal_interactive_workspace(self._workspace.path)
+                    integrity = seal_interactive_workspace(self._workspace.path)
+                    self._sealed_at = integrity["manifest"]["sealed_at"]
                     self._archive_status = "SEALED"
                 else:
                     self._archive_status = "NOT_APPLICABLE"
@@ -613,18 +596,23 @@ class InteractiveSessionManager:
         self.enabled = interactive_enabled() if enabled is None else enabled
         self.max_sessions = max_sessions
         self._sessions: dict[str, InteractiveSession] = {}
+        self._archives: dict[str, SealedSession] = {}
         self._lock = threading.Lock()
         self.workspace_root = Path(workspace_root).resolve() if workspace_root is not None else None
         self.interrupted_workspaces: tuple[WorkspaceInspection, ...] = ()
         if self.enabled and self.workspace_root is not None:
             self.workspace_root.mkdir(parents=True, exist_ok=True)
             self.interrupted_workspaces = SessionWorkspace.mark_unfinished_interrupted(self.workspace_root)
+            for inspection in self.interrupted_workspaces:
+                archive = SealedSession.open(self.workspace_root, inspection)
+                if archive is not None:
+                    self._archives[inspection.session_id] = archive
 
     def create(self, spec: InteractiveSessionSpec, runtime: PersistentSimulationRuntime, *, end_time_s: float | None) -> InteractiveSession:
         if not self.enabled:
             raise InteractiveFeatureDisabled("interactive simulation is disabled")
         with self._lock:
-            if spec.session_id in self._sessions:
+            if spec.session_id in self._sessions or (self.workspace_root and (self.workspace_root / spec.session_id).exists()):
                 raise ValueError("session_id already exists")
             active = sum(1 for session in self._sessions.values() if session.state not in {SessionState.COMPLETED, SessionState.FAILED, SessionState.ABORTED, SessionState.INTERRUPTED})
             if active >= self.max_sessions:
@@ -641,6 +629,15 @@ class InteractiveSessionManager:
             except KeyError as exc:
                 raise KeyError(f"unknown interactive session: {session_id}") from exc
 
+    def archive(self, session_id: str) -> SealedSession | None:
+        with self._lock:
+            return self._archives.get(session_id)
+
+    def readable_sessions(self) -> tuple[InteractiveSession | SealedSession, ...]:
+        with self._lock:
+            archived = sorted(self._archives.values(), key=lambda session: session.snapshot().updated_at)
+            return (*archived, *self._sessions.values())
+
     def snapshots(self) -> tuple[SessionSnapshot, ...]:
         with self._lock:
             sessions = tuple(self._sessions.values())
@@ -649,10 +646,22 @@ class InteractiveSessionManager:
     def reap_terminal(self) -> tuple[str, ...]:
         terminal = {SessionState.COMPLETED, SessionState.FAILED, SessionState.ABORTED, SessionState.INTERRUPTED}
         with self._lock:
-            removed = tuple(sorted(session_id for session_id, session in self._sessions.items() if session.state in terminal and not session.snapshot().worker_alive))
-            for session_id in removed:
-                del self._sessions[session_id]
-        return removed
+            candidates = [(key, session) for key, session in self._sessions.items()
+                          if session.state in terminal and not session.snapshot().worker_alive]
+        removed = []
+        for session_id, session in candidates:
+            # Verifying a long continuous journal must not block other live sessions.
+            archive = None
+            if self.workspace_root and session.snapshot().archive_status == "SEALED":
+                inspection = SessionWorkspace.inspect(self.workspace_root / session_id)
+                archive = SealedSession.open(self.workspace_root, inspection)
+            with self._lock:
+                if self._sessions.get(session_id) is session:
+                    del self._sessions[session_id]
+                    if archive is not None:
+                        self._archives[session_id] = archive
+                    removed.append(session_id)
+        return tuple(sorted(removed))
 
     def shutdown(self, timeout_s: float = 5.0) -> None:
         with self._lock:

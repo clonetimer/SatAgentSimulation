@@ -16,6 +16,7 @@ import json
 import math
 from dataclasses import dataclass, asdict
 from pathlib import Path
+from typing import Callable
 
 from Basilisk.architecture import messaging, sysModel
 from Basilisk.utilities import SimulationBaseClass, macros
@@ -565,6 +566,11 @@ class _ThermalPowerSampler(sysModel.SysModel):
             self.bridge._read_power(index, int(CurrentSimNanos))
             for index in range(self.input_count)
         ]
+        # Some assemblies publish requested electrical loads even when the
+        # bus cannot serve them. Only supplied loads may deposit heat.
+        available = self.bridge.load_power_available
+        if available is not None and not available():
+            self.held_power_w = [0.0] * self.input_count
         self.sample_count += 1
 
 
@@ -603,6 +609,7 @@ class ThermalPowerBridge(sysModel.SysModel):
         self.input_error_count = 0
         self.read_errors: list[str] = []
         self.power_sampler: _ThermalPowerSampler | None = None
+        self.load_power_available: Callable[[], bool] | None = None
         self._sampled_consumed_energy_j: list[float] = []
 
     def add_power_input(self, power_msg, efficiency_factor: float = 1.0, *, source_label: str = "") -> None:

@@ -11,6 +11,14 @@ from sat_sim.validation_outcome import ValidationResult, evaluate_validation_out
 
 ADCS_ID = "subsystem.adcs_unified_native.v1"
 WHOLE_ID = "whole_spacecraft.unified_native.v1"
+EPS_ID = "subsystem.eps.unified_native.v1"
+PROPULSION_ID = "subsystem.propulsion.unified_native.v1"
+INSTALLED_ADCS = {
+    "adcs_cmg_gimbal_stuck", "adcs_cmg_rate_loss", "adcs_mtb_coil_open",
+    "adcs_mtb_coil_short", "adcs_mtb_capacity_loss", "adcs_imu_unit_loss",
+    "adcs_star_unit_dropout",
+}
+INSTALLED_PROPULSION = {"propulsion_thruster_valve_stuck_closed", "propulsion_thruster_thrust_loss"}
 
 
 def _spec(
@@ -28,7 +36,11 @@ def _spec(
         get_effect_evidence_profile(capability_id, str(event["effect"])).evidence_fields  # type: ignore[union-attr]
     )
     # Templated evidence fields are runtime-only bindings; use wildcard fields in requested QoI.
-    outputs = [field.replace("{wheel_index}", "*") for field in outputs if not field.startswith("label.")]
+    slot = str(event["parameters"]["unit"] - 1) if capability_id == PROPULSION_ID else "*"
+    outputs = [
+        field.replace("{wheel_index}", "*").replace("{unit_index}", slot).replace("{unit_axis}", "*")
+        for field in outputs if not field.startswith("label.")
+    ]
     spec = {
         "schema_version": "1.0.0",
         "task": {"id": f"formal_{event['effect']}", "name": "formal effect evidence"},
@@ -79,11 +91,13 @@ def test_unified_effect_contracts_are_declared_and_registered() -> None:
     clear_capability_cache()
     expected = {
         ADCS_ID: {
+            *INSTALLED_ADCS,
             "adcs_rw_jamming", "adcs_rw_motor_failure", "adcs_rw_torque_authority_loss",
             "gyro_bias_step", "gyro_noise_increase", "rw_friction_degradation",
             "adcs_reaction_wheel_speed_limit",
         },
         WHOLE_ID: {
+            *INSTALLED_ADCS, *INSTALLED_PROPULSION, "eps_branch_trip",
             "adcs_star_tracker_dropout",
             "payload_instrument_off", "comm_data_downlink_link_loss",
             "eps_battery_capacity_loss", "solar_panel_efficiency_loss",
@@ -93,7 +107,9 @@ def test_unified_effect_contracts_are_declared_and_registered() -> None:
             "adcs_reaction_wheel_speed_limit",
             "propulsion_thruster_ignition_failure", "propulsion_burn_impulse_loss",
         },
-        "subsystem.eps.unified_native.v1": {
+        PROPULSION_ID: INSTALLED_PROPULSION,
+        EPS_ID: {
+            "eps_branch_trip",
             "generation_storage_distribution_failure", "energy_margin_degradation",
         },
         "subsystem.comm_data.unified_native.v1": {
@@ -109,6 +125,8 @@ def test_unified_effect_contracts_are_declared_and_registered() -> None:
             assert profile is not None
             assert profile.classification == EffectEvidenceClassification.VERIFIED_NATIVE_EFFECT
             assert profile.assertions
+            if effect_id in INSTALLED_ADCS | INSTALLED_PROPULSION | {"eps_branch_trip"}:
+                assert set(effects[effect_id].evidence_fields) == set(profile.evidence_fields)
             if capability_id in {
                 WHOLE_ID, "subsystem.eps.unified_native.v1", "subsystem.comm_data.unified_native.v1",
             }:
@@ -118,6 +136,52 @@ def test_unified_effect_contracts_are_declared_and_registered() -> None:
                 assert set(declared_fields) == set(profile.evidence_fields)
                 if capability_id == WHOLE_ID:
                     assert set(effects[effect_id].evidence_fields) == set(profile.evidence_fields)
+
+
+@pytest.mark.parametrize(
+    ("subsystem", "effect", "parameters", "values", "signal"),
+    [
+        (ADCS_ID, "adcs_imu_unit_loss", {"unit": 2}, {"installed_imus": 2}, "adcs.sensor_route.imu.used_mask"),
+        (ADCS_ID, "adcs_star_unit_dropout", {"unit": 2}, {"installed_star_trackers": 2}, "adcs.sensor_route.star.used_mask"),
+        (ADCS_ID, "adcs_cmg_gimbal_stuck", {"unit": 3}, {"active_attitude_actuator": "cmg_pyramid"}, "adcs.cmg.gimbal_rate_rad_s_2"),
+        (ADCS_ID, "adcs_cmg_rate_loss", {"unit": 3, "remaining_ratio": .4},
+         {"active_attitude_actuator": "cmg_pyramid"}, "adcs.cmg.drive_limit_rad_s_2"),
+        (ADCS_ID, "adcs_mtb_coil_open", {"unit": 2}, {"active_attitude_actuator": "magnetic_bars"}, "adcs.magnetic_bars.dipole_am2_y"),
+        (ADCS_ID, "adcs_mtb_coil_short", {"unit": 2, "remaining_ratio": .25},
+         {"active_attitude_actuator": "magnetic_bars"}, "adcs.magnetic_bars.drive_limit_am2_1"),
+        (ADCS_ID, "adcs_mtb_capacity_loss", {"unit": 2, "remaining_ratio": .65},
+         {"active_attitude_actuator": "magnetic_bars"}, "adcs.magnetic_bars.drive_limit_am2_1"),
+        (EPS_ID, "eps_branch_trip", {"branch": "comm"}, {}, "eps.pdu.comm_delivered_power_w"),
+        (PROPULSION_ID, "propulsion_thruster_valve_stuck_closed", {"unit": 2}, {}, "propulsion.thruster_available_ratio_1"),
+        (PROPULSION_ID, "propulsion_thruster_valve_stuck_closed", {"unit": 1}, {"propulsion_thruster_count": 1}, "propulsion.thruster_available_ratio_0"),
+        (PROPULSION_ID, "propulsion_thruster_thrust_loss", {"unit": 2, "loss_fraction": .45}, {}, "propulsion.thruster_available_ratio_1"),
+    ],
+)
+@pytest.mark.parametrize("whole", [False, True])
+def test_installed_effect_needs_selected_physical_response(subsystem, effect, parameters, values, signal, whole):
+    cap = WHOLE_ID if whole else subsystem
+    category = get_effect_evidence_profile(cap, effect).kind
+    target = "whole_spacecraft" if whole else subsystem.split(".")[1]
+    if whole and subsystem == PROPULSION_ID:
+        values = dict(values, propulsion_enabled=True, propulsion_burn_start_s=2., propulsion_burn_on_time_s=9.)
+    event = _event(effect, target=target, **parameters)
+    spec = _spec(cap, category=category, event=event, values=values)
+    planning = plan_task_spec(spec)
+    assert planning.ok, [issue.to_dict() for issue in planning.validation.issues]
+    result = get_adapter_for_capability(cap).run(spec)
+
+    def evaluate(rows):
+        outcome = evaluate_validation_outcome(
+            spec=spec, resolved=planning.resolved_spec, summary=result.summary, trace_rows=rows,
+        )
+        (evidence,) = outcome.injection_evidence
+        assert evidence.delivery_result == ValidationResult.PASS, evidence
+        return evidence.effect_result
+
+    assert evaluate(result.trace_rows) == ValidationResult.PASS
+    # Corrupt just the physical signal, leaving all event IDs and labels intact.
+    damaged = [dict(row, **{signal: 3}) for row in result.trace_rows]
+    assert evaluate(damaged) == ValidationResult.FAIL
 
 
 @pytest.mark.parametrize(

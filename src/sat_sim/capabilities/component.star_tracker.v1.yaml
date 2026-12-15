@@ -37,7 +37,7 @@ parameters:
     default: project_reference
     description: Explicit engine. basilisk_native uses official Basilisk StarTracker attitude measurement from prescribed SCStates truth, with optional timed capture and prescribed Sun exclusion; nominal only, identity mounting, no optical star catalog/FOV/occultation or drift-rate modifier.
   true_sigma_bn: {type: "array[number]", unit: MRP, required: false, default: [0.1, 0.0, 0.0]}
-  star_tracker_noise_std_arcsec: {type: number, label: 星敏姿态噪声标准差, unit: arcsec, default: 0.0, required: false, min: 0.0, max: 0.0}
+  star_tracker_noise_std_arcsec: {type: number, label: 星敏姿态噪声标准差, unit: arcsec, default: 0.0, required: false, min: 0.0, max: 3600.0, input_hint: 逐轴角噪声标准差。项目参考模型按仿真随机种子生成独立白噪声。}
   drift_rate_mrp_s: {type: "array[number]", unit: MRP/s, required: false, default: [0.0, 0.0, 0.0]}
   max_drift_norm: {type: number, unit: MRP, required: false, default: 1.0, min: 0.0}
 simulation_parameters:
@@ -91,7 +91,9 @@ source_binding:
   uses_legacy_runner: false
   basilisk_required: false
 fidelity_level: basic
-known_physics_limits: [Deterministic drift model; no optical scene or star-catalog simulation.]
+known_physics_limits:
+  - Reference sensor uses seeded isotropic small-angle noise and bounded MRP drift. No optical scene or star catalog.
+  - Centroid degradation scales angular noise relative to nominal. A noiseless fixture uses a 1 arcsec growth reference.
 lifecycle:
   status: active
   replacement: null

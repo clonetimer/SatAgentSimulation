@@ -177,8 +177,8 @@ class EpsBasicAdapter:
         )
         solar_state = SolarPanelState(self._unit3(params.get("solar_initial_normal_b", params.get("panel_normal_b", (1.0, 0.0, 0.0)))))
         solar_tracking = bool(params.get("enable_solar_tracking", params.get("enable_tracking", False)))
-        nominal_solar_efficiency = max(1e-12, float(params.get("solar_array_efficiency", 1.0)))
-        solar_degradation_ratio = max(0.0, min(1.0, float(solar_config.efficiency) / nominal_solar_efficiency))
+        # Keep this health indicator independent of eclipse and incidence angle.
+        solar_degradation_ratio = solar_deg.power_ratio if solar_deg is not None else 1.0
         pdu_efficiency = max(0.0, min(1.0, float(params.get("pdu_efficiency", 0.97)) * (1.0 - pdu_eff_loss_pct / 100.0)))
         pdu_bus_max_w = max(0.0, float(params.get("pdu_bus_max_w", 90.0)))
         pdu_config = build_nominal_pdu_config(bus_max_w=pdu_bus_max_w, shed_order=tuple(str(x) for x in params.get("shed_order", ["payload", "comm", "heater", "adcs"])))

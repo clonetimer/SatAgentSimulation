@@ -17,6 +17,7 @@ from typing import Any, Iterable
 SCHEMA_VERSION = "sat-sim.power-authority-inventory.v1"
 
 _PROJECT_AUTHORITIES = frozenset({
+    "whole_spacecraft._battery_contactor.BatteryContactor",
     "subsystems.thermal.thermal_network.ThermalHeater",
     "components.thermal_node.basilisk_scheduled.ThermalNodeScheduledSysModel",
 })
@@ -293,7 +294,7 @@ def build_power_authority_inventory(
         if _class_name(model) in _PROJECT_AUTHORITIES:
             electrical_message = getattr(model, "electricalPowerOutMsg", None)
             if electrical_message is None or _identity(message) != _identity(electrical_message):
-                error("NON_ELECTRICAL_OUTPUT", model, binding.output_attr, "project heater electrical authority must be its actual electricalPowerOutMsg")
+                error("NON_ELECTRICAL_OUTPUT", model, binding.output_attr, "project electrical authority must be its actual electricalPowerOutMsg")
                 return
         key = (_identity(model), _identity(message))
         if key not in entries:

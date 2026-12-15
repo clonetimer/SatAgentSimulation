@@ -50,6 +50,32 @@ def _fault_field_schema(field):
     return {"type": kind, **limits}
 
 
+def register_sampled_degradation(runtime, event, kind):
+    if runtime.samples is None or kind != "degradation":
+        raise ValueError("当前会话无法注入该退化")
+    start, end = event["start_s"], event["end_s"]
+    if end - start + 1e-10 < max(runtime.period, getattr(runtime, "measurement_period", 0.)):
+        raise ValueError("退化持续时间须覆盖一次遥测采样和设备测量")
+    raw = {**event, "degradation_type": event["effect"], "degradation_id": event["id"]}
+    spec = runtime.spec
+    checked = {
+        **spec, "target": {**spec["target"], "mode": kind},
+        "modifiers": {}, "events": {}, "degradations": [raw],
+    }
+    errors = [issue.message for issue in runtime.adapter.validate(checked) if issue.severity == "error"]
+    if errors:
+        raise ValueError(", ".join(errors))
+    parsed = runtime_effects(checked, kind)
+    runtime.live_degradations["raw"].append(raw)
+    runtime.live_degradations["parsed"].extend(parsed)
+
+
+def prune_sampled_events(events, cutoff):
+    # Keep both lists in place. Model iterators retain references to the lists.
+    events["raw"][:] = [e for e in events["raw"] if e["end_s"] >= cutoff]
+    events["parsed"][:] = [e for e in events["parsed"] if e.end_time_s >= cutoff]
+
+
 class SampledComponentRuntime:
     def __init__(self, capability_id, task, values, duration, period, continuous):
         self.adapter = SAMPLED_ADAPTERS[capability_id]()
@@ -59,10 +85,12 @@ class SampledComponentRuntime:
         if values.get("physics_backend", "project_reference") != "project_reference":
             raise ValueError("实时模式仅支持当前单机的项目参考模型")
         level = capability_id.split(".")[0]
+        simulation = task.get("simulation") or {}
+        self.step_s = float((simulation.get("solver") or {}).get("step_s") or simulation.get("step_s") or period)
         self.spec = {
             **task, "task_type": level, "capability_id": capability_id,
             "target": {"level": level, "name": self.adapter.target_name, **task.get("target", {})},
-            "parameters": values, "simulation": {"duration_s": duration, "sample_s": period},
+            "parameters": values, "simulation": {**simulation, "duration_s": duration, "sample_s": period},
         }
         errors = [issue.message for issue in self.adapter.validate(self.spec) if issue.severity == "error"]
         if errors:
@@ -74,7 +102,7 @@ class SampledComponentRuntime:
         self.pending = ()
         self.samples = None
         self.live_faults = {"raw": [], "parsed": []}
-        self.preset_faults = runtime_effects(self.spec, "fault")
+        self.live_degradations = {"raw": [], "parsed": []}
         self.measurement_period = period
         self.measurement_delay = 0.0
         if isinstance(self.adapter, models.ImuAdapter):
@@ -85,11 +113,20 @@ class SampledComponentRuntime:
             if timing is not None:
                 self.measurement_period, _, self.measurement_delay = timing
 
+    def _sample_time(self, index):
+        time_s = round(index * self.period, 12)
+        if self.duration is None:
+            return time_s
+        if index > 0 and (index - 1) * self.period >= self.duration - 1e-10:
+            return math.inf
+        return min(time_s, self.duration)
+
     def prepare(self):
         # Step profiles hold their last value after the last supplied command.
         length = max((len(v) for v in self.spec["parameters"].values() if isinstance(v, list)), default=1)
-        times = (round(i * self.period, 12) for i in count(self.index))
-        spec = {**self.spec, "_sampled_live_faults": self.live_faults}
+        times = (self._sample_time(i) for i in count(self.index))
+        spec = {**self.spec, "_sampled_live_faults": self.live_faults,
+                "_sampled_live_degradations": self.live_degradations}
         self.samples = self.adapter.iter_samples(spec, max(1, length), times)
 
     def advance_to(self, stop_time_s):
@@ -98,29 +135,16 @@ class SampledComponentRuntime:
         ):
             raise ValueError("invalid sample runtime advance")
         rows = []
-        while self.index * self.period <= stop_time_s + 1e-10:
-            row = next(self.samples)
-            if row.get("label.fault_active"):
-                time_s = row["time_s"]
-                # A sensor may publish an earlier measurement after its transport delay.
-                measurement_s = row.get("adcs.imu.measurement_time_s")
-                if measurement_s is None:
-                    measurement_s = time_s - (row.get("adcs.star_tracker.measurement_age_s") or 0.0)
-                row["event.active_fault_ids"] = [
-                    event.event_id for event in self.preset_faults if event.event_id and event.active_at(measurement_s)
-                ] + [
-                    event["fault_id"] for event in self.live_faults["raw"]
-                    if event["start_s"] <= measurement_s <= event["end_s"]
-                ]
-            else:
-                row["event.active_fault_ids"] = []
-            rows.append(row)
+        while self._sample_time(self.index) <= stop_time_s + 1e-10:
+            # Fault identity is supplied by the component at its own measurement
+            # or exposure time, which may differ from this publication time.
+            rows.append(next(self.samples))
             self.index += 1
         self.current_time_s = stop_time_s
         # Retain a finite tail for buffered sensor samples and interval splitting.
-        cutoff = stop_time_s - self.measurement_delay - self.measurement_period - self.period
-        self.live_faults["raw"][:] = [event for event in self.live_faults["raw"] if event["end_s"] >= cutoff]
-        self.live_faults["parsed"][:] = [effect for effect in self.live_faults["parsed"] if effect.end_time_s >= cutoff]
+        cutoff = stop_time_s - self.measurement_delay - self.measurement_period - max(self.period, self.step_s)
+        prune_sampled_events(self.live_faults, cutoff)
+        prune_sampled_events(self.live_degradations, cutoff)
         self.pending = tuple(rows)
         return self.pending
 
@@ -128,7 +152,13 @@ class SampledComponentRuntime:
         rows, self.pending = self.pending, ()
         return rows
 
+    def inject_event(self, event, kind):
+        register_sampled_degradation(self, event, kind)
+
     def apply_command(self, command):
+        if command.operation == "session.event.inject":
+            from .event_commands import apply_runtime_event
+            return apply_runtime_event(self, command)
         if self.samples is None or command.operation != sampled_fault_target(self.capability_id) + ".temporary.fault.inject":
             raise ValueError("本次实时会话不支持此指令")
         request = command.parameters

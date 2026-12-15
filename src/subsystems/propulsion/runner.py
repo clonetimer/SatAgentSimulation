@@ -103,7 +103,7 @@ def propulsion_recorder_rows(ctx):
             if hasattr(thr_rec, "thrustForce_B"):
                 thrust_force_b_x = float(thr_rec.thrustForce_B[i][0])
             if hasattr(thr_rec, "thrustFactor"):
-                thrust_factor = float(thr_rec.thrustFactor[i])
+                thrust_factor = float(thr_rec.thrustFactor[i]) if thrust_force > 0 else 0.0
         rows.append(
             PropulsionBasiliskTraceRow(
                 time_s=t_s,
@@ -131,6 +131,7 @@ def run_propulsion_basilisk_scenario(
     propulsion_config=None,
     native_config: PropulsionBasiliskConfig | None = None,
     *,
+    thruster_events=(),
     fault_event_specs: tuple[dict[str, Any], ...] = (),
     degradation_update_specs: tuple[dict[str, Any], ...] = (),
     return_context: bool = False,
@@ -138,6 +139,10 @@ def run_propulsion_basilisk_scenario(
     """Execute a focused Basilisk propulsion scenario."""
 
     ctx = build_propulsion_basilisk_sim(propulsion_config=propulsion_config, native_config=native_config)
+    if thruster_events:
+        from sat_sim.bsk_engine.installed_thrusters import attach_thruster_effects
+
+        attach_thruster_effects(ctx, thruster_events)
     ncfg = ctx.config
     from Basilisk.utilities import macros
 

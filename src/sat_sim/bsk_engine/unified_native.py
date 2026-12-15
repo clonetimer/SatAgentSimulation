@@ -27,12 +27,36 @@ from integration.resource_feedback import (
 )
 
 from .event_manager import parse_bsk_events
+from .installed_thrusters import THRUSTER_EFFECTS, make_thruster_effects, validate_thruster_event
+from .installed_drives import BAR_EFFECTS, CMG_EFFECTS, DRIVE_EFFECTS, validate_drive_event
 from .types import BSKEventSpec
 
 ADCS_UNIFIED_CAPABILITY_ID = "subsystem.adcs_unified_native.v1"
 WHOLE_UNIFIED_CAPABILITY_ID = "whole_spacecraft.unified_native.v1"
 
+SENSOR_UNIT_EFFECTS = {
+    "adcs_imu_unit_loss": ("installed_imus", "惯性测量单元"),
+    "adcs_star_unit_dropout": ("installed_star_trackers", "星敏感器"),
+}
+
+
+def validate_sensor_event(event: BSKEventSpec, values: Mapping[str, Any]) -> None:
+    if event.effect not in SENSOR_UNIT_EFFECTS:
+        return
+    key, name = SENSOR_UNIT_EFFECTS[event.effect]
+    count = values.get(key, 1)
+    unit = event.parameters.get("unit")
+    if event.category != "fault":
+        raise ValueError(f"{name}信号中断须作为故障注入")
+    if type(count) is not int or count not in (1, 2):
+        raise ValueError(f"{name}装机数量无效或未装机")
+    if type(unit) is not int or not 1 <= unit <= count:
+        raise ValueError(f"{name}编号须为 1 至 {count} 的整数，超出装机范围")
+
+
 ADCS_NATIVE_EVENT_EFFECTS = {
+    *SENSOR_UNIT_EFFECTS,
+    *DRIVE_EFFECTS,
     "rw_jamming", "adcs_rw_jamming", "rw_motor_failure", "adcs_rw_motor_failure",
     "gyro_bias_step", "gyro_noise_increase", "rw_friction_degradation", "adcs_rw_torque_authority_loss",
     "reaction_wheel_speed_limit", "adcs_reaction_wheel_speed_limit",
@@ -48,8 +72,9 @@ ADCS_NATIVE_EVENT_EFFECTS = {
     "adcs_sensor_failure", "adcs_control_loop_failure", "adcs_actuator_failure",
 }
 WHOLE_NATIVE_EVENT_EFFECTS = ADCS_NATIVE_EVENT_EFFECTS | {
+    *THRUSTER_EFFECTS,
     "payload_instrument_off", "comm_data_downlink_link_loss",
-    "eps_battery_capacity_loss", "thermal_radiator_rejection_loss",
+    "eps_battery_capacity_loss", "eps_branch_trip", "thermal_radiator_rejection_loss",
     "solar_panel_efficiency_loss", "power_safe_mode_threshold",
     "propulsion_thruster_ignition_failure", "propulsion_burn_impulse_loss",
 }
@@ -63,6 +88,17 @@ RW_COMMAND_EVENT_EFFECTS = {
     "adcs_reaction_wheel_speed_limit",
     "adcs_actuator_failure", "adcs_control_loop_failure",
 }
+
+
+def validate_branch_trip(event: BSKEventSpec) -> None:
+    if event.effect != "eps_branch_trip":
+        return
+    from components.pdu.recovery import BRANCHES
+
+    # The unified graph always installs the wheel drives, instrument,
+    # transmitter and heater loops. An idle device still has a trip-able feed.
+    if event.parameters.get("branch") not in BRANCHES:
+        raise ValueError("跳闸支路须为姿控、加热器、通信或载荷")
 
 
 def _validate_wheel_target(event: BSKEventSpec, wheel_count: int) -> None:
@@ -729,6 +765,7 @@ def _overlay_pdu_decisions(rows, pdu):
         index = bisect_right(decisions, t + 0.5e-9, key=attrgetter("time_s")) - 1
         if index >= 0 and abs(decisions[index].time_s - t) <= 0.5e-9:
             item = decisions[index]
+            row["eps.pdu_shed_reason"] = item.shed_reason
             row["eps.pdu_charge_recovery_required"] = int("charge_recovery_required" in item.shed_reason.split("|"))
 
 
@@ -908,6 +945,8 @@ def _build_unified_rows(
         if propulsion_initial_mass_kg is None:
             raise RuntimeError("NATIVE_PROPULSION_INITIAL_FUEL_MASS_UNAVAILABLE")
         pressure_config = installed_tank_config(cfg.values, float(cfg.values.get("propulsion_tank_capacity_kg", 2.0)))
+        from subsystems.propulsion.builder import installed_thruster_geometry
+        nominal_ratings = installed_thruster_geometry(cfg.values).thrust_n
     rows: list[dict[str, Any]] = []
     times = recorder_map["state"].times()
     eclipse_input = recorder_map.get("eclipse_spacecraft_input")
@@ -1112,7 +1151,10 @@ def _build_unified_rows(
             for unit in range(4):
                 row[f"adcs.cmg.gimbal_angle_rad_{unit}"] = float(motion.gimbalAngles[index][unit])
                 row[f"adcs.cmg.gimbal_rate_rad_s_{unit}"] = float(motion.gimbalRates[index][unit])
+                row[f"adcs.cmg.fault_active_{unit}"] = False
+                row[f"adcs.cmg.degradation_active_{unit}"] = False
                 row[f"adcs.cmg.drive_limit_rad_s_{unit}"] = float(recorder_map["cmg_drive_limit"].gimbalRates[index][unit])
+                row[f"adcs.cmg.commanded_limit_rad_s_{unit}"] = float(recorder_map["cmg_commanded_limit"].gimbalRates[index][unit])
                 row[f"adcs.cmg.home_status_{unit}"] = int(recorder_map[f"cmg_home_{unit}"].deviceStatus[index])
             for axis, value in zip("xyz", recorder_map["cmg_torque"].torqueRequestBody[index]):
                 row[f"adcs.cmg.body_torque_nm_{axis}"] = float(value)
@@ -1131,8 +1173,12 @@ def _build_unified_rows(
             prefix = "adcs.sensor_route." + kind + "."
             row.update({prefix + key: value for key, value in (
                 ("count", cfg.values.get(count_key, 1)), ("enabled_mask", status & 3),
-                ("used_mask", (status >> 2) & 3), ("preferred", status >> 4),
+                ("used_mask", (status >> 2) & 3), ("preferred", (status >> 4) & 3),
             )})
+            if kind in ("imu", "star"):
+                row[prefix + "fault_mask"] = (status >> 6) & 3
+                for unit in range(1, row[prefix + "count"] + 1):
+                    row[prefix + f"fault_active_{unit}"] = bool(row[prefix + "fault_mask"] & (1 << (unit - 1)))
         for axis, field in zip("xyz", recorder_map["sensor_route_mag_field"].tam_S[index]):
             row["adcs.sensor_route.mag.field_body_tesla_" + axis] = float(field)
         for name in ("enabled", "active"):
@@ -1146,6 +1192,9 @@ def _build_unified_rows(
                 row[f"adcs.magnetic_bars.dipole_am2_{axis}"] = float(dipole)
             for unit, limit in enumerate(recorder_map["bar_drive_limit"].mtbDipoleCmds[index][:3]):
                 row[f"adcs.magnetic_bars.drive_limit_am2_{unit}"] = float(limit)
+                row[f"adcs.magnetic_bars.commanded_limit_am2_{unit}"] = float(recorder_map["bar_commanded_limit"].mtbDipoleCmds[index][unit])
+                row[f"adcs.magnetic_bars.fault_active_{unit}"] = False
+                row[f"adcs.magnetic_bars.degradation_active_{unit}"] = False
         if "srp_force" in recorder_map:
             srp_n = np.asarray(recorder_map["srp_force"].forceExternal_N[index], dtype=float).reshape(3)
             sun_n = np.asarray(recorder_map["sun_ephemeris"].PositionVector[index], dtype=float).reshape(3)
@@ -1279,6 +1328,18 @@ def _build_unified_rows(
             event.event_id for event in cfg.events
             if event.category == "fault" and event.active_at(row["time_s"])
         ]
+        row["event.active_degradation_ids"] = [
+            event.event_id for event in cfg.events
+            if event.category == "degradation" and event.active_at(row["time_s"])
+        ]
+        row["event.active_constraint_ids"] = [
+            event.event_id for event in cfg.events
+            if event.category == "constraint" and event.active_at(row["time_s"])
+        ]
+        for event in cfg.events:
+            if event.effect in DRIVE_EFFECTS and event.active_at(row["time_s"]):
+                prefix = "adcs.cmg" if event.effect in CMG_EFFECTS else "adcs.magnetic_bars"
+                row[f"{prefix}.{event.category}_active_{event.parameters['unit'] - 1}"] = True
         if not cfg.adcs_only:
             native_tx_antenna = recorder_map["native_tx_antenna"]
             carrier_hz = float(native_tx_antenna.frequency[index])
@@ -1520,6 +1581,8 @@ def _build_unified_rows(
                     branch = key.removeprefix("branch_actual_").split("_", 1)[0]
                     field = f"eps.branch.{branch}_power_w"
                     row[field] += max(0.0, -float(recorder.netPower[index]))
+            for branch in ("adcs", "payload", "comm", "heater"):
+                row.setdefault(f"eps.pdu.{branch}_delivered_power_w", row[f"eps.branch.{branch}_power_w"])
             row["eps.branch.total_power_w"] = max(
                 0.0, float(recorder_map["panel"].netPower[index]) - row["eps.net_power_w"]
             )
@@ -1559,7 +1622,12 @@ def _build_unified_rows(
                 for key in sorted(name for name in recorder_map if name.startswith("propulsion_thruster_")):
                     thruster_rec = recorder_map[key]
                     thrust_forces.append(float(thruster_rec.thrustForce[index]))
-                    factor = float(thruster_rec.thrustFactor[index])
+                    unit_index = len(thrust_forces) - 1
+                    nominal = nominal_ratings[unit_index]
+                    row[f"propulsion.thruster_available_ratio_{unit_index}"] = (
+                        float(thruster_rec.maxThrust[index]) / nominal if nominal else 0.0
+                    )
+                    factor = float(thruster_rec.thrustFactor[index]) if thrust_forces[-1] > 0 else 0.0
                     if pressure_config.unusable_residual_kg:
                         rating = float(thruster_rec.maxThrust[index])
                         factor = float(thruster_rec.thrustForce[index]) / rating if rating > 0. else 0.
@@ -1765,6 +1833,10 @@ class UnifiedNativeRuntime:
     ) -> None:
         self.config = config
         for event in config.events:
+            validate_thruster_event(event, config.values)
+            validate_sensor_event(event, config.values)
+            validate_drive_event(event, config.values)
+            validate_branch_trip(event)
             if event.effect in RW_COMMAND_EVENT_EFFECTS:
                 axes = _reaction_wheel_axes(str(config.values.get("rw_configuration", "orthogonal_3")))
                 _validate_wheel_target(event, len(axes))
@@ -2710,6 +2782,7 @@ class UnifiedNativeRuntime:
             drive_model = MagneticMomentumUnloader if unloading_installed else MagneticBarController
             bar_drive = drive_model(controller.cmdTorqueOutMsg, mag_outputs[0], magnetometer_dcm_sb,
                                     alignment, limits, lag_s, initial)
+            bar_drive.events = tuple(e for e in cfg.events if e.effect in BAR_EFFECTS)
             add(bar_drive, "magnetic_bar_controller", "basilisk_project_native", 61)
             bars.effector.mtbCmdInMsg.subscribeTo(bar_drive.command)
             bars.effector.magInMsg.subscribeTo(magnetic.envOutMsgs[0])
@@ -2726,6 +2799,7 @@ class UnifiedNativeRuntime:
             )
             add(actuator_router, "primary_actuator_router", "basilisk_project_native", 62)
             cmg = PyramidCmgController(controller.cmdTorqueOutMsg, sc.scStateOutMsg, values, cfg.step_s, actuator_router)
+            cmg.events = tuple(e for e in cfg.events if e.effect in CMG_EFFECTS)
             add(cmg, "project_cmg_steering", "basilisk_project_native", 61)
             effector = extForceTorque.ExtForceTorque()
             effector.cmdTorqueInMsg.subscribeTo(cmg.torque)
@@ -2897,14 +2971,20 @@ class UnifiedNativeRuntime:
                 fallback_initial_soc=float(values.get("initial_soc", 0.62)),
             ))
             pdu.batteryStatusInMsg.subscribeTo(battery.batPowerOutMsg)
+            pdu.events = tuple(event for event in cfg.events if event.effect == "eps_branch_trip")
             pdu.payloadRequestInMsg.subscribeTo(pdu_requests["payload"].deviceCmdOutMsg)
             pdu.adcsRequestInMsg.subscribeTo(pdu_requests["adcs"].deviceCmdOutMsg)
             pdu.commRequestInMsg.subscribeTo(pdu_requests["comm"].deviceCmdOutMsg)
             pdu.heaterRequestInMsg.subscribeTo(pdu_requests["heater"].deviceCmdOutMsg)
             for request_name, request_model in pdu_requests.items():
-                add(request_model, f"project_{request_name}_power_request", "basilisk_project_native", 53)
-            add(pdu, "project_eps_pdu", "basilisk_project_native", 49)
+                add(request_model, f"project_{request_name}_power_request", "basilisk_project_native", 64)
+            # Read the previous battery sample before computing this tick's
+            # actuator commands, so a tripped drive cannot apply powered torque.
+            add(pdu, "project_eps_pdu", "basilisk_project_native", 63)
             connected("battery.batPowerOutMsg", "project_eps_pdu")
+            for drive in [rw_fault, *([cmg] if cmg_installed else []), *([bar_drive] if bars_installed else [])]:
+                drive.powerPermitInMsg.subscribeTo(pdu.adcsStatusOutMsg)
+                connected("project_eps_pdu.adcsStatusOutMsg", drive.ModelTag)
 
             gate = PowerDataModeGate(
                 min_soc=float(values.get("min_operational_soc", 0.20)),
@@ -3202,7 +3282,7 @@ class UnifiedNativeRuntime:
             # Use Basilisk's official ReactionWheelPower module per wheel.
             # Each module reads the actual C++ RWConfigLogMsg (Omega/u_current)
             # emitted by reactionWheelStateEffector after native actuator limits.
-            # Priority 48 runs after PDU status (49) and before recorder sampling.
+            # Priority 48 runs after PDU status and before recorder sampling.
             from Basilisk.simulation import ReactionWheelPower
             adcs_power_nodes = []
             for wheel_index, rw_state_msg in enumerate(rw.rwOutMsgs):
@@ -3367,6 +3447,14 @@ class UnifiedNativeRuntime:
                 sc.addStateEffector(propulsion_graph.fuel_tank)
                 add(propulsion_graph.thruster_effector, "propulsion_thrusters", "basilisk_official_native", 98)
                 add(propulsion_graph.fuel_tank, "propulsion_fuel_tank", "basilisk_official_native", 97)
+                if cfg.execution_controller is not None or any(event.effect in THRUSTER_EFFECTS for event in cfg.events):
+                    effects, restore = make_thruster_effects(propulsion_graph.thruster_effector, cfg.events)
+                    add(effects, effects.ModelTag, "basilisk_project_native", 104)
+                    add(restore, restore.ModelTag, "basilisk_project_native", 96)
+                    whole_modules["thruster_effects"] = effects
+                    whole_modules["thruster_effects_restore"] = restore
+                    connected(effects.ModelTag, "propulsion_thrusters")
+                    connected("propulsion_thrusters", restore.ModelTag)
                 if reserve or cfg.execution_controller is not None:
                     from components.fuel_tank.native_feed import TankFeedLimit, TankFeedRestore
 
@@ -3416,7 +3504,7 @@ class UnifiedNativeRuntime:
                     status_adapter = ThrusterActivityStatusAdapter(
                         f"project_propulsion_activity_status_{thruster_index}",
                         thruster_output_msg=thruster_msg,
-                        require_positive_thrust=bool(reserve),
+                        require_positive_thrust=True,
                     )
                     # Burn-start permission does not abort an issued burn and
                     # must never erase electrical draw from ongoing activity.
@@ -3826,6 +3914,7 @@ class UnifiedNativeRuntime:
         if cmg_installed:
             messages["cmg_motion"] = cmg.motion
             messages["cmg_drive_limit"] = cmg.limit_status
+            messages["cmg_commanded_limit"] = cmg.commanded_limits
             messages.update({f"cmg_home_{i}": status for i, status in enumerate(cmg.home_status)})
             messages["cmg_torque"] = cmg.torque
             messages["primary_actuator_mode"] = actuator_router.mode
@@ -3835,6 +3924,7 @@ class UnifiedNativeRuntime:
             messages["bar_torque"] = bars.effector.mtbOutMsg
             messages["bar_command"] = bar_drive.command
             messages["bar_drive_limit"] = bar_drive.limit_status
+            messages["bar_commanded_limit"] = bar_drive.commanded_limits
         if unloading_installed:
             messages["magnetic_unloading_enabled"] = bar_drive.enabled_status
             messages["magnetic_unloading_active"] = bar_drive.active_status
@@ -4449,57 +4539,84 @@ class UnifiedNativeRuntime:
                 if "installed_radio" in whole_modules:
                     whole_modules["installed_radio"].request_bps = downlink_request
                 whole_modules["native_downlink"].setBitRateRequest(downlink_request)
-            elif operation in {"session.fault.inject", "adcs.temporary.fault.inject"}:
-                if cfg.adcs_only != (operation == "adcs.temporary.fault.inject"):
-                    raise CommandExecutionRejected("故障指令与本次会话的仿真层级不匹配")
-                effect = parameters["effect"]
-                expected = {
-                    "adcs_rw_jamming": {"wheel_index", "brake_torque_nm"},
-                    "adcs_rw_motor_failure": {"wheel_index"},
-                    "adcs_star_tracker_dropout": set(),
-                    "gyro_bias_step": {"bias_step_deg_s"},
-                    "eps_battery_capacity_loss": {"remaining_capacity_ratio"},
-                    "payload_instrument_off": set(),
-                    "comm_data_downlink_link_loss": set(),
-                    "propulsion_thruster_ignition_failure": set(),
-                }
-                if cfg.adcs_only and effect not in {"adcs_rw_jamming", "adcs_rw_motor_failure",
-                                                    "adcs_star_tracker_dropout", "gyro_bias_step"}:
-                    raise CommandExecutionRejected("姿控分系统不支持此故障类型")
-                effect_parameters = {key: value for key, value in parameters.items() if key not in {"effect", "duration_s"}}
-                if effect not in expected or set(effect_parameters) != expected[effect]:
-                    raise CommandExecutionRejected("故障类型与参数不匹配")
-                duration = parameters["duration_s"]
-                start = round(current_time_s + segment_duration_s, 9)
-                end = round(start + duration, 9)
-                if not math.isfinite(duration) or duration + 1e-9 < cfg.step_s:
-                    raise CommandExecutionRejected("持续时间不得小于积分步长")
-                if not cfg.interactive_unbounded and end > cfg.duration_s + 1e-9:
-                    raise CommandExecutionRejected("故障结束时刻超过限时会话时长")
-                if effect == "gyro_bias_step" and not all(math.isfinite(x) for x in effect_parameters["bias_step_deg_s"]):
-                    raise CommandExecutionRejected("陀螺偏置必须是有限数值")
-                event = BSKEventSpec(f"interactive:{command.command_id}", "fault", effect,
-                                     str(command.target), start, end, effect_parameters)
+            elif operation in {"session.event.inject", "session.fault.inject", "adcs.temporary.fault.inject"}:
+                if operation == "session.event.inject":
+                    from sat_sim.interactive.event_commands import compile_event
+
+                    try:
+                        start = round(current_time_s + segment_duration_s, 9)
+                        raw = compile_event(cfg.capability_id, command, start, cfg.step_s,
+                                            None if cfg.interactive_unbounded else cfg.duration_s)
+                        event, = parse_bsk_events({"events": {parameters["kind"] + "s": [raw]}})
+                        validate_drive_event(event, values)
+                        validate_thruster_event(event, values)
+                        validate_sensor_event(event, values)
+                        validate_branch_trip(event)
+                    except ValueError as exc:
+                        raise CommandExecutionRejected(str(exc)) from exc
+                    effect, effect_parameters = event.effect, event.parameters
+                else:
+                    if cfg.adcs_only != (operation == "adcs.temporary.fault.inject"):
+                        raise CommandExecutionRejected("故障指令与本次会话的仿真层级不匹配")
+                    effect = parameters["effect"]
+                    expected = {
+                        "adcs_rw_jamming": {"wheel_index", "brake_torque_nm"},
+                        "adcs_rw_motor_failure": {"wheel_index"},
+                        "adcs_star_tracker_dropout": set(),
+                        "gyro_bias_step": {"bias_step_deg_s"},
+                        "eps_battery_capacity_loss": {"remaining_capacity_ratio"},
+                        "payload_instrument_off": set(),
+                        "comm_data_downlink_link_loss": set(),
+                        "propulsion_thruster_ignition_failure": set(),
+                    }
+                    if cfg.adcs_only and effect not in {"adcs_rw_jamming", "adcs_rw_motor_failure",
+                                                        "adcs_star_tracker_dropout", "gyro_bias_step"}:
+                        raise CommandExecutionRejected("姿控分系统不支持此故障类型")
+                    effect_parameters = {key: value for key, value in parameters.items() if key not in {"effect", "duration_s"}}
+                    if effect not in expected or set(effect_parameters) != expected[effect]:
+                        raise CommandExecutionRejected("故障类型与参数不匹配")
+                    duration = parameters["duration_s"]
+                    start = round(current_time_s + segment_duration_s, 9)
+                    end = round(start + duration, 9)
+                    if not math.isfinite(duration) or duration + 1e-9 < cfg.step_s:
+                        raise CommandExecutionRejected("持续时间不得小于积分步长")
+                    if not cfg.interactive_unbounded and end > cfg.duration_s + 1e-9:
+                        raise CommandExecutionRejected("故障结束时刻超过限时会话时长")
+                    if effect == "gyro_bias_step" and not all(math.isfinite(x) for x in effect_parameters["bias_step_deg_s"]):
+                        raise CommandExecutionRejected("陀螺偏置必须是有限数值")
+                    event = BSKEventSpec(f"interactive:{command.command_id}", "fault", effect,
+                                         str(command.target), start, end, effect_parameters)
                 if "wheel_index" in effect_parameters:
                     try:
                         _validate_wheel_target(event, rw_fault.wheel_count)
                     except ValueError as exc:
                         raise CommandExecutionRejected("目标反作用轮未装机") from exc
                     destination = rw_fault
-                elif effect == "adcs_star_tracker_dropout":
+                elif effect in CMG_EFFECTS:
+                    destination = cmg
+                elif effect in BAR_EFFECTS:
+                    destination = bar_drive
+                elif effect in {"adcs_star_tracker_dropout", "adcs_star_unit_dropout"}:
                     if tracker_count == 0:
                         raise CommandExecutionRejected("当前未装机星敏感器")
                     destination = star_fault
-                elif effect == "gyro_bias_step":
+                elif effect in {"gyro_bias_step", "gyro_noise_increase", "adcs_imu_unit_loss"}:
                     destination = imu_fault
-                elif effect == "eps_battery_capacity_loss":
+                elif effect == "eps_branch_trip":
+                    destination = whole_modules["pdu"]
+                elif effect in {"eps_battery_capacity_loss", "solar_panel_efficiency_loss",
+                                "thermal_radiator_rejection_loss"}:
                     destination = whole_modules["parameter_events"]
-                elif effect == "propulsion_thruster_ignition_failure":
-                    destination = whole_modules.get("propulsion_controller")
+                elif effect in THRUSTER_EFFECTS or effect in {"propulsion_thruster_ignition_failure",
+                                                             "propulsion_burn_impulse_loss"}:
+                    destination = whole_modules.get("thruster_effects" if effect in THRUSTER_EFFECTS
+                                                    else "propulsion_controller")
                     if destination is None:
                         raise CommandExecutionRejected("当前会话未启用推进")
-                else:
+                elif effect in {"payload_instrument_off", "comm_data_downlink_link_loss"}:
                     destination = whole_modules["gate"]
+                else:
+                    raise CommandExecutionRejected("当前模型没有可执行此事件的设备")
                 destination.events = (*destination.events, event)
                 event_status.events = (*event_status.events, event)
                 interactive_events.append(event)
@@ -4596,7 +4713,7 @@ class UnifiedNativeRuntime:
             adapters = whole_modules.get("propulsion_status_adapters", ())
             if adapters:
                 health = _native_propulsion_power_health(
-                    _propulsion_health_rows(recorder_map, len(adapters), bool(values.get("tank_unusable_residual_kg"))),
+                    _propulsion_health_rows(recorder_map, len(adapters), True),
                     active_power_per_thruster_w=float(values.get("propulsion_power_w", 20.0)),
                     adapters=adapters,
                 )
@@ -5608,6 +5725,22 @@ class _BaseUnifiedAdapter:
                     issues.append(ValidationIssue("warning", "$.parameters.values.propulsion_burn_on_time_s", "burn is shorter than sample_s; thrust pulse may be absent from sampled trace although fuel use remains recorded", "observability"))
         supported = ADCS_NATIVE_EVENT_EFFECTS if self.adcs_only else WHOLE_NATIVE_EVENT_EFFECTS
         for index, event in enumerate(parse_bsk_events(spec)):
+            try:
+                validate_thruster_event(event, values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", f"$.events[{index}].parameters", str(exc), "installed_thruster"))
+            try:
+                validate_branch_trip(event)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", f"$.events[{index}].parameters.branch", str(exc), "installed_branch"))
+            try:
+                validate_sensor_event(event, values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", f"$.events[{index}].parameters.unit", str(exc), "installed_sensor"))
+            try:
+                validate_drive_event(event, values)
+            except ValueError as exc:
+                issues.append(ValidationIssue("error", f"$.events[{index}].parameters", str(exc), "installed_drive"))
             if event.effect not in supported:
                 issues.append(ValidationIssue(
                     "error", f"$.events[{index}].effect",

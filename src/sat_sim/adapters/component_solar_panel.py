@@ -11,7 +11,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
+from sat_sim.adapter_effects import DegradationSchedule, effect_parameter, fault_identifier, runtime_effects, sampled_fault_view
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -245,7 +245,7 @@ class SolarPanelAdapter:
         incidence_values = [r["eps.solar.incidence_cos"] for r in rows]
         eclipse_samples = sum(r["eps.solar.shadow_factor"] <= 1e-12 for r in rows[1:])
         fault_samples = sum(self._faults_active(faults, r["time_s"]) for r in rows[:-1])
-        energy_wh = sum(b["eps.solar.array_power_w"] * (b["time_s"] - a["time_s"]) / 3600 for a, b in zip(rows, rows[1:]))
+        energy_wh = rows[-1]["eps.solar.energy_generated_wh"]
         summary = {
             "task_id": task_id,
             "case_id": case_id,
@@ -286,7 +286,7 @@ class SolarPanelAdapter:
         })
 
     def iter_samples(self, spec, n_steps, times):
-        from components.solar_panel.degradation import SolarPanelDegradation
+        from components.solar_panel.degradation import SolarPanelDegradation, apply_solar_panel_degradation
         from components.solar_panel.builder import (
             SolarPanelState,
             build_nominal_solar_panel_config,
@@ -305,26 +305,30 @@ class SolarPanelAdapter:
         next(times)  # Initial state is emitted at zero.
         panel_count = int(params.get("panel_count", 1))
         deployment_fraction = self._clamp01(params.get("deployment_fraction", 1.0))
-        degradation_payload = self._solar_degradation_payload(spec)
-        degradation = SolarPanelDegradation(**degradation_payload) if degradation_payload else None
+        schedule = self._degradation_schedule(spec)
         nominal_max_power_w = float(params.get("max_power_w", 120.0)) * max(1, panel_count) * deployment_fraction
         nominal_efficiency = float(params.get("efficiency", 1.0))
-        config = build_nominal_solar_panel_config(
+        nominal = build_nominal_solar_panel_config(
             max_power_w=nominal_max_power_w,
             efficiency=nominal_efficiency,
             max_slew_rate_rad_s=float(params.get("max_slew_rate_rad_s", params.get("solar_tracking_max_slew_rate_rad_s", 0.0))),
-            degradation=degradation,
         )
         state = SolarPanelState(self._unit3(params.get("initial_normal_b", (1.0, 0.0, 0.0))))
         tracking = bool(params.get("enable_tracking", False))
         faults = sampled_fault_view(spec, self._runtime_fault_payloads(spec))
+        energy_wh = 0.0
 
+        def config_at(time_s):
+            values = schedule.values(time_s)
+            return apply_solar_panel_degradation(nominal, SolarPanelDegradation(**values)) if values else nominal
 
-        def row_at(time_s: float, sample_index: int, base_power: float, shadow: float, sun_b: tuple[float, float, float]) -> dict[str, Any]:
+        def row_at(time_s: float, sample_index: int, shadow: float, sun_b: tuple[float, float, float]) -> dict[str, Any]:
+            config = config_at(time_s)
+            base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
             fault_multiplier, deployed, fault_active = self._fault_multipliers(faults, time_s, panel_count)
             power_w = max(0.0, base_power * fault_multiplier)
             incidence = max(0.0, self._dot(self._unit3(state.normal_b), self._unit3(sun_b)))
-            health = "fault_active" if fault_active else ("degraded" if degradation else "nominal")
+            health = "fault_active" if fault_active else ("degraded" if schedule.values(time_s) else "nominal")
             return {
                 "task_id": task_id,
                 "case_id": case_id,
@@ -335,6 +339,7 @@ class SolarPanelAdapter:
                 "mode": mode,
                 "eps.solar.panel_power_w": power_w / max(1, panel_count),
                 "eps.solar.array_power_w": power_w,
+                "eps.solar.energy_generated_wh": energy_wh,
                 "eps.solar.nominal_max_power_w": nominal_max_power_w,
                 "eps.solar.max_power_w": config.max_power_w,
                 "eps.solar.nominal_efficiency": nominal_efficiency,
@@ -351,27 +356,40 @@ class SolarPanelAdapter:
                 "eps.solar.sun_vector_b_y": sun_b[1],
                 "eps.solar.sun_vector_b_z": sun_b[2],
                 "label.health_state": health,
+                "label.degradation_active": bool(schedule.values(time_s)),
+                "event.active_degradation_ids": schedule.ids(time_s),
                 "label.fault_active": bool(fault_active),
+                "event.active_fault_ids": [fault_identifier(f) for f in self._active_faults(faults, time_s)],
             }
 
         t = 0.0
         sample_index = 0
         shadow = self._shadow_factor(params, t, sample_index)
         sun_b = self._sun_vector(params, sample_index)
-        base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
-        yield row_at(0.0, 0, base_power, shadow, sun_b)
+        yield row_at(0.0, 0, shadow, sun_b)
 
         for next_time in times:
-            dt = next_time - t
             shadow = self._shadow_factor(params, t, sample_index)
             sun_b = self._sun_vector(params, sample_index)
-            if tracking:
-                state, base_power = step_solar_tracking(state, config, sun_b, shadow, dt)
-            else:
-                base_power = compute_solar_power(config, state.normal_b, sun_b, shadow)
-            t = next_time
+            cuts = []
+            for fault in faults:
+                onset = float(fault.get("onset_time_s", 0.0))
+                duration = float(fault.get("duration_s", -1))
+                cuts.append(onset)
+                if duration >= 0:
+                    cuts.append(onset + duration)
+            for stop in schedule.stops(t, next_time, cuts):
+                mid = (t + stop) / 2
+                config = config_at(mid)
+                if tracking:
+                    state, power = step_solar_tracking(state, config, sun_b, shadow, stop - t)
+                else:
+                    power = compute_solar_power(config, state.normal_b, sun_b, shadow)
+                multiplier, _, _ = self._fault_multipliers(faults, mid, panel_count)
+                energy_wh += max(0., power * multiplier) * (stop - t) / 3600.
+                t = stop
             sample_index += 1
-            yield row_at(t, sample_index, base_power, shadow, sun_b)
+            yield row_at(t, sample_index, shadow, sun_b)
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)
@@ -425,16 +443,14 @@ if __name__ == "__main__":
 
     @staticmethod
     def _solar_degradation_payload(spec: Mapping[str, Any]) -> dict[str, Any]:
-        d = spec.get("degradations") if isinstance(spec.get("degradations"), Mapping) else {}
-        eps = d.get("eps") if isinstance(d.get("eps"), Mapping) else {}
-        solar = eps.get("solar_panel") if isinstance(eps.get("solar_panel"), Mapping) else {}
-        out = dict(solar)
-        for effect in runtime_effects(spec, "degradation"):
-            if effect.effect_id == "efficiency_loss_pct":
-                out["efficiency_loss_pct"] = effect_parameter(effect, "value_pct", "efficiency_loss_pct", default=20.0)
-            elif effect.effect_id == "radiation_damage_factor":
-                out["radiation_damage_factor"] = effect_parameter(effect, "factor", "radiation_damage_factor", default=0.2)
-        return out
+        return SolarPanelAdapter._degradation_schedule(spec).values()
+
+    @staticmethod
+    def _degradation_schedule(spec):
+        return DegradationSchedule(spec, "eps", "solar_panel", {
+            "efficiency_loss_pct": lambda e: effect_parameter(e, "value_pct", "efficiency_loss_pct", default=20.0),
+            "radiation_damage_factor": lambda e: effect_parameter(e, "factor", "radiation_damage_factor", default=0.2),
+        })
 
     @staticmethod
     def _runtime_fault_payloads(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -444,7 +460,7 @@ if __name__ == "__main__":
             for effect in effects:
                 magnitude = effect.magnitude if effect.magnitude is not None else (1.0 - effect.scale if effect.scale is not None else 1.0)
                 out.append({
-                    "fault_id": effect.effect_id,
+                    "fault_id": effect.event_id or effect.effect_id,
                     "target": effect.target,
                     "target_type": "solar_panel",
                     "fault_type": effect.effect_id,

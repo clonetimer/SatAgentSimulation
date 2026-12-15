@@ -43,6 +43,8 @@ def parse_bsk_events(spec: Mapping[str, Any]) -> tuple[BSKEventSpec, ...]:
             end = None if duration < 0.0 else float(start or 0.0) + duration
         effect = item.get("effect") or item.get("type") or item.get(f"{category}_type") or "unspecified"
         params = dict(params)
+        if effect == "propulsion_thruster_thrust_loss" and "loss_fraction" not in params:
+            params["loss_fraction"] = item.get("magnitude", item.get("severity", 0.2))
         if effect in {"eps_battery_capacity_loss", "solar_panel_efficiency_loss", "thermal_radiator_rejection_loss"}:
             magnitude = item.get("magnitude")
             if magnitude is None:

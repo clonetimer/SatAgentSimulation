@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from sat_sim.adapters.component_reaction_wheel import ReactionWheelAdapter
+from .sampled_component_runtime import prune_sampled_events, register_sampled_degradation
 
 
 class WheelPersistentRuntime:
@@ -17,7 +18,8 @@ class WheelPersistentRuntime:
         self.spec = {
             **task, "capability_id": self.capability_id, "task_type": "component",
             "target": {"level": "component", "name": "reaction_wheel", **task.get("target", {})},
-            "parameters": values, "simulation": {"duration_s": duration, "sample_s": period},
+            "parameters": values, "simulation": {**(task.get("simulation") or {}),
+                                                 "duration_s": duration, "sample_s": period},
         }
         self.adapter = ReactionWheelAdapter()
         errors = [i.message for i in self.adapter.validate(self.spec) if i.severity == "error"]
@@ -32,10 +34,12 @@ class WheelPersistentRuntime:
         self.pending = ()
         self.torque_overrides = {}
         self.temporary_faults = []
+        self.live_degradations = {"raw": [], "parsed": []}
 
     def prepare(self):
         self.samples = self.adapter.reference_samples(
-            self.spec, continuous=self.continuous, command_override=self._torque_command,
+            {**self.spec, "_sampled_live_degradations": self.live_degradations},
+            continuous=self.continuous, command_override=self._torque_command,
             injected_faults=self.temporary_faults,
         )
 
@@ -58,6 +62,7 @@ class WheelPersistentRuntime:
         self.current_time_s = stop_time_s
         self.temporary_faults[:] = [fault for fault in self.temporary_faults
                                     if self.adapter._fault_active(fault, stop_time_s)]
+        prune_sampled_events(self.live_degradations, stop_time_s - self.period)
         self.pending = tuple(rows)
         return self.pending
 
@@ -65,7 +70,13 @@ class WheelPersistentRuntime:
         rows, self.pending = self.pending, ()
         return rows
 
+    def inject_event(self, event, kind):
+        register_sampled_degradation(self, event, kind)
+
     def apply_command(self, command):
+        if command.operation == "session.event.inject":
+            from .event_commands import apply_runtime_event
+            return apply_runtime_event(self, command)
         if command.operation == "wheel.fault.inject":
             params = command.parameters
             index = params["wheel_index"]

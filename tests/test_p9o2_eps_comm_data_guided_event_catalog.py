@@ -7,12 +7,17 @@ EPS = "subsystem.eps.unified_native.v1"
 COMM_DATA = "subsystem.comm_data.unified_native.v1"
 
 
-def test_eps_guided_event_catalog_exposes_only_verified_aggregate_scenarios() -> None:
+def test_eps_guided_event_catalog_distinguishes_branch_trip_and_aggregate_scenarios() -> None:
     schema = capability_form_schema(EPS)
     faults = {item["effect"]: item for item in schema["event_catalog"]["faults"]}
     degradations = {item["effect"]: item for item in schema["event_catalog"]["degradations"]}
 
-    assert set(faults) == {"generation_storage_distribution_failure"}
+    assert set(faults) == {"generation_storage_distribution_failure", "eps_branch_trip"}
+    trip = faults["eps_branch_trip"]
+    assert trip["magnitude_applicable"] is False
+    assert "magnitude" not in trip["default_event"]
+    assert trip["default_event"]["parameters"]["branch"] == "payload"
+    assert set(trip["parameter_fields"][0]["enum"]) == {"comm", "adcs", "payload", "heater"}
     assert set(degradations) == {"energy_margin_degradation"}
     assert schema["event_catalog"]["constraints"] == []
 

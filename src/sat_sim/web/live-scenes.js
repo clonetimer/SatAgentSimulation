@@ -17,10 +17,13 @@ function studioArchiveHref(continuous,sessionId){
 function renderPlannedFaults(faults,continuous=false){
   if(!faults?.length)return null;
   const section=document.createElement('section'),heading=document.createElement('h3'),list=document.createElement('ul');
-  heading.textContent='本次故障事件';
-  for(const {label,effect,readings=[],start_s,end_s,command_id} of faults){
+  const kinds={fault:'故障',degradation:'退化',constraint:'运行约束'};
+  const onlyFaults=faults.every(event=>(event.kind??event.event_type??'fault')==='fault');
+  heading.textContent=onlyFaults?'本次故障事件':'本次事件';
+  for(const {label,effect,readings=[],start_s,end_s,command_id,kind,event_type} of faults){
     const item=document.createElement('li');
-    item.textContent=[command_id?'运行中注入 · '+(label||effect):label||effect,...readings,start_s+' s 起，'+
+    const prefix=onlyFaults?'':(kinds[kind??event_type]??'故障')+' · ';
+    item.textContent=[(command_id?'运行中注入 · ':'')+prefix+(label||effect),...readings,start_s+' s 起，'+
       (end_s==null?(continuous?'持续至会话结束':'持续至仿真结束'):end_s+' s 结束')].join(' · ');
     list.append(item);
   }
