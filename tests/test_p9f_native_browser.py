@@ -794,14 +794,90 @@ def test_native_user_created_session_drives_actual_globe_renderer(mode, entry, t
                 record = history.value.json()
                 assert record["session_id"] == session_id and record["exact_original_samples"]
                 slider = replay.locator("input[type=range]")
-                slider.focus()
-                slider.press("End")
-                last = record["frames"][-1]
                 from playwright.sync_api import expect
-                expect(replay.locator("pre")).to_contain_text("#" + str(last["sequence"]) + " ·")
-                assert len(record["frames"]) >= 2
-                report["verified_replay"] = {"stream": record["stream"], "frames": record["frame_count"],
-                                             "last_sequence": last["sequence"], "last_time_s": last["sim_time_s"]}
+                if entry in {"scene", "scene_custom"}:
+                    # Only scene-entry sessions promise the full-scene projection
+                    # and its playback transport. Other entry paths may legitimately
+                    # expose telemetry history without a scene player.
+                    replay_mode = replay.locator("select").first
+                    expect(replay_mode.locator('option[value="scene"]')).to_have_count(1)
+                    replay_mode.select_option("scene")
+                    with page.expect_response(lambda r: "/telemetry-history/" in r.url) as scene_history:
+                        replay.get_by_role("button").click()
+                    scene_response = scene_history.value
+                    record = scene_response.json()
+                    report["scene_history_response"] = {
+                        "status": scene_response.status,
+                        "url": scene_response.url,
+                        "body": record,
+                    }
+                    assert scene_response.status == 200, report["scene_history_response"]
+                    assert record.get("session_id") == session_id and record.get("exact_original_samples") is True, report["scene_history_response"]
+                    slider.focus()
+                    slider.press("End")
+                    last = record["frames"][-1]
+                    expect(replay.locator(".archive-scene-transport output")).to_contain_text(
+                        "#" + str(last["sequence"])
+                    )
+                    assert len(record["frames"]) >= 3
+                    # Measure actual Chromium playback against adjacent original
+                    # simulation timestamps, not a fabricated or interpolated clock.
+                    first_dt_s = record["frames"][1]["sim_time_s"] - record["frames"][0]["sim_time_s"]
+                    second_dt_s = record["frames"][2]["sim_time_s"] - record["frames"][1]["sim_time_s"]
+                    assert first_dt_s > 0 and second_dt_s > 0
+                    slider.evaluate("(el) => { el.value = '0'; el.dispatchEvent(new Event('input', {bubbles: true})); }")
+                    play = replay.locator("[data-scene-play]")
+                    expect(play).to_be_visible()
+                    expect(play).to_be_enabled()
+                    play_started = time.perf_counter()
+                    play.click()
+                    page.wait_for_function(
+                        "() => Number(document.querySelector('#" + ("boundedArchiveReplay" if mode == "bounded" else "continuousArchiveReplay") + " input[type=range]')?.value) >= 1",
+                        timeout=max(3000, int(first_dt_s * 2500)),
+                    )
+                    first_play_elapsed_s = time.perf_counter() - play_started
+                    assert first_dt_s * 0.5 <= first_play_elapsed_s <= first_dt_s * 2.5, (
+                        first_dt_s, first_play_elapsed_s
+                    )
+                    play.click()
+                    paused_index = slider.input_value()
+                    page.wait_for_timeout(250)
+                    assert slider.input_value() == paused_index
+                    resume_started = time.perf_counter()
+                    play.click()
+                    page.wait_for_function(
+                        "() => Number(document.querySelector('#" + ("boundedArchiveReplay" if mode == "bounded" else "continuousArchiveReplay") + " input[type=range]')?.value) >= 2",
+                        timeout=max(3000, int(second_dt_s * 2500)),
+                    )
+                    resume_elapsed_s = time.perf_counter() - resume_started
+                    assert second_dt_s * 0.5 <= resume_elapsed_s <= second_dt_s * 2.5, (
+                        second_dt_s, resume_elapsed_s
+                    )
+                    report["verified_replay"] = {
+                        "stream": record["stream"], "frames": record["frame_count"],
+                        "last_sequence": last["sequence"], "last_time_s": last["sim_time_s"],
+                        "playback_first_interval_sim_s": first_dt_s,
+                        "playback_first_interval_wall_s": first_play_elapsed_s,
+                        "playback_resume_interval_sim_s": second_dt_s,
+                        "playback_resume_interval_wall_s": resume_elapsed_s,
+                        "pause_frozen_index": paused_index,
+                    }
+                else:
+                    # For non-scene entry paths, verify the actual archived default
+                    # stream only; do not assert that a scene-only transport exists.
+                    slider.focus()
+                    slider.press("End")
+                    last = record["frames"][-1]
+                    expect(replay.locator("pre")).to_contain_text("#" + str(last["sequence"]))
+                    assert all(
+                        right["sim_time_s"] > left["sim_time_s"]
+                        for left, right in zip(record["frames"], record["frames"][1:])
+                    )
+                    report["verified_replay"] = {
+                        "stream": record["stream"], "frames": record["frame_count"],
+                        "last_sequence": last["sequence"], "last_time_s": last["sim_time_s"],
+                        "playback": "not_applicable_to_non_scene_stream",
+                    }
             report["status"] = "PASS"
             page.screenshot(path=str(evidence / "native-scene.png"), full_page=True)
             browser.close()

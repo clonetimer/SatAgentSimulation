@@ -6,6 +6,8 @@
 
 | 脚本 | 类别 | 状态 | 处理结论 |
 |---|---|---|---|
+| `build.py` | Windows 简版工作台产品化 | active | 用途：构建 Windows x64 EXE 便携运行包与匹配源码包；参数：--version、--output；输出：运行包 ZIP、源码 ZIP 和 SHA256SUMS.txt，要求 CPython 3.12 与锁定依赖环境。 |
+| `serve.py` | Windows 简版工作台产品化 | active | 用途：启动本机或指定私人 Wi-Fi 的简版工作台服务；参数：--port、--data-dir、--no-browser、--lan；输出：本机 URL、可选局域网 URL/一次性口令及运行数据目录。 |
 | `read_windows_workbench_config.ps1` | 工作台配置和仿真核对 | active | 用途：解析 Windows 工作台的服务启动配置；参数：Root、HostName、Port；输出：运行目录、制品目录和交互服务开关。 |
 | `verify_catalog_parameter_effects.py` | 工作台配置和仿真核对 | active | 用途：Run paired, one-parameter perturbations against satellite-browser model adapters.；参数：scope、output、--keys、--model、--backend、--sealed；输出：对照结果及指定的验证记录。 |
 | `verify_cmg_mtb_inheritance.py` | 工作台配置和仿真核对 | active | 用途：Exercise browser edits, then compare sealed CMG and MTB replay curves.；参数：--chrome、--csv；输出：对照结果及指定的验证记录。 |
@@ -126,6 +128,7 @@
 | `run_six_internal_capability_acceptance.py` | 内部能力验收 | active | 六项 active/internal 能力逐项记录 Adapter、Legacy、运行时与遥测证据 |
 | `run_segmented_runtime_feasibility.py` | 交互运行时验证 | active | 验证同一 Basilisk foundation 实例分段推进、增量采样和单段等价性 |
 | `run_platform_acceptance.py` | 跨平台验收 | active | Ubuntu/Windows 通用入口，执行发布身份、严格 Doctor、严格 release-check、密封运行包及 vLLM 证据验收 |
+| `build_r1_3_windows_portable.py` | R1.3 Windows x64 便携包构建 | active | 将锁定的 CPython 3.12/Basilisk 运行时、完整源码和离线场景资源打包为 EXE 启动器便携目录，生成 ZIP 与 SHA-256；CI 负责启动、健康检查及 R1.3 设备/回放资源冒烟验收 |
 | `run_vllm_acceptance.py` | Agent验收 | active | 对 OpenAI-compatible vLLM 执行三项真实模型 TaskSpec、导出脚本、密封 Run Bundle 与物理验证验收 |
 | `run_vllm_evidence_benchmark.py` | 模型性能基线 | active | 聚合真实模型调用证据并核验 vLLM 在线状态、GPU、延迟、Token、错误和重试预算 |
 | `run_vllm_nl_e2e_matrix.py` | Agent全矩阵验收 | active | 分批执行31对象三模式及中英文/别名变体的真实vLLM端到端矩阵 |

@@ -167,6 +167,8 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
         requested = baseline["eps.pdu.adcs_requested_power_w"]
         assert requested > 0.0
         assert baseline["eps.pdu.adcs_delivered_power_w"] == pytest.approx(requested)
+        actual_baseline = baseline["eps.branch.adcs_power_w"]
+        assert actual_baseline > 0.0
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
@@ -180,6 +182,8 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
         assert limited["eps.pdu.adcs_limited_power_w"] == pytest.approx(
             limited["eps.pdu.adcs_requested_power_w"]
         )
+        assert limited["eps.branch.adcs_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert limited["eps.branch.adcs_power_w"] < actual_baseline
 
         runtime.apply_command(_command(
             "eps.branch.limit.set", "whole_spacecraft",
@@ -191,6 +195,74 @@ def test_eps_branch_limit_command_changes_native_power_delivery_and_can_restore_
             restored["eps.pdu.adcs_requested_power_w"]
         )
         assert restored["eps.pdu.adcs_limited_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert restored["eps.branch.adcs_power_w"] > 0.0
+        assert restored["eps.branch.adcs_power_w"] == pytest.approx(actual_baseline, rel=0.25)
+    finally:
+        runtime.finalize()
+
+
+
+@pytest.mark.parametrize("branch", ("payload",))
+def test_r13_native_payload_and_comm_power_branch_unload_restore(branch: str) -> None:
+    """A/B/A actual Basilisk power-node evidence, not only PDU command ACK."""
+    from dataclasses import replace
+
+    values = {
+        "mission_mode": "observation",
+        "initial_soc": 0.9,
+        "pdu_branch_power_limits_w": {branch: 100.0},
+    }
+    if branch == "comm":
+        values.update({
+            "mission_payload_request": "on_request",
+            "mission_downlink_request": "on_request",
+            "comm_max_pointing_error_deg": 180,
+            "inclination_deg": 0,
+            "rf_station_network": [[0, 0, 0, 5, 1_500_000]],
+        })
+    runtime = UnifiedPersistentRuntime(replace(_config(2.5), sample_s=0.1, values=values))
+    runtime.prepare()
+    try:
+        if branch == "comm":
+            runtime.apply_command(_command(
+                "comm_data.station.set", "subsystem.comm_data", {"station": 1}, "comm-station",
+            ))
+        baseline = runtime.advance_to(1.0 if branch == "comm" else 0.5)[-1]
+        key = f"eps.branch.{branch}_power_w"
+        requested_key = f"eps.pdu.{branch}_requested_power_w"
+        delivered_key = f"eps.pdu.{branch}_delivered_power_w"
+        assert baseline[requested_key] > 0.0, (branch, baseline[requested_key])
+        assert baseline[key] > 0.0
+        assert baseline[delivered_key] == pytest.approx(baseline[requested_key])
+        if branch == "comm":
+            assert baseline["comm.downlink_rate_bps"] > 0.0
+            assert baseline["comm.transmitter.actual_rf_power_w"] > 0.0
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": branch, "limit_w": 0.0}, f"{branch}-limit-zero",
+        ))
+        limited = runtime.advance_to(1.0)[-1]
+        assert limited[f"eps.pdu.{branch}_limit_w"] == pytest.approx(0.0)
+        assert limited[requested_key] > 0.0
+        assert limited[delivered_key] == pytest.approx(0.0, abs=1e-9)
+        assert limited[key] == pytest.approx(0.0, abs=1e-9)
+        if branch == "comm":
+            assert limited["comm.downlink_rate_bps"] == pytest.approx(0.0, abs=1e-9)
+            assert limited["comm.transmitter.actual_rf_power_w"] == pytest.approx(0.0, abs=1e-9)
+
+        runtime.apply_command(_command(
+            "eps.branch.limit.set", "whole_spacecraft",
+            {"branch": branch, "limit_w": 100.0}, f"{branch}-limit-restore",
+        ))
+        restored = runtime.advance_to(2.0 if branch == "comm" else 1.5)[-1]
+        assert restored[f"eps.pdu.{branch}_limit_w"] == pytest.approx(100.0)
+        assert restored[delivered_key] == pytest.approx(restored[requested_key])
+        assert restored[key] > 0.0
+        assert restored[key] == pytest.approx(baseline[key], rel=0.25)
+        if branch == "comm":
+            assert restored["comm.downlink_rate_bps"] > 0.0
+            assert restored["comm.transmitter.actual_rf_power_w"] > 0.0
     finally:
         runtime.finalize()
 
@@ -210,7 +282,7 @@ def test_data_generation_command_is_a_single_segment_request() -> None:
 def test_payload_observation_and_persistent_rate_commands() -> None:
     from dataclasses import replace
 
-    runtime = UnifiedPersistentRuntime(replace(_config(3.0), values={"mission_mode": "standby"}))
+    runtime = UnifiedPersistentRuntime(replace(_config(4.0), values={"mission_mode": "standby"}))
     runtime.prepare()
     try:
         baseline = runtime.advance_to(0.5)[-1]
@@ -223,12 +295,33 @@ def test_payload_observation_and_persistent_rate_commands() -> None:
         assert observed["payload.generated_data_bits"] > 0
         assert observed["data.cumulative_admitted_bits"] > baseline["data.cumulative_admitted_bits"]
         assert observed["data.storage_bits"] > baseline["data.storage_bits"]
+        assert observed["eps.branch.payload_power_w"] > 0.0
+
+        runtime.apply_command(_command(
+            "eps.load.set", "subsystem.eps", {"load_id": "payload", "enabled": False}, "payload-unload",
+        ))
+        unloaded = runtime.advance_to(2.0)[-1]
+        assert unloaded["eps.pdu.payload_enabled"] == 0
+        assert unloaded["eps.branch.payload_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["payload.active"] == 0
+        assert unloaded["payload.generated_bps"] == 0
+
+        runtime.apply_command(_command(
+            "eps.load.set", "subsystem.eps", {"load_id": "payload", "enabled": True}, "payload-restore",
+        ))
+        restored = runtime.advance_to(2.5)[-1]
+        assert restored["eps.pdu.payload_enabled"] == 1
+        assert restored["eps.branch.payload_power_w"] > 0.0
+        assert restored["payload.active"] == 1
+        assert restored["payload.generated_bps"] == pytest.approx(350000)
+        assert restored["data.storage_bits"] > unloaded["data.storage_bits"]
+
         runtime.apply_command(_command("comm_data.generate", "subsystem.comm_data", {"bits": 1000}, "one-shot"))
-        runtime.advance_to(2.0)
-        before_stop = runtime.advance_to(2.5)[-1]
+        runtime.advance_to(3.0)
+        before_stop = runtime.advance_to(3.5)[-1]
         assert before_stop["payload.generated_bps"] == pytest.approx(350000)
         runtime.apply_command(_command("payload.observation.set", "whole_spacecraft", {"enabled": False}, "stop"))
-        stopped = runtime.advance_to(3.0)[-1]
+        stopped = runtime.advance_to(4.0)[-1]
         assert stopped["mission.payload_requested"] == stopped["payload.active"] == stopped["payload.generated_bps"] == 0
         assert stopped["data.cumulative_admitted_bits"] == pytest.approx(before_stop["data.cumulative_admitted_bits"])
         assert stopped["data.storage_bits"] == pytest.approx(before_stop["data.storage_bits"])
@@ -593,6 +686,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         "mission_mode": "standby",
         "battery_heater_setpoint_k": 286.0,
         "battery_heater_power_w": 12.0,
+        "battery_heater_control_mode": "off",
+        "heater_initial_on": False,
     })
     runtime = UnifiedPersistentRuntime(config)
     runtime.prepare()
@@ -600,6 +695,7 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["thermal.heater.max_power_w"] == pytest.approx(12.0)
         assert baseline["thermal.heater.setpoint_k"] == pytest.approx(286.0)
+        assert baseline["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "on"}, "heater-on",
@@ -608,6 +704,9 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         assert enabled["thermal.heater.heater_on"] is True
         assert enabled["thermal.heater.power_w"] > 0.0
         assert enabled["thermal.heater.delivered_heat_w"] > 0.0
+        assert enabled["eps.loads.heater_power_w"] > 0.0
+        assert enabled["eps.branch.heater_power_w"] > 0.0
+        assert enabled["thermal.battery.heater_heat_w"] > 0.0
 
         runtime.apply_command(_command(
             "thermal.heater.parameters.set", "whole_spacecraft",
@@ -619,6 +718,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         assert configured["thermal.heater.max_power_w"] == pytest.approx(6.0)
         assert configured["thermal.heater.power_w"] == pytest.approx(6.0)
         assert configured["thermal.heater.delivered_heat_w"] == pytest.approx(5.7)
+        assert configured["eps.branch.heater_power_w"] == pytest.approx(6.0)
+        assert configured["thermal.battery.heater_heat_w"] > 0.0
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "off"}, "heater-off",
@@ -626,6 +727,8 @@ def test_thermal_heater_commands_change_native_model_and_report_actual_telemetry
         disabled = runtime.advance_to(2.0)[-1]
         assert disabled["thermal.heater.heater_on"] is False
         assert disabled["thermal.heater.power_w"] == pytest.approx(0.0)
+        assert disabled["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert disabled["thermal.battery.heater_heat_w"] == pytest.approx(0.0, abs=1e-9)
 
         runtime.apply_command(_command(
             "thermal.heater.control.set", "whole_spacecraft", {"mode": "auto"}, "heater-auto",
@@ -1882,8 +1985,31 @@ def test_transmitter_rf_power_changes_both_station_paths_and_bus_load():
         restored = runtime.advance_to(3.5)[-1]
         assert restored[configured] == restored[actual] == 5.0
         assert restored[load] == pytest.approx(first[load])
+        assert restored["eps.branch.comm_power_w"] > 0.0
+        assert restored["comm.downlink_rate_bps"] > 0.0
+
+        runtime.apply_command(_command(
+            "comm_data.downlink.set", "subsystem.comm_data",
+            {"enabled": False, "rate_bps": 0.0}, "comm-power-unload",
+        ))
+        unloaded = runtime.advance_to(4.0)[-1]
+        assert unloaded["eps.pdu.comm_enabled"] == 0
+        assert unloaded["eps.branch.comm_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.transmitter.actual_rf_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.downlink_rate_bps"] == pytest.approx(0.0, abs=1e-9)
+
+        runtime.apply_command(_command(
+            "comm_data.downlink.set", "subsystem.comm_data",
+            {"enabled": True, "rate_bps": 1_000_000.0}, "comm-power-restore",
+        ))
+        comm_restored = runtime.advance_to(4.5)[-1]
+        assert comm_restored["eps.pdu.comm_enabled"] == 1
+        assert comm_restored["eps.branch.comm_power_w"] > 0.0
+        assert comm_restored["comm.transmitter.actual_rf_power_w"] > 0.0
+        assert comm_restored["comm.downlink_rate_bps"] > 0.0
+
         runtime.apply_command(_command("comm_data.transmitter.mode.set", "whole_spacecraft", {"mode": "off"}))
-        stopped = runtime.advance_to(4.0)[-1]
+        stopped = runtime.advance_to(5.0)[-1]
         assert stopped[configured] == 5.0 and stopped[actual] == stopped[rate] == 0.0
     finally:
         runtime.finalize()
@@ -2163,5 +2289,149 @@ def test_remote_shedding_order_changes_branch_permits_with_the_installed_soc_lad
         assert restored[prefix + "shed_order_code"] == 4321 and not restored[prefix + "shed_order_override"]
         assert restored[prefix + "comm_enabled"] and not restored[prefix + "payload_enabled"]
         assert restored["eps.power_sink.demand_w"] == 7
+    finally:
+        runtime.finalize()
+
+
+
+def test_r13_battery_heater_has_measurable_long_horizon_temperature_response() -> None:
+    """Compare matched native runs; heater power must change the battery's real temperature."""
+    from dataclasses import replace
+
+    def run_case(*, heater_enabled: bool):
+        config = replace(_config(600.0), sample_s=0.5, values={
+            "mission_mode": "standby",
+            "initial_soc": 0.9,
+            "initial_battery_temp_k": 270.0,
+            "battery_heater_setpoint_k": 286.0,
+            "battery_heater_power_w": 12.0,
+            "battery_heater_control_mode": "off",
+            "heater_initial_on": False,
+        })
+        runtime = UnifiedPersistentRuntime(config)
+        runtime.prepare()
+        try:
+            baseline = runtime.advance_to(0.5)[-1]
+            runtime.apply_command(_command(
+                "thermal.heater.control.set", "whole_spacecraft",
+                {"mode": "on" if heater_enabled else "off"},
+                "long-horizon-heater-on" if heater_enabled else "long-horizon-heater-off",
+            ))
+            rows = runtime.advance_to(600.0)
+            final = rows[-1]
+            # The source is the native battery-node heat bridge. Integrate its
+            # measured thermal power over the native 0.5 s telemetry cadence.
+            deposited_energy_j = sum(
+                max(0.0, float(row.get("thermal.battery.heater_heat_w", 0.0))) * 0.5
+                for row in rows
+            )
+            return baseline, final, deposited_energy_j
+        finally:
+            if runtime.current_time_s > 0.0:
+                runtime.finalize()
+            else:
+                runtime.abort()
+
+    off_baseline, off_final, off_energy_j = run_case(heater_enabled=False)
+    on_baseline, on_final, on_energy_j = run_case(heater_enabled=True)
+
+    temperature = "thermal.battery_temp_k"
+    assert off_baseline[temperature] == pytest.approx(on_baseline[temperature], abs=1e-6)
+    assert off_final["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+    assert off_final["thermal.battery.heater_heat_w"] == pytest.approx(0.0, abs=1e-9)
+    assert off_energy_j == pytest.approx(0.0, abs=1e-6)
+
+    assert on_final["eps.branch.heater_power_w"] > 0.0
+    assert on_final["thermal.battery.heater_heat_w"] > 0.0
+    assert on_energy_j > 5_000.0
+    # Matched initial state and same native model/environment isolate the
+    # heater contribution; a positive instantaneous input alone is insufficient.
+    assert on_final[temperature] > off_final[temperature] + 0.25
+
+
+def test_r13_whole_spacecraft_cross_subsystem_power_data_thermal_ab_a() -> None:
+    """One native session correlates EPS, ADCS, payload, comm and thermal A/B/A."""
+    from dataclasses import replace
+
+    runtime = UnifiedPersistentRuntime(replace(_config(7.0), sample_s=0.1, values={
+        "mission_mode": "observation",
+        "initial_soc": 0.9,
+        "mission_payload_request": "on_request",
+        "mission_downlink_request": "on_request",
+        "comm_max_pointing_error_deg": 180,
+        "inclination_deg": 0,
+        "rf_station_network": [[0, 0, 0, 5, 1_500_000], [0, 1, 0, 5, 1_500_000]],
+        "pdu_branch_power_limits_w": {"adcs": 50.0},
+        "battery_heater_setpoint_k": 286.0,
+        "battery_heater_control_mode": "off",
+        "heater_initial_on": False,
+        "battery_heater_power_w": 12.0,
+    }))
+    def command(operation, target, parameters, command_id):
+        runtime.apply_command(_command(operation, target, parameters, command_id))
+
+    runtime.prepare()
+    try:
+        command("comm_data.station.set", "subsystem.comm_data", {"station": 1}, "r13-station")
+        command("payload.data_rate.set", "whole_spacecraft", {"rate_bps": 350000}, "r13-payload-rate")
+        command("payload.observation.set", "whole_spacecraft", {"enabled": True}, "r13-payload-start")
+        baseline = runtime.advance_to(1.0)[-1]
+
+        assert baseline["eps.branch.adcs_power_w"] > 0.0
+        assert baseline["eps.branch.payload_power_w"] > 0.0
+        assert baseline["payload.active"] == 1
+        assert baseline["payload.generated_bps"] == pytest.approx(350000)
+        assert baseline["eps.branch.comm_power_w"] > 0.0
+        assert baseline["comm.transmitter.actual_rf_power_w"] > 0.0
+        assert baseline["comm.downlink_rate_bps"] > 0.0
+        assert baseline["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+
+        command("eps.branch.limit.set", "whole_spacecraft",
+                {"branch": "adcs", "limit_w": 0.0}, "r13-adcs-unload")
+        command("eps.load.set", "subsystem.eps",
+                {"load_id": "payload", "enabled": False}, "r13-payload-unload")
+        command("comm_data.downlink.set", "subsystem.comm_data",
+                {"enabled": False, "rate_bps": 0.0}, "r13-comm-unload")
+        command("thermal.heater.control.set", "whole_spacecraft",
+                {"mode": "on"}, "r13-heater-on")
+        unloaded = runtime.advance_to(2.0)[-1]
+
+        assert unloaded["eps.branch.adcs_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["eps.branch.payload_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["payload.active"] == 0 and unloaded["payload.generated_bps"] == 0
+        assert unloaded["eps.branch.comm_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.transmitter.actual_rf_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["comm.downlink_rate_bps"] == pytest.approx(0.0, abs=1e-9)
+        assert unloaded["eps.branch.heater_power_w"] > 0.0
+        assert unloaded["thermal.battery.heater_heat_w"] > 0.0
+
+        command("eps.branch.limit.set", "whole_spacecraft",
+                {"branch": "adcs", "limit_w": 50.0}, "r13-adcs-restore")
+        command("eps.load.set", "subsystem.eps",
+                {"load_id": "payload", "enabled": True}, "r13-payload-restore")
+        command("comm_data.downlink.set", "subsystem.comm_data",
+                {"enabled": True, "rate_bps": 1_000_000.0}, "r13-comm-restore")
+        command("thermal.heater.control.set", "whole_spacecraft",
+                {"mode": "off"}, "r13-heater-off")
+        restored = runtime.advance_to(3.0)[-1]
+
+        assert restored["eps.branch.adcs_power_w"] > 0.0
+        assert restored["eps.branch.payload_power_w"] > 0.0
+        assert restored["payload.active"] == 1
+        assert restored["payload.generated_bps"] == pytest.approx(350000)
+        assert restored["eps.branch.comm_power_w"] > 0.0
+        assert restored["comm.transmitter.actual_rf_power_w"] > 0.0
+        assert restored["comm.downlink_rate_bps"] > 0.0
+        assert restored["eps.branch.heater_power_w"] == pytest.approx(0.0, abs=1e-9)
+        assert restored["thermal.battery.heater_heat_w"] == pytest.approx(0.0, abs=1e-9)
+
+        # The A/B/A comparison is made against native measurements in one
+        # Basilisk session; command acknowledgements are not accepted as effects.
+        for field in ("eps.branch.adcs_power_w", "eps.branch.payload_power_w",
+                      "eps.branch.comm_power_w"):
+            assert restored[field] == pytest.approx(baseline[field], rel=0.25), field
+        assert restored["payload.generated_bps"] == baseline["payload.generated_bps"]
+        assert restored["comm.downlink_rate_bps"] > 0.0
+        assert unloaded["eps.branch.heater_power_w"] > unloaded["eps.branch.adcs_power_w"]
     finally:
         runtime.finalize()

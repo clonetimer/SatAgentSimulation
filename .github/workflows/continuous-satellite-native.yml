@@ -80,6 +80,7 @@ on:
       - "tests/test_runtime_evidence_status_thermal_rf.py"
       - "src/sat_sim/interactive/**"
       - "tests/interactive/test_continuous_session.py"
+      - "tests/interactive/test_continuous_soak.py"
       - "tests/interactive/test_continuous_persistence.py"
       - "tests/interactive/test_continuous_seal.py"
       - "tests/interactive/test_native_checkpoint_audit.py"

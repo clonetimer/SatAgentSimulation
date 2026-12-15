@@ -1,0 +1,32 @@
+{
+  "release": "SatAgentSimulation R1.3 Windows x64 portable EXE",
+  "release_tag": "satagent-r1.3-20261211",
+  "source_commit": "ce341699427bd576f5145f14f36064358a328294",
+  "workflow": ".github/workflows/build-satagent-r1.3-windows-exe.yml",
+  "version": "1.3.1",
+  "platform": "Windows x64",
+  "python_runtime": "CPython 3.12 bundled",
+  "basilisk": "2.11.0+satfix2",
+  "smoke_test": [
+    "portable EXE starts the bundled Python/Basilisk runtime",
+    "HTTP health endpoint",
+    "workbench homepage",
+    "real-time spacecraft model JavaScript",
+    "archive replay JavaScript"
+  ],
+  "assets": [
+    "SatAgentSimulation-R1.3.1-windows-x64-portable.zip",
+    "SHA256SUMS-R1.3.1.txt"
+  ],
+  "build_revision": "2c5c269142b1bc36d8c41a50e3da6e14fa52ec9e",
+  "source_ref": "workflow github.sha",
+  "fixes": [
+    "wait for /health before opening browser",
+    "3D telemetry-driven reaction wheel model",
+    "3D telemetry-driven IMU hardware model"
+  ],
+  "device_models": [
+    "reaction-wheel-3d-native-telemetry",
+    "imu-3d-native-gyro-accelerometer-vectors"
+  ]
+}

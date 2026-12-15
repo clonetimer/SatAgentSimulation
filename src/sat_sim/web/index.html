@@ -1558,7 +1558,105 @@
             </div>
             <p id="continuousMetricScope" class="continuous-muted">数值来自当前操作系统与遥测账本；进程 CPU 为累计时间，不是 CPU 使用百分比。</p>
           </section>
-          <section class="continuous-card" aria-label="长稳验收证据">
+          <section class="continuous-card" aria-label="实时热控与测控机理链路">
+  <div class="section-heading compact"><h2>实时热控 · 测控与数据链路</h2><span id="continuousMechanismQuality" class="status-chip status-muted">等待分系统遥测</span></div>
+  <div class="continuous-metrics continuous-last">
+    <div><span>载荷热节点温度</span><strong id="continuousMechanismPayloadTemp">—</strong></div>
+    <div><span>通信下传速率</span><strong id="continuousMechanismDownlink">—</strong></div>
+    <div><span>星上存储占用</span><strong id="continuousMechanismStorage">—</strong></div>
+  </div>
+  <p id="continuousMechanismLinks" class="continuous-muted" role="status" aria-live="polite">热控节点与通信/数据管理分别读取 whole.thermal、whole.comm；缺测不补零。</p>
+</section>
+<section class="continuous-card" aria-label="整星设备状态与机理链路">
+  <div class="section-heading compact"><h2>整星设备模型 · 状态与机理链路</h2><span id="continuousDeviceModelQuality" class="status-chip status-muted">等待设备遥测</span></div>
+  <p class="continuous-muted">按工程设备身份查看原生遥测。此视图为运行态设备清单，不将参考 CAD 候选误认为实装身份或安装坐标。</p>
+  <div id="continuousDeviceModelList" class="continuous-actions" role="group" aria-label="选择设备">
+    <span class="continuous-muted">等待有效仿真帧</span>
+  </div>
+  <div class="continuous-metrics continuous-last">
+    <div><span>选中设备</span><strong id="continuousDeviceSelectedName">—</strong></div>
+    <div><span>数据质量</span><strong id="continuousDeviceSelectedQuality">—</strong></div>
+    <div><span>仿真时间</span><strong id="continuousDeviceSelectedTime">—</strong></div>
+  </div>
+  <p id="continuousDeviceSelectedDetail" class="continuous-muted" role="status" aria-live="polite">选择设备后显示其测量值、来源序号和关联物理链路。</p>
+  <div class="continuous-3d-model" aria-label="Three.js 艺术化整星实时设备模型">
+  <div class="continuous-3d-model-heading"><strong>整星三维实时模型</strong><span id="realtimeSpacecraft3dStatus" class="status-chip status-muted">等待仿真遥测</span></div>
+  <div class="continuous-3d-model-viewport"><canvas id="realtimeSpacecraftCanvas" aria-label="可旋转缩放的程序化三维卫星模型"></canvas><div class="continuous-3d-model-hint">拖动旋转 · 滚轮缩放 · 设备与机理链路由实时遥测驱动</div></div>
+</div>
+<div class="continuous-mechanism-map" role="img" aria-label="整星逻辑机理拓扑示意；节点位置仅用于表达连接关系，不代表设备安装坐标">
+    <svg id="continuousMechanismTopology" viewBox="0 0 900 450" xmlns="http://www.w3.org/2000/svg">
+  <title>整星实时设备与机理链路示意</title>
+  <desc>艺术化卫星设备示意。太阳翼、能源舱、姿控、载荷、通信、热控和电池通过遥测驱动的逻辑链路连接；不代表真实尺寸和安装位置。</desc>
+  <defs>
+    <linearGradient id="spacecraftHull" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dbeafe"/><stop offset=".48" stop-color="#8aa8c8"/><stop offset="1" stop-color="#425b78"/></linearGradient>
+    <linearGradient id="solarCell" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#183c73"/><stop offset=".5" stop-color="#2674bd"/><stop offset="1" stop-color="#10294d"/></linearGradient>
+    <linearGradient id="goldFoil" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d88b"/><stop offset="1" stop-color="#a66b26"/></linearGradient>
+    <radialGradient id="lensGlow"><stop offset="0" stop-color="#b9f4ff"/><stop offset=".5" stop-color="#398dbb"/><stop offset="1" stop-color="#142c4a"/></radialGradient>
+    <filter id="nodeGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <g class="mechanism-links">
+    <path id="mechanismLinkSolarBus" class="mechanism-link" data-link-id="solar-output" role="button" tabindex="0" d="M225 205 C285 205 300 175 355 175"/>
+    <path id="mechanismLinkBusAdcs" class="mechanism-link" data-link-id="bus-adcs" role="button" tabindex="0" d="M400 245 C340 285 220 300 145 330"/>
+    <path id="mechanismLinkBusPayload" class="mechanism-link" data-link-id="bus-payload" role="button" tabindex="0" d="M450 245 L450 330"/>
+    <path id="mechanismLinkBusComm" class="mechanism-link" data-link-id="bus-comm" role="button" tabindex="0" d="M500 245 C570 285 680 300 755 330"/>
+    <path id="mechanismLinkBusThermal" class="mechanism-link mechanism-link-thermal" data-link-id="bus-heater" role="button" tabindex="0" d="M545 175 C600 175 615 205 665 205"/>
+    <path id="mechanismLinkPayloadData" class="mechanism-link mechanism-link-data" data-link-id="payload-data" role="button" tabindex="0" d="M545 375 L665 375"/>
+    <path id="mechanismLinkCommDownlink" class="mechanism-link mechanism-link-data" data-link-id="comm-rate" role="button" tabindex="0" d="M755 330 C820 285 840 260 820 235"/>
+    <path id="mechanismLinkThermalBattery" class="mechanism-link mechanism-link-thermal" data-link-id="battery-heat" role="button" tabindex="0" d="M665 205 C610 80 550 55 545 55"/>
+  </g>
+  <g class="mechanism-nodes">
+    <g id="mechanismNodeSolar" class="mechanism-node" data-device-id="solar" role="button" tabindex="0" aria-label="选择太阳电池阵">
+      <rect x="35" y="145" width="190" height="120" rx="12"/>
+      <g class="device-art solar-art">
+        <path d="M50 165 L210 165 L210 245 L50 245 Z" fill="url(#solarCell)" stroke="#80b9e8" stroke-width="2"/>
+        <path d="M90 165 V245 M130 165 V245 M170 165 V245 M50 205 H210" stroke="#78b9ef" stroke-width="1.5" opacity=".8"/>
+        <path d="M130 245 V257 M116 257 H144" stroke="#d5e5f5" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="130" cy="205" r="7" fill="#d7efff" opacity=".9"/>
+      </g>
+      <text x="130" y="285" text-anchor="middle">太阳电池阵</text><text class="node-subtitle" x="130" y="301" text-anchor="middle">SOLAR ARRAY</text>
+    </g>
+    <g id="mechanismNodeBus" class="mechanism-node" data-device-id="pdu" role="button" tabindex="0" aria-label="选择配电单元与供电母线">
+      <rect x="355" y="125" width="190" height="120" rx="16"/>
+      <g class="device-art bus-art">
+        <path d="M385 155 L450 138 L515 155 L515 215 L450 233 L385 215 Z" fill="url(#spacecraftHull)" stroke="#d8e7f5" stroke-width="2"/>
+        <path d="M385 155 L450 174 L515 155 M450 174 V233" fill="none" stroke="#d7e6f4" stroke-width="2" opacity=".8"/>
+        <rect x="423" y="178" width="54" height="28" rx="5" fill="#193451" stroke="#c3d7e8"/>
+        <circle cx="450" cy="192" r="8" fill="#5ce0c1" filter="url(#nodeGlow)"/>
+      </g>
+      <text x="450" y="265" text-anchor="middle">能源舱 / PDU</text><text class="node-subtitle" x="450" y="281" text-anchor="middle">POWER BUS</text>
+    </g>
+    <g id="mechanismNodeBattery" class="mechanism-node" data-device-id="battery" role="button" tabindex="0" aria-label="选择蓄电池">
+      <rect x="355" y="15" width="190" height="82" rx="12"/>
+      <g class="device-art battery-art"><rect x="415" y="29" width="70" height="36" rx="6" fill="url(#goldFoil)" stroke="#f8e4b5" stroke-width="2"/><path d="M485 40 H492 V54 H485" stroke="#f8e4b5" stroke-width="4" fill="none"/><path d="M427 47 H473 M450 35 V59" stroke="#fff3d1" stroke-width="3" stroke-linecap="round"/></g>
+      <text x="450" y="81" text-anchor="middle">蓄电池</text><text class="node-subtitle" x="450" y="94" text-anchor="middle">BATTERY</text>
+    </g>
+    <g id="mechanismNodeAdcs" class="mechanism-node" data-device-id="adcs" role="button" tabindex="0" aria-label="选择姿态控制与反作用轮">
+      <rect x="45" y="330" width="200" height="90" rx="12"/>
+      <g class="device-art adcs-art"><circle cx="105" cy="370" r="23" fill="#314e6a" stroke="#b8d5eb" stroke-width="3"/><circle cx="105" cy="370" r="7" fill="#a6d9ef"/><circle cx="155" cy="370" r="23" fill="#314e6a" stroke="#b8d5eb" stroke-width="3"/><circle cx="155" cy="370" r="7" fill="#a6d9ef"/><path d="M105 347 V393 M82 370 H128 M155 347 V393 M132 370 H178" stroke="#8fc3e8" stroke-width="2"/></g>
+      <text x="145" y="407" text-anchor="middle">姿控 / 反作用轮</text>
+    </g>
+    <g id="mechanismNodePayload" class="mechanism-node" data-device-id="payload" role="button" tabindex="0" aria-label="选择任务载荷">
+      <rect x="350" y="330" width="200" height="90" rx="12"/>
+      <g class="device-art payload-art"><path d="M410 354 L430 345 H470 L490 354 V386 H410 Z" fill="url(#goldFoil)" stroke="#f4dba5" stroke-width="2"/><circle cx="450" cy="366" r="17" fill="url(#lensGlow)" stroke="#b8eaff" stroke-width="3"/><circle cx="450" cy="366" r="5" fill="#e4fbff"/></g>
+      <text x="450" y="407" text-anchor="middle">任务载荷</text>
+    </g>
+    <g id="mechanismNodeComm" class="mechanism-node" data-device-id="comm" role="button" tabindex="0" aria-label="选择测控通信与发射机">
+      <rect x="655" y="330" width="200" height="90" rx="12"/>
+      <g class="device-art comm-art"><path d="M720 386 Q755 340 790 386" fill="none" stroke="#c6d8e9" stroke-width="4"/><path d="M755 370 V391 M739 391 H771" stroke="#d9e8f4" stroke-width="3"/><path d="M730 355 Q755 329 780 355 M718 344 Q755 307 792 344" fill="none" stroke="#5bd8ee" stroke-width="2.5" stroke-linecap="round"/></g>
+      <text x="755" y="407" text-anchor="middle">测控通信 / 天线</text>
+    </g>
+    <g id="mechanismNodeThermal" class="mechanism-node" data-device-id="thermal" role="button" tabindex="0" aria-label="选择热控系统">
+      <rect x="655" y="145" width="200" height="120" rx="12"/>
+      <g class="device-art thermal-art"><path d="M700 170 H810 V228 H700 Z" fill="#263e57" stroke="#b4cce0" stroke-width="2"/><path d="M715 170 V228 M735 170 V228 M755 170 V228 M775 170 V228 M795 170 V228" stroke="#7fa9c9" stroke-width="3"/><path d="M690 184 H820 M690 212 H820" stroke="#7fa9c9" stroke-width="2"/><path d="M755 178 C740 194 770 200 755 218" fill="none" stroke="#ffb45c" stroke-width="3" stroke-linecap="round"/></g>
+      <text x="755" y="247" text-anchor="middle">热控 / 散热组件</text><text class="node-subtitle" x="755" y="261" text-anchor="middle">THERMAL</text>
+    </g>
+  </g>
+</svg>
+    <p class="continuous-muted">逻辑拓扑示意，不代表 CAD 实装位置、布线或安装坐标；链路状态仅由对应原生遥测质量决定。</p>
+  </div>
+  <div id="continuousDeviceModelLinks" class="continuous-muted">尚无可验证链路读数。</div>
+</section>
+<section class="continuous-card" aria-label="长稳验收证据">
             <div class="section-heading compact"><h2>长稳验收证据采集</h2><span id="continuousEnduranceStatus" class="status-chip status-muted">尚未采集</span></div>
             <p class="continuous-muted">按真实墙钟时间持续留存遥测、资源和写盘证据。关闭浏览器不会结束服务器端采样；父进程崩溃后证据视为未完成。</p>
             <div class="continuous-actions" style="margin-top: 12px">
@@ -1597,6 +1695,17 @@
               <div><span>电池 SOC</span><strong id="continuousSoc">—</strong></div>
             </div>
             <p class="continuous-muted">上方为实时缓冲趋势（最近 280 帧），不等于持久化全历史；缺失样本不插值或伪造数据。</p>
+            <section class="continuous-card" aria-label="实时设备与能源链路">
+              <div class="section-heading compact"><h2>实时设备模型 · 供配电机理链路</h2><span id="continuousEpsQuality" class="status-chip status-muted">等待 EPS 遥测</span></div>
+              <div class="continuous-metrics continuous-last">
+                <div><span>蓄电池 SOC</span><strong id="continuousDeviceBatterySoc">—</strong></div>
+                <div><span>太阳电池阵输出</span><strong id="continuousDeviceSolarPower">—</strong></div>
+                <div><span>电源净功率</span><strong id="continuousDeviceNetPower">—</strong></div>
+              </div>
+              <div id="continuousEpsLinks" class="continuous-muted" role="status" aria-live="polite">太阳电池阵 → 供电母线；供电母线净功率平衡。数据来自独立 whole.eps 原生遥测流。</div>
+              <div id="continuousEpsBranches" class="continuous-muted" role="status" aria-live="polite">PDU 支路交付功率等待真实遥测。</div>
+            </section>
+            
             <details id="continuousHistoryPanel" class="continuous-native-config">
               <summary>历史遥测精确查询 · 需先暂停或结束会话</summary>
               <p class="continuous-muted">从带哈希链的持久化遥测日志精确读取，不抽样、不插值。一次最多返回 3,000 条；数据过多请缩小时段。</p>
@@ -1869,6 +1978,7 @@
 
   <script src="/assets/vendor/globe/globe.gl.min.js" defer></script>
   <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
+  <script type="module" src="/assets/realtime-spacecraft-model.js?v=r1-3-3d-1"></script>
   <script type="module" src="/assets/satellite-scene.js?v=p9m4-engineering-mapping-1"></script>
   <script type="module" src="/assets/birds-cad-viewer.js?v=p9m4-d-review-5"></script>
   <script>window.SAT_SIM_STATIC_VERSION = "0.7.8";</script>

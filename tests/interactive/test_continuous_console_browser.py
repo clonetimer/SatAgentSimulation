@@ -110,6 +110,40 @@ def _reveal_with_keyboard(page, selector, label, tmp_path, records):
     return _navigation_snapshot(page, selector, label + "-after", tmp_path, records)
 
 
+def _wait_for_command_submission(page, key, count, page_errors):
+    try:
+        page.wait_for_function(
+            "(expected) => Array.isArray(window[expected.key]) && window[expected.key].length === expected.count",
+            arg={"key": key, "count": count},
+            timeout=5000,
+        )
+    except Exception as error:
+        diagnostic = page.evaluate("""() => {
+            const dialog = document.querySelector('dialog.live-command-dialog');
+            const form = dialog?.querySelector('form');
+            const submit = form?.querySelector('button[type=submit]');
+            const picker = form?.elements?.operation;
+            const alert = form?.querySelector('[data-command-error]');
+            return {
+                dialogOpen: Boolean(dialog?.open),
+                operation: picker?.value ?? null,
+                submitDisabled: submit?.disabled ?? null,
+                formValid: form?.checkValidity() ?? null,
+                invalidFields: [...(form?.querySelectorAll(':invalid') ?? [])].map(node => ({
+                    name: node.name, value: node.value, message: node.validationMessage,
+                    hidden: node.offsetParent === null
+                })),
+                commandError: alert?.textContent ?? null,
+                formHandler: typeof form?.onsubmit
+            };
+        }""")
+        raise AssertionError(
+            f"Command callback was not reached for {key}={count}; "
+            f"diagnostic={json.dumps(diagnostic, ensure_ascii=False)}; "
+            f"page_errors={page_errors}"
+        ) from error
+
+
 def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkeypatch):
     playwright_module = pytest.importorskip("playwright.sync_api")
     monkeypatch.setenv("SAT_SIM_INTERACTIVE_ENABLED", "1")
@@ -262,8 +296,10 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
             assert page.locator("#interactiveView").is_hidden()
             assert page.locator("#continuousNavButton").get_attribute("class").find("active") != -1
             assert page.locator("#continuousState").inner_text() == "未选择"
-            page.get_by_text("已连接服务器遥控目录：54 类指令", exact=False).wait_for(timeout=15000)
-            assert page.locator("#continuousOperation option").count() == 54
+            catalog_count = len(client.get("/interactive/commands/catalog").json()["commands"])
+            assert catalog_count >= 54
+            page.get_by_text(f"已连接服务器遥控目录：{catalog_count} 类指令", exact=False).wait_for(timeout=15000)
+            assert page.locator("#continuousOperation option").count() == catalog_count
             # A catalogue alone is insufficient without a selected session.
             assert page.locator("#continuousCommandSubmit").is_disabled()
             # The same backend command catalogue drives the continuous console.
@@ -349,6 +385,73 @@ def test_chromium_creates_operates_and_stops_continuous_session(tmp_path, monkey
                 "() => document.querySelector('#continuousOrbit').textContent.includes('7000000')",
                 timeout=15000,
             )
+            # R1.3 operational device list is interactive even when a protocol-double
+            # does not provide physical measurements; missing values remain unavailable.
+            page.get_by_role('button', name='测控通信 / 发射机 · 不可用').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            assert 'is-selected' in page.locator('#mechanismNodeComm').get_attribute('class').split()
+            assert '不可用' in page.locator('#continuousDeviceSelectedDetail').inner_text()
+            link_button = page.locator('#continuousDeviceModelLinks [data-link-id="comm-rate"]')
+            assert link_button.is_visible()
+            link_button.click()
+            assert link_button.get_attribute('aria-pressed') == 'true'
+            assert 'is-selected' in page.locator('#mechanismLinkCommDownlink').get_attribute('class').split()
+            page.locator('#mechanismLinkBusAdcs').focus()
+            page.locator('#mechanismLinkBusAdcs').press('Enter')
+            assert page.locator('#mechanismLinkBusAdcs').get_attribute('aria-pressed') == 'true'
+            page.locator('#continuousDeviceModelList [data-device-id="adcs"]').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '姿态控制 / 反作用轮'
+            assert 'is-selected' in page.locator('#mechanismNodeAdcs').get_attribute('class').split()
+            page.locator('#mechanismNodeSolar').click()
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
+            page.locator('#mechanismNodeBattery').focus()
+            page.locator('#mechanismNodeBattery').press('Enter')
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '蓄电池'
+            page.locator('#realtimeSpacecraftCanvas').wait_for(state='visible')
+            assert page.locator('#realtimeSpacecraftCanvas').evaluate('(canvas) => canvas.getBoundingClientRect().width > 0 && canvas.getBoundingClientRect().height > 0')
+            page.wait_for_function('() => Boolean(window.SatRealtimeSpacecraftModel)', timeout=10000)
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('solar')")
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '太阳电池阵'
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectDevice('comm')")
+            assert page.locator('#continuousDeviceSelectedName').inner_text() == '测控通信 / 发射机'
+            page.evaluate("window.SatRealtimeSpacecraftModel.selectLink('downlink')")
+            assert page.locator("#continuousDeviceModelLinks [data-link-id='comm-rate']").get_attribute('aria-pressed') == 'true'
+            # Browser-level deterministic model probe; these injected frames are
+            # test fixtures, not claims about the native Basilisk physical run.
+            motion = page.evaluate("""() => {
+                const model=window.SatRealtimeSpacecraftModel;
+                const frame=(seq,t,quality='GOOD',speed=2,power=20)=>({
+                  quality,session_id:'r13-browser-probe',stream:'whole.adcs',
+                  sequence:seq,sim_time_s:t,
+                  values:{'adcs.rw.measured_speed_rad_s_0':speed}
+                });
+                const eps=(seq,t,power)=>({
+                  quality:'GOOD',session_id:'r13-browser-probe',stream:'whole.eps',
+                  sequence:seq,sim_time_s:t,
+                  values:{'eps.branch.adcs_power_w':power}
+                });
+                model.update({adcs:frame(0,0),eps:eps(0,0,20)});
+                const initial=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const stepped=model.diagnostics();
+                model.update({adcs:frame(1,0.5),eps:eps(1,0.5,20)});
+                const paused=model.diagnostics();
+                model.update({adcs:frame(0,0,'GOOD',99),eps:eps(0,0,999)});
+                const stale=model.diagnostics();
+                model.update({adcs:frame(2,1,'INVALID'),eps:eps(2,1,0)});
+                const invalid=model.diagnostics();
+                model.update({adcs:null,eps:null,comm:null,thermal:null});
+                return {initial,stepped,paused,stale,invalid};
+            }""")
+            assert abs(motion['stepped']['wheelAngles'][0] - motion['initial']['wheelAngles'][0] - 1.0) < 1e-6
+            assert motion['paused']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stepped']['flowPhases']['adcs'] > motion['initial']['flowPhases']['adcs']
+            assert motion['paused']['flowPhases']['adcs'] == motion['stepped']['flowPhases']['adcs']
+            assert motion['stale']['wheelAngles'] == motion['stepped']['wheelAngles']
+            assert motion['stale']['values']['adcs'] == motion['stepped']['values']['adcs']
+            assert motion['stale']['streamTimes'] == motion['stepped']['streamTimes']
+            assert motion['invalid']['wheelAngles'] == motion['paused']['wheelAngles']
+            assert motion['invalid']['active']['adcs'] is False
             # Leaving the wizard must not stop the live session; the wizard
             # should offer a direct re-entry action for the same session.
             active_session_id = page.locator("#continuousSelectedSessionSummary strong").inner_text()
@@ -538,8 +641,10 @@ def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -567,7 +672,7 @@ def test_simplified_monitor_can_schedule_a_normal_telecommand_at_future_sim_time
             dialog.get_by_text("定时执行", exact=True).click()
             dialog.locator('[name="execute_at_sim_time_s"]').fill("5.5")
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__timedCommands.length === 1")
+            _wait_for_command_submission(page, "__timedCommands", 1, failures)
             sent = page.evaluate("window.__timedCommands[0]")
             assert sent["operation"] == "session.mode.set"
             assert sent["parameters"] == {"mode": "downlink"}
@@ -605,8 +710,10 @@ def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedba
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -641,7 +748,7 @@ def test_simplified_monitor_sends_eps_branch_limit_and_reads_actual_power_feedba
             dialog.locator('[name="branch"]').select_option("adcs")
             dialog.locator('[name="limit_w"]').fill("0")
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__epsCommands.length === 1")
+            _wait_for_command_submission(page, "__epsCommands", 1, failures)
             sent = page.evaluate("window.__epsCommands[0]")
             assert sent["operation"] == "eps.branch.limit.set"
             assert sent["target"] == "whole_spacecraft"
@@ -692,8 +799,10 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -721,7 +830,7 @@ def test_simplified_monitor_sends_normal_thermal_commands_and_reads_native_effec
             operation.select_option("thermal.heater.control.set")
             dialog.locator('[name="mode"]').select_option("on")
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__thermalCommands.length === 1")
+            _wait_for_command_submission(page, "__thermalCommands", 1, failures)
             sent = page.evaluate("window.__thermalCommands[0]")
             assert sent["operation"] == "thermal.heater.control.set"
             assert sent["target"] == "whole_spacecraft"
@@ -819,8 +928,10 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -863,7 +974,7 @@ def test_simplified_monitor_sends_normal_propulsion_burn_and_stop_commands(tmp_p
             dialog.locator('[name="thruster_index"]').select_option("1")
             dialog.locator('[name="duration_s"]').fill("0.5")
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__propulsionCommands.length === 1")
+            _wait_for_command_submission(page, "__propulsionCommands", 1, failures)
             started = page.evaluate("window.__propulsionCommands[0]")
             assert started["operation"] == "propulsion.burn.set"
             assert started["target"] == "whole_spacecraft"
@@ -941,8 +1052,10 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -975,7 +1088,7 @@ def test_simplified_monitor_switches_adcs_strategy_and_reports_loop_state(tmp_pa
             operation.select_option("adcs.strategy.set")
             dialog.locator('[name="strategy"]').select_option("coast")
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__adcsCommands.length === 1")
+            _wait_for_command_submission(page, "__adcsCommands", 1, failures)
             strategy_command = page.evaluate("window.__adcsCommands[0]")
             assert strategy_command["operation"] == "adcs.strategy.set"
             assert strategy_command["target"] == "subsystem.adcs"
@@ -1044,8 +1157,10 @@ def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path)
                     configurable: true,
                 });
             """)
+            scene_script = client.get("/assets/live-scenes.js")
             script = client.get("/assets/live-object-view.js")
-            assert script.status_code == 200
+            assert scene_script.status_code == script.status_code == 200
+            page.add_script_tag(content=scene_script.text)
             page.add_script_tag(content=script.text)
             page.evaluate("""() => {
                 const controller = new AbortController();
@@ -1081,7 +1196,7 @@ def test_simplified_monitor_loads_and_controls_native_mission_timeline(tmp_path)
                 "5,observation\n30,downlink\n45,safe"
             )
             dialog.locator('button[type="submit"]').click()
-            page.wait_for_function("window.__timelineCommands.length === 1")
+            _wait_for_command_submission(page, "__timelineCommands", 1, failures)
             loaded = page.evaluate("window.__timelineCommands[0]")
             assert loaded["operation"] == "mission.timeline.load"
             assert loaded["target"] == "whole_spacecraft"

@@ -33,6 +33,8 @@ def exact_telemetry_window(
     rows: list[dict[str, Any]] = []
     scanned = 0
     count, last_hash = 0, "0" * 64
+    previous_sequence = -1
+    previous_sim_time_s = -1.0
     for count, event in enumerate(SessionWorkspace.iter_telemetry(path), start=1):
         last_hash = event["entry_hash"]
         frame = event.get("frame", {})
@@ -42,6 +44,13 @@ def exact_telemetry_window(
         value = frame.get("sim_time_s")
         if type(value) not in (int, float) or not isfinite(value):
             raise ValueError("HISTORY_INVALID_STORED_TIMESTAMP")
+        sequence = frame.get("sequence")
+        if type(sequence) is not int or sequence <= previous_sequence:
+            raise ValueError("HISTORY_NON_MONOTONIC_SEQUENCE")
+        if float(value) <= previous_sim_time_s:
+            raise ValueError("HISTORY_NON_MONOTONIC_SIMULATION_TIME")
+        previous_sequence = sequence
+        previous_sim_time_s = float(value)
         if float(value) < start_s or float(value) > end_s:
             continue
         if len(rows) >= max_rows:

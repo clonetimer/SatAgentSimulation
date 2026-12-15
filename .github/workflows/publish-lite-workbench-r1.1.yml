@@ -1,0 +1,101 @@
+name: Publish Lite workbench R1.1 release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-manifests/lite-workbench-r1.1.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv==0.12.12
+      - name: Prepare locked Windows runtime
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python scripts/setup_uv.py --without-environment
+      - name: Build final Windows x64 product and source archives
+        run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.11 --output .tmp\lite-r1.1-release
+      - name: Verify package archives and SHA-256 manifest
+        shell: pwsh
+        run: |
+          $root = ".tmp\lite-r1.1-release"
+          $binary = Get-ChildItem $root -Filter "*windows-x64.zip" | Select-Object -First 1
+          $source = Get-ChildItem $root -Filter "*-source.zip" | Select-Object -First 1
+          $manifest = Join-Path $root "SHA256SUMS.txt"
+          if (-not $binary -or -not $source -or -not (Test-Path $manifest)) {
+            throw "Final Windows package, source archive or SHA256SUMS.txt is missing."
+          }
+          foreach ($line in Get-Content $manifest) {
+            if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+              $expected = $Matches[1].ToUpperInvariant()
+              $name = $Matches[2].Trim()
+              $file = Join-Path $root $name
+              if (-not (Test-Path $file)) { throw "Manifest file is missing: $name" }
+              $actual = (Get-FileHash $file -Algorithm SHA256).Hash
+              if ($actual -ne $expected) { throw "SHA-256 mismatch: $name" }
+              "SHA256 PASS $name $actual"
+            }
+          }
+          Get-FileHash $binary.FullName -Algorithm SHA256
+          Get-FileHash $source.FullName -Algorithm SHA256
+      - name: Publish GitHub Release and upload verified assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: workbench-lite-v0.7.11
+          target_commitish: ${{ github.sha }}
+          name: 卫星仿真工作台简版 v0.7.11 · R1.1 全视口自适应
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            .tmp/lite-r1.1-release/*windows-x64.zip
+            .tmp/lite-r1.1-release/*-source.zip
+            .tmp/lite-r1.1-release/SHA256SUMS.txt
+          body: |
+            ## SatAgentSimulation 简版工作台 R1.1
+
+            本版本基于全视口自适应布局升级，完整利用桌面浏览器可用空间，并适配平板与手机屏幕。
+
+            ### 主要更新
+            - 首页解除原 1390px 内容宽度上限，整星工作区随视口伸展。
+            - 整星结构图保持比例，设备标注与图像坐标同步。
+            - 右侧分系统设备面板与主工作区自适应布局。
+            - 平板和手机自动切换为纵向布局。
+            - 保留原有分系统导航、实时遥控、任务创建、仿真回放能力。
+
+            ### 验收
+            - Chromium 六种分辨率回归通过。
+            - 连续浏览器回归 13 项通过。
+            - Windows x64 EXE 实际启动及首页、CSS、卫星图像 HTTP 检查通过。
+            - 原生 Basilisk 54 项综合回归通过。
+            - 连续仿真 180 秒与 3600 秒压力测试通过。
+
+            ### 下载
+            - Windows x64：解压后运行 SatAgentWorkbenchLite.exe。
+            - Source：配套轻量源码。
+            - SHA256SUMS.txt：两个 ZIP 文件的 SHA-256 校验值。
+
+            Windows 运行包自带 Python 运行环境。默认仅允许本机访问；局域网访问请使用可信私人 Wi-Fi。
+      - name: Upload release build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lite-workbench-r1.1-release-build-evidence
+          path: .tmp/lite-r1.1-release/
+          if-no-files-found: warn
+          retention-days: 30

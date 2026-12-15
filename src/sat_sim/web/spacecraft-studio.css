@@ -401,3 +401,207 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
 .live-queue-telemetry th, .live-queue-telemetry td { padding: .45rem .2rem; text-align: right; border-top: 1px solid #395365; }
 .live-queue-telemetry th:first-child { text-align: left; }
 .live-queue-telemetry th small { display: block; font-weight: normal; color: var(--studio-muted, #b4ccdb); }
+
+
+/* Lite workbench R1.1: use the complete viewport for the whole-spacecraft browser.
+   Keep the spacecraft artwork and its callouts in one aspect-ratio-preserving box. */
+body:has(#model:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+body:has(#model:not([hidden])) > header { flex: 0 0 auto; }
+main:has(#model:not([hidden])) {
+  width: 100%;
+  max-width: none;
+  flex: 1 0 auto;
+  min-height: calc(100vh - 66px);
+  min-height: calc(100dvh - 66px);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(12px, 1.5vw, 24px) clamp(14px, 2.2vw, 36px) clamp(12px, 1.6vh, 20px);
+}
+#model {
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#model > .heading { flex: 0 0 auto; }
+#model > .columns {
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: min(620px, 68vh);
+  grid-template-columns: minmax(0, 2.35fr) minmax(300px, .95fr);
+  align-items: stretch;
+}
+#model > .columns > .viewport {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+#model #subsystems { flex: 0 0 auto; }
+#model #inspector {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+@media (min-width: 1500px) {
+  main:has(#model:not([hidden])) {
+    padding-inline: clamp(28px, 3vw, 64px);
+  }
+  #model > .columns { grid-template-columns: minmax(0, 2.5fr) minmax(340px, .9fr); }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  #model > .columns { grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); }
+  #model #inspector { padding: 14px; }
+  #model #systemDetail h2 { font-size: 20px; }
+  #model .studio-equipment button { gap: 5px; font-size: 12px; }
+}
+@media (max-width: 760px) {
+  body:has(#model:not([hidden])) { display: block; min-height: 100vh; }
+  main:has(#model:not([hidden])) {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 14px 12px 24px;
+  }
+  #model { display: block; min-height: 0; }
+  #model > .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  #model #inspector { height: auto; max-height: none; overflow: visible; }
+}
+@media (max-width: 420px) {
+  #model .heading { align-items: flex-start; flex-direction: column; }
+  #model .heading > .actions { width: 100%; flex-wrap: wrap; }
+  #model .heading > .actions > * { flex: 1 1 auto; }
+}
+
+
+/* Keep the stage at the source artwork ratio so percentage callouts never drift. */
+#model #wholeCraftStage {
+  width: 100%;
+  height: auto;
+  flex: 0 0 auto;
+  align-self: stretch;
+  margin-block: auto;
+  aspect-ratio: 2;
+  min-height: 0;
+  max-width: 100%;
+}
+#model #wholeCraftStage #craft {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+#model #wholeCraftStage[data-view=outer] { aspect-ratio: 1350 / 691; }
+@media (max-width: 900px) {
+  #model > .columns { grid-template-columns: minmax(0, 1fr); }
+  #model #inspector {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+  }
+  #model #wholeCraftStage { margin-block: 0; }
+}
+@media (max-width: 760px) {
+  #model #wholeCraftStage {
+    width: 100%;
+    height: auto;
+    flex: none;
+    align-self: stretch;
+    margin-block: 0;
+    aspect-ratio: 2;
+  }
+  #model #wholeCraftStage #craft {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
+
+
+/* R1.2: adjustable workspace shell. */
+#model #wholeOverview.columns {
+  --workspace-model-ratio: 68fr;
+  display: grid;
+  grid-template-columns: minmax(320px, var(--workspace-model-ratio, 68fr)) 14px minmax(280px, var(--workspace-inspector-ratio, 32fr));
+  align-items: stretch;
+}
+#workspaceSplitter {
+  position: relative;
+  display: block;
+  width: 14px;
+  min-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #193548;
+  cursor: col-resize;
+  touch-action: none;
+  outline-offset: -3px;
+}
+#workspaceSplitter::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 42px;
+  border-radius: 4px;
+  background: #7594a4;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%,-50%);
+}
+#workspaceSplitter:hover::after,
+#workspaceSplitter:focus-visible::after { background: var(--accent); }
+#workspaceSplitter:focus-visible { outline: 2px solid var(--accent); }
+#model #wholeOverview.inspector-collapsed { grid-template-columns: minmax(0,1fr) 0 0; }
+#model #wholeOverview.inspector-collapsed #inspector { display: none; }
+#model #wholeOverview.inspector-collapsed #workspaceSplitter { display: none; }
+.workspace-controls { display:flex; justify-content:flex-end; gap:8px; padding:10px 0 0; }
+.workspace-controls button { background:#102b3c; color:#dcebef; border:1px solid #344c5d; }
+#model .model-zoom-controls { display:flex; align-items:center; gap:4px; margin-left:8px; }
+#model .model-zoom-controls button { min-width:34px; padding:4px 9px; color:var(--pale); background:#102b3c; border:1px solid var(--edge); }
+#model .model-zoom-controls button:disabled { opacity:.4; cursor:not-allowed; }
+#model #wholeCraftStage { overflow:hidden; }
+#model #modelTransform {
+  position:relative;
+  width:100%;
+  transform:scale(1);
+  transform-origin:center center;
+  transition:transform 120ms ease-out;
+  will-change:transform;
+}
+#model #modelTransform #craft { display:block; width:100%; height:auto; }
+#model #modelTransform #wholeCraftCallouts { position:absolute; inset:0; }
+#model .craft-callout[aria-pressed="true"] {
+  border-color:#a2f1dd;
+  background:#245064;
+  box-shadow:0 0 0 2px #87e2d255;
+  z-index:3;
+}
+@media (prefers-reduced-motion: reduce) {
+  #model #modelTransform { transition:none; }
+}
+@media (max-width: 900px) {
+  #model #wholeOverview.columns { grid-template-columns:minmax(0,1fr); }
+  #model #workspaceSplitter { display:none; }
+  #model #wholeOverview.inspector-collapsed #inspector { display:block; }
+  #model #wholeOverview.inspector-collapsed #inspector[hidden] { display:none; }
+}
+
+:is(#liveDesign,#liveMonitor) .live-equipment-stage{position:relative;display:block;min-height:340px;height:clamp(340px,52vh,560px);background:radial-gradient(ellipse at 50% 38%,#19394d 0%,#0d2030 68%);border:1px solid #315064}
+:is(#liveDesign,#liveMonitor) .live-equipment-model-canvas{display:block;width:100%;height:100%;background:transparent}
+:is(#liveDesign,#liveMonitor) .live-equipment-label{position:absolute;z-index:2;pointer-events:none;font-size:13px;font-weight:600;text-shadow:0 1px 4px #06111b}
+:is(#liveDesign,#liveMonitor) .live-equipment-readout{position:absolute;left:14px;right:14px;bottom:12px;z-index:3;display:flex;gap:8px 18px;flex-wrap:wrap;padding:9px 12px;border:1px solid #46677a;border-radius:5px;background:rgba(7,20,31,.88);color:#e4f2f7;font-size:13px;font-variant-numeric:tabular-nums}
+:is(#liveDesign,#liveMonitor) .live-equipment-readout strong{width:100%;color:#9fe4d8;font-size:14px}

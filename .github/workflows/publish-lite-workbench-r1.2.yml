@@ -1,0 +1,87 @@
+name: Publish Lite workbench R1.2 release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-manifests/lite-workbench-r1.2.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: python -m pip install uv==0.12.12
+      - name: Prepare locked Windows runtime
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: python scripts/setup_uv.py --without-environment
+      - name: Build final Windows x64 product and source archives
+        run: .venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.7.12 --output .tmp\lite-r1.2-release
+      - name: Verify package archives and SHA-256 manifest
+        shell: pwsh
+        run: |
+          $root = ".tmp\lite-r1.2-release"
+          $binary = Get-ChildItem $root -Filter "*windows-x64.zip" | Select-Object -First 1
+          $source = Get-ChildItem $root -Filter "*-source.zip" | Select-Object -First 1
+          $manifest = Join-Path $root "SHA256SUMS.txt"
+          if (-not $binary -or -not $source -or -not (Test-Path $manifest)) {
+            throw "Final Windows package, source archive or SHA256SUMS.txt is missing."
+          }
+          foreach ($line in Get-Content $manifest) {
+            if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+              $expected = $Matches[1].ToUpperInvariant()
+              $name = $Matches[2].Trim()
+              $file = Join-Path $root $name
+              if (-not (Test-Path $file)) { throw "Manifest file is missing: $name" }
+              $actual = (Get-FileHash $file -Algorithm SHA256).Hash
+              if ($actual -ne $expected) { throw "SHA-256 mismatch: $name" }
+              "SHA256 PASS $name $actual"
+            }
+          }
+          Get-FileHash $binary.FullName -Algorithm SHA256
+          Get-FileHash $source.FullName -Algorithm SHA256
+      - name: Publish GitHub Release and upload verified assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: workbench-lite-v0.7.12
+          target_commitish: ${{ github.sha }}
+          name: 卫星仿真工作台简版 v0.7.12 · R1.2 自适应交互与工作区优化
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            .tmp/lite-r1.2-release/*windows-x64.zip
+            .tmp/lite-r1.2-release/*-source.zip
+            .tmp/lite-r1.2-release/SHA256SUMS.txt
+          body: |
+            ## SatAgentSimulation 简版工作台 R1.2
+            - 工作区拖动、折叠、恢复及本地布局记忆。
+            - 整星结构图缩放 1.0–2.5 倍、适应窗口及标注同步。
+            - 保留原有响应式布局和仿真接口。
+            ## 验收范围
+            专项交互、响应式、Windows 预览包启动及资源检查已通过。
+            经用户批准，3600 秒长时仿真和完整回归留待本地验收；间歇性加速执行超时尚未解决。
+            真实设备标注在所有缩放级别的覆盖及用户 Windows 实机验收仍待确认。本次发布为工作台交互升级，不代表完整仿真资格验收。
+            ## 下载
+            Windows x64 解压后运行 SatAgentWorkbenchLite.exe；另附源码和 SHA256SUMS.txt。
+      - name: Upload release build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lite-workbench-r1.2-release-build-evidence
+          path: .tmp/lite-r1.2-release/
+          if-no-files-found: warn
+          retention-days: 30
