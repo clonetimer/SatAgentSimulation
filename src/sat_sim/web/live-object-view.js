@@ -1117,6 +1117,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     'thermal.heater.sensor.set':['选择加热器控温测点','whole_spacecraft'],
     'thermal.radiator.control.set':['设置散热器展开模式','whole_spacecraft'],
     'propulsion.burn.set':['推进点火与停止','whole_spacecraft'],
+    'propulsion.transfer.set':['轨道转移','whole_spacecraft'],
     'propulsion.tank.feed.set':['设置贮箱供给','whole_spacecraft'],
     'propulsion.thruster.authorization.set':['设置推力器点火授权','whole_spacecraft'],
   };
@@ -1665,6 +1666,28 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       thruster.onchange=readCurrent;readCurrent();
       hint.textContent='授权适用于该台下一次预设或遥控点火。已开始的脉冲按原指令结束。';
       readParameters=()=>({thruster_index:Number(thruster.value),enabled:enabled.value==='on'});
+    }else if(operation==='propulsion.transfer.set'){
+      const action=select('action','变轨操作',[['plan','规划变轨'],['execute','执行计划'],['pause','暂停调姿'],['resume','恢复调姿'],['cancel','取消变轨']]);
+      const method=select('method','转移方式',[['hohmann','霍曼'],['lambert','兰伯特']]);
+      const height=number('target_altitude_km','目标轨道高度（km）',505,1,100000);
+      const flight=number('flight_time_s','飞行时间（s）',2000,1,10000);
+      const phase=number('target_phase_deg','目标初相角（°）',10,0,359.999999);
+      const refresh=()=>{
+        for(const input of [method,height,flight,phase]){
+          input.disabled=action.value!=='plan'||([flight,phase].includes(input)&&method.value!=='lambert');
+          input.parentElement.hidden=input.disabled;
+        }
+        hint.textContent={
+          plan:'按当前轨道与装机估算。请先清除预设点火计划，规划不会点火。',
+          execute:'按最新轨道重新求解，预留 480 秒调姿。点火仍受安全保护。',
+          pause:'仅在点火前暂停调姿，原定窗口不顺延。',
+          resume:'恢复后重新确认姿态稳定，错过窗口将取消。',
+          cancel:'停止当前点火并取消剩余计划。'
+        }[action.value];
+      };
+      action.onchange=method.onchange=refresh;refresh();
+      readParameters=()=>action.value==='plan'?{action:'plan',method:method.value,target_altitude_km:height.valueAsNumber,
+        ...(method.value==='lambert'?{flight_time_s:flight.valueAsNumber,target_phase_deg:phase.valueAsNumber}:{})}:{action:action.value};
     }else if(operation==='propulsion.burn.set'){
       const current=frame?.values??{};
       const action=select('action','推进操作',[['start','开始点火'],['stop','停止点火']]);
@@ -1751,6 +1774,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   function updatePropulsionAvailability(){
     for(const [operation,available] of [
       ['propulsion.burn.set',frame?.values?.['propulsion.enabled']===1],
+      ['propulsion.transfer.set',frame?.values?.['propulsion.enabled']===1],
       ['propulsion.tank.feed.set',frame?.values?.[tankFeedFields[0]]!=null],
       ['propulsion.thruster.authorization.set',frame?.values?.['propulsion.thruster_authorized_0']!=null],
     ]){
@@ -2095,6 +2119,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       if(authorized!==Number(p.enabled))return '等待点火授权遥测';
       return (p.thruster_index+1)+' 号推力器 · '+(authorized?'已授权点火':'已禁止点火');
     }
+    if(command.operation==='propulsion.transfer.set'){
+      const stage=values['transfer.phase'];
+      const status=['待命','出发调姿','出发点火阶段','入轨调姿','入轨点火阶段','两次点火结束','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][stage];
+      if(!status)return '等待变轨遥测';
+      if(![1,2,3,4,8,9].includes(stage))return status;
+      return status+' · 计划点火 '+values['transfer.first_start_s']+' / '+values['transfer.second_start_s']+' s · 预计消耗 '+Number(values['transfer.planned_fuel_kg']).toFixed(4)+' kg';
+    }
     if(command.operation==='propulsion.burn.set'){
       if(values['propulsion.enabled']!==1)return '推进分系统未装载';
       const status=values['propulsion.burn_request_status'];
@@ -2202,6 +2233,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
       operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
+      operation==='propulsion.transfer.set'?({plan:'规划变轨',execute:'执行变轨',pause:'暂停调姿',resume:'恢复调姿',cancel:'取消变轨'}[parameters.action]):
       operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
       operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
     const command={command_id:'tc-'+randomWorkbenchId(),operation,title,parameters,angles,q,
@@ -2463,7 +2495,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         'propulsion.propellant_used_kg');
       if(whole){
         const {maneuverOrbitFields}=await import('./propulsion-maneuver-view.js');
-        installedCommandFields.push(...maneuverOrbitFields);
+        installedCommandFields.push(...maneuverOrbitFields,'transfer.phase','transfer.first_start_s',
+          'transfer.second_start_s','transfer.planned_fuel_kg','transfer.target_altitude_m');
       }
       for(let i=0;i<(form.parameters.values.propulsion_thruster_count??2);i++)
         installedCommandFields.push('propulsion.thruster_authorized_'+i,
@@ -2606,7 +2639,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         },monitorOnly&&whole,frame=>{
           activeFault=Boolean(frame.values?.['label.fault_active']);degraded=Boolean(frame.values?.['label.degradation_active']);updateStatus();commands?.publishFrame(frame);
         },(t,sequence,ids,gap)=>commands?.publishFaultFrame(t,sequence,ids,gap),
-        commands?()=>commands.openOperation('propulsion.burn.set'):null);
+        commands?operation=>commands.openOperation(operation):null);
       }
       if(active||(archiveLink&&['NOT_READY','SEALING'].includes(s.archive_status)))timer=setTimeout(refresh,650);
     }catch(e){

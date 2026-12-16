@@ -82,7 +82,27 @@ def _frame(sequence: int, time_s: float, state: np.ndarray, burn_index: int) -> 
         **{f"orbit.velocity_m_s_{axis}": float(velocity[i]) for i, axis in enumerate("xyz")},
         **osculating_orbit_fields(position, velocity, mu_m3_s2=EARTH_MU_M3_S2, reference_radius_m=EARTH_RADIUS_M),
     }
+    momentum=np.cross(position,velocity)
+    norm=np.linalg.norm(momentum)
+    if norm>0:
+        normal=momentum/norm
+        node=np.array([-normal[1],normal[0],0.])
+        evec=np.cross(velocity,momentum)/EARTH_MU_M3_S2-position/radius
+        def angle(u,v):
+            return math.degrees(math.atan2(np.dot(normal,np.cross(u,v)),np.dot(u,v)))%360
+        if np.linalg.norm(node)>1e-10:
+            values["orbit.raan_deg"]=math.degrees(math.atan2(node[1],node[0]))%360
+            if np.linalg.norm(evec)>1e-9:
+                values["orbit.arg_perigee_deg"]=angle(node,evec)
+        if np.linalg.norm(evec)>1e-9:
+            values["orbit.true_anomaly_deg"]=angle(evec,position)
     return {"sequence": sequence, "time_s": time_s, "values": values}
+
+
+def orbit_basis(inclination_deg, raan_deg):
+    i, node = map(math.radians,(inclination_deg,raan_deg))
+    c,s=math.cos(node),math.sin(node)
+    return np.array([[c,s,0.],[-s*math.cos(i),c*math.cos(i),math.sin(i)]])
 
 
 def run_transfer(
@@ -91,6 +111,8 @@ def run_transfer(
     target_altitude_m: float,
     flight_time_s: float | None = None,
     target_phase_deg: float = 0,
+    *, initial_inclination_deg=0., target_inclination_deg=0.,
+    initial_raan_deg=0., target_raan_deg=0.,
 ) -> dict:
     """Plan two impulses and integrate the executed Cartesian state without correcting residuals."""
     if method not in {"hohmann", "lambert"}:
@@ -103,23 +125,27 @@ def run_transfer(
         raise ValueError("圆轨道高度须大于零")
 
     mu = EARTH_MU_M3_S2
-    initial_position = np.array([r1, 0., 0.])
+    initial_basis=orbit_basis(initial_inclination_deg,initial_raan_deg)
+    target_basis=orbit_basis(target_inclination_deg,target_raan_deg)
+    initial_position = r1*initial_basis[0]
     circular_speed_1, circular_speed_2 = math.sqrt(mu / r1), math.sqrt(mu / r2)
-    initial_velocity = np.array([0., circular_speed_1, 0.])
+    initial_velocity = circular_speed_1*initial_basis[1]
     target_rate = circular_speed_2 / r2
     if target_rate == 0:
         raise ValueError("目标轨道高度超出可计算范围")
     target_phase_at_departure = None
 
     if method == "hohmann":
+        if initial_raan_deg!=target_raan_deg:
+            raise ValueError("霍曼转移在共同节点变轨，请设置相同升交点赤经或选择兰伯特")
         if flight_time_s is not None:
             raise ValueError("霍曼转移飞行时间由两条圆轨道的半径确定")
         transfer_axis = r1 / 2 + r2 / 2
         flight_time = math.pi * transfer_axis * math.sqrt(transfer_axis / mu)
-        target_position = np.array([-r2, 0., 0.])
-        target_velocity = np.array([0., -circular_speed_2, 0.])
-        transfer_v1 = np.array([0., circular_speed_1 * math.sqrt(2 - r1 / transfer_axis), 0.])
-        transfer_v2 = np.array([0., -circular_speed_2 * math.sqrt(2 - r2 / transfer_axis), 0.])
+        target_position = -r2*target_basis[0]
+        target_velocity = -circular_speed_2*target_basis[1]
+        transfer_v1 = initial_velocity * math.sqrt(2 - r1 / transfer_axis)
+        transfer_v2 = -initial_basis[1]*circular_speed_2*math.sqrt(2 - r2 / transfer_axis)
         target_arrival_phase = 180.
     else:
         if flight_time_s is None:
@@ -131,8 +157,8 @@ def run_transfer(
         phase = (math.radians(target_phase_at_departure) + target_rate * flight_time) % math.tau
         target_arrival_phase = math.degrees(phase)
         sine, cosine = math.sin(phase), math.cos(phase)
-        target_position = np.array([r2 * cosine, r2 * sine, 0.])
-        target_velocity = np.array([-circular_speed_2 * sine, circular_speed_2 * cosine, 0.])
+        target_position = r2 * (cosine*target_basis[0]+sine*target_basis[1])
+        target_velocity = circular_speed_2 * (-sine*target_basis[0]+cosine*target_basis[1])
         from .transfer_lambert import lambert_velocity_pair
 
         departure, arrival = lambert_velocity_pair(initial_position, target_position, flight_time, mu)
@@ -169,6 +195,9 @@ def run_transfer(
     return {
         "plan": {
             "method": method,
+            "initial_basis":initial_basis.tolist(),"target_basis":target_basis.tolist(),
+            "initial_inclination_deg":initial_inclination_deg,"target_inclination_deg":target_inclination_deg,
+            "initial_raan_deg":initial_raan_deg,"target_raan_deg":target_raan_deg,
             "initial_altitude_m": initial_altitude,
             "target_altitude_m": target_altitude,
             "flight_time_s": flight_time,
@@ -181,6 +210,7 @@ def run_transfer(
             "initial_velocity_m_s": initial_velocity.tolist(),
             "target_position_m": target_position.tolist(),
             "target_velocity_m_s": target_velocity.tolist(),
+            "planned_positions_m": states[:, :3].tolist(),
             "burns": burns,
             "total_delta_v_m_s": sum(burn["magnitude_m_s"] for burn in burns),
         },

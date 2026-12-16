@@ -13,7 +13,7 @@
       <div>
         <a href="/assets/workbench-v2.html#model/propulsion">返回推进分系统</a>
         <h1>推进与变轨</h1>
-        <p>地球两体 · 共面圆轨道 · 脉冲点火</p>
+        <p>圆轨道转移 · 地心惯性系</p>
       </div>
       <label>转移归档<select id="transferArchive"><option value="">选择已完成的仿真</option></select></label>
     </header>
@@ -28,10 +28,53 @@
           </select></label>
           <label>初始轨道高度（km）<input id="initialAltitude" type="number" min="0.001" max="100000" step="any" value="500" required></label>
           <label>目标轨道高度（km）<input id="targetAltitude" type="number" min="0.001" max="100000" step="any" value="900" required></label>
+          <details id="orbitPlanes"><summary>轨道平面</summary>
+            <div class="transfer-inputs" id="planeInputs"></div>
+            <small>初始轨道从升交点出发。霍曼在对侧节点变轨，两个升交点赤经须相同。</small>
+          </details>
           <div class="transfer-inputs" id="lambertInputs" hidden>
             <label>飞行时间（s）<input id="transferFlightTime" type="number" min="1" max="1209600" step="any" value="2000"></label>
             <label>目标初相角（°）<input id="transferPhase" type="number" min="0" max="359.999999" step="any" value="10" aria-describedby="phaseHelp"></label>
-            <small id="phaseHelp">取出发时刻，沿顺行方向从惯性系 +X 轴量起。</small>
+            <small id="phaseHelp">出发时刻沿目标轨道从目标升交点量起。</small>
+          </div>
+          <label>点火方式<select id="engineMode">
+            <option value="ideal">理想脉冲</option>
+            <option value="finite">有限推力</option>
+            <option value="whole">整星姿轨联合控制</option>
+          </select></label>
+          <div id="engineSettings" class="transfer-inputs" hidden>
+            <label>推进配置<select id="enginePreset">
+              <option value="standard">整星默认参数</option>
+              <option value="high">大幅变轨试验</option>
+              <option value="custom">自定义</option>
+            </select></label>
+            <small id="engineInfo"></small>
+            <label id="gravityLabel" hidden>实际引力模型
+              <select id="gravity"><option value="point">地球两体</option><option value="j2">地球扁率（J2 摄动）</option></select>
+              <small>点火计划按两体计算，切换引力模型可对照实际偏差。</small>
+            </label>
+            <label id="stepLabel" hidden>整星积分步长（s）
+              <select id="transferStep"><option>0.25</option><option selected>0.5</option><option>1</option></select>
+            </label>
+            <label id="panelLinkLabel" hidden>太阳电池阵与星体导热系数（W/K）
+              <input id="panelLink" type="number" min="0.001" max="20" step="any" value="2" required>
+              <small>整星默认 2，大幅变轨示例采用 4。仅模拟本次热设计，保留安全保护。</small>
+            </label>
+            <details id="engineDetails"><summary>推进参数</summary><div id="engineInputs" class="transfer-inputs"></div></details>
+            <small id="engineHint"></small>
+            <details id="eventSettings" hidden>
+              <summary>故障与退化试验</summary>
+              <label>推力器状态<select id="eventKind">
+                <option value="">正常</option><option value="closed">阀门卡闭</option><option value="loss">推力退化</option>
+              </select></label>
+              <div id="eventFields" class="transfer-inputs" hidden>
+                <label>注入对象<select id="eventUnit"><option value="1">1 号推力器</option><option value="2">2 号推力器</option></select></label>
+                <label>作用区间<select id="eventBurn"><option value="1">出发点火</option><option value="2" selected>入轨点火</option></select></label>
+                <label id="lossLabel">推力损失（%）<input id="loss" type="number" min="0.01" max="99.99" step="any" required value="20"></label>
+              </div>
+              <small>仅影响所选点火窗口，不改变计划。非对称推力可能使姿态偏离目标。</small>
+            </details>
+            <button type="button" id="engineCheck">检查可行性</button>
           </div>
           <button class="primary" type="submit">求解并仿真</button>
         </form>
@@ -42,6 +85,12 @@
         <h2 id="transferResultTitle">轨道与原始帧</h2>
         <p id="transferEmpty">完成求解后，可逐帧查看轨道和两次点火。</p>
         <div id="transferReplay" hidden>
+          <div class="transfer-legend">
+            <button type="button" id="toggleEarth">三维地球</button>
+            <button type="button" id="resetEarth" hidden>重置视角</button>
+          </div>
+          <div id="transferEarth" hidden></div>
+          <div id="pathLegend" class="transfer-legend" hidden></div>
           <canvas id="transferOrbit" role="img" aria-label="地心惯性系 XY 平面轨迹，光点表示当前原始帧位置"></canvas>
           <div class="transfer-legend">
             <span class="current-path">仿真轨迹</span><span class="reference-orbit">初始、目标圆轨道</span><span class="burn-point">点火</span>
@@ -57,7 +106,13 @@
             <div><dt>惯性系速度大小</dt><dd id="frameSpeed"></dd></div>
             <div id="frameBurnRow" hidden><dt>当前帧事件</dt><dd id="frameBurn"></dd></div>
           </dl>
-          <details><summary>惯性系位置和速度分量</summary><p id="framePosition"></p><p id="frameVelocity"></p></details>
+          <p id="engineFrame" hidden></p>
+          <details id="permission" hidden>
+            <summary>电源、安全模式与点火许可</summary>
+            <button type="button" id="locateDenial" hidden>定位首次撤销许可</button>
+            <div id="decisionRows"></div>
+          </details>
+          <details><summary>瞬时轨道根数与惯性系分量</summary><p id="elements"></p><p id="framePosition"></p><p id="frameVelocity"></p></details>
         </div>
       </section>
 
@@ -71,8 +126,9 @@
           <div><dt>到达位置误差</dt><dd id="transferPositionError"></dd></div>
           <div><dt>入轨后速度误差</dt><dd id="transferVelocityError"></dd></div>
         </dl>
+        <p id="engineTotals" hidden></p>
         <table>
-          <thead><tr><th scope="col">点火</th><th scope="col">时刻（s）</th><th scope="col">Δv（m/s）</th></tr></thead>
+          <thead><tr><th scope="col">点火</th><th scope="col">时刻</th><th scope="col">Δv（m/s）</th></tr></thead>
           <tbody id="transferBurns"></tbody>
         </table>
       </section>

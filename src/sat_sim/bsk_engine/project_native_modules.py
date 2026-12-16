@@ -1774,6 +1774,7 @@ class PowerDataModeGate(sysModel.SysModel):
         self.mission_mode_code = 0
         self.modeCodeOutMsg = messaging.DeviceStatusMsg()
         self.safeModeStatusOutMsg = messaging.DeviceStatusMsg()
+        self.safeReasonOutMsg = messaging.DeviceStatusMsg()
         self.payloadPowerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.commPowerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.thermalStatusInMsg = messaging.DeviceStatusMsgReader()
@@ -1833,6 +1834,8 @@ class PowerDataModeGate(sysModel.SysModel):
         thermal_safe = self._permit(self.thermalStatusInMsg, self._has_thermal_status)
         _write_status(self.modeCodeOutMsg, self.mission_mode_code, current_sim_nanos, self.moduleID)
         safe_mode = int(self.mission_mode_code == 3 or soc < threshold or not thermal_safe)
+        reasons = int(self.mission_mode_code == 3) | (int(soc < threshold) << 1) | (int(not thermal_safe) << 2)
+        _write_status(self.safeReasonOutMsg, reasons, current_sim_nanos, self.moduleID)
         payload_power_permit = self._permit(self.payloadPowerPermitInMsg, self._has_payload_power_permit)
         comm_power_permit = self._permit(self.commPowerPermitInMsg, self._has_comm_power_permit)
         payload_enabled = int(not payload_forced_off and not safe_mode and payload_power_permit and pointing_error_deg <= self.max_pointing_error_deg)
@@ -2111,6 +2114,7 @@ class PropulsionBurnController(sysModel.SysModel):
         self.commandOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.burnStatusOutMsg = messaging.DeviceStatusMsg()
         self.permissionStatusOutMsg = messaging.DeviceStatusMsg()
+        self.inhibitOutMsg = messaging.DeviceStatusMsg()
         self.thrusterAuthorizationOutMsg = messaging.DeviceStatusMsg()
         self.feedStatusOutMsg = messaging.DeviceStatusMsg()
         self.feed_open = True
@@ -2223,6 +2227,7 @@ class PropulsionBurnController(sysModel.SysModel):
         soc = float(battery.storageLevel) / capacity
         permitted = int(self.feed_open and not self.mission_inhibit
                         and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        _write_status(self.inhibitOutMsg, self.mission_inhibit, current_sim_nanos, self.moduleID)
         _write_status(self.feedStatusOutMsg, int(self.feed_open), current_sim_nanos, self.moduleID)
 
         if self._manual_cancel_requested:

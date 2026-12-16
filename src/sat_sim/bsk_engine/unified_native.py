@@ -1627,12 +1627,25 @@ def _build_unified_rows(
                     row[f"propulsion.thruster_available_ratio_{unit_index}"] = (
                         float(thruster_rec.maxThrust[index]) / nominal if nominal else 0.0
                     )
-                    factor = float(thruster_rec.thrustFactor[index]) if thrust_forces[-1] > 0 else 0.0
-                    if pressure_config.unusable_residual_kg:
-                        rating = float(thruster_rec.maxThrust[index])
-                        factor = float(thruster_rec.thrustForce[index]) / rating if rating > 0. else 0.
+                    rating = float(thruster_rec.maxThrust[index])
+                    factor = thrust_forces[-1] / rating if rating > 0. else 0.
                     thrust_factors.append(factor)
                 command_widths = recorder_map["propulsion_burn_command"].OnTimeRequest[index]
+                if "transfer_phase" in recorder_map:
+                    row["transfer.phase"] = int(recorder_map["transfer_phase"].deviceStatus[index])
+                if "burn_battery" in recorder_map:
+                    source = recorder_map["burn_battery"]
+                    decision_soc = float(source.storageLevel[index]) / max(float(source.storageCapacity[index]), 1e-12)
+                    threshold = float(cfg.values.get("propulsion_min_burn_soc", .30))
+                    row.update({
+                        "propulsion.decision_soc": decision_soc,
+                        "propulsion.min_burn_soc": threshold,
+                        "propulsion.soc_permitted": int(decision_soc >= threshold),
+                        "propulsion.mission_inhibit": int(recorder_map["burn_inhibit"].deviceStatus[index]),
+                        "propulsion.decision_safe_mode": int(recorder_map["burn_safe"].deviceStatus[index]),
+                        "propulsion.decision_safe_reasons": int(recorder_map["burn_reasons"].deviceStatus[index]),
+                        "mission.safe_reasons": int(recorder_map["safe_reasons"].deviceStatus[index]),
+                    })
                 authorized_mask = int(recorder_map["propulsion_authorization"].deviceStatus[index])
                 row.update({
                     "propulsion.enabled": 1,
@@ -1781,6 +1794,7 @@ class UnifiedRuntimeConfig:
     # Only the trusted local native Vizard exporter may set this. Not a TaskSpec
     # parameter or HTTP API path. Disabled in persistent/interactive sessions.
     vizard_save_file: str | None = None
+    transfer_plan: dict | None = None
 
     def __post_init__(self) -> None:
         validate_native_sampling(self.step_s, self.sample_s)
@@ -1948,6 +1962,16 @@ class UnifiedNativeRuntime:
         sc.hub.IHubPntBc_B = [[xx, 0.0, 0.0], [0.0, yy, 0.0], [0.0, 0.0, zz]]
         gravity_factory = simIncludeGravBody.gravBodyFactory()
         earth = gravity_factory.createEarth()
+        if cfg.transfer_plan:
+            earth.mu = cfg.transfer_plan["earth_mu_m3_s2"]
+            if cfg.transfer_plan.get("j2"):
+                from .orbital_environment import THIRD_PARTY_DIR
+                from pathlib import Path as AssetPath
+                from os import getenv
+                asset = AssetPath(getenv("SAT_SIM_ASSET_ROOT",str(THIRD_PARTY_DIR))) / "gravity" / "GGM03S-J2-only.txt"
+                if not asset.is_file():
+                    raise ValueError("缺少地球 J2 引力系数文件")
+                earth.useSphericalHarmonicsGravityModel(str(asset),2)
         earth.isCentralBody = True
         self._orbital_environment.configure_gravity(gravity_factory, earth, sc, add)
         elements = orbitalMotion.ClassicElements()
@@ -3426,7 +3450,10 @@ class UnifiedNativeRuntime:
                         active_ids=tuple(range(thruster_count)),
                         min_pulse_s=min_pulse_s,
                     ),
-                    thruster_physical=geometry,
+                    # NativePulseInterval integrates the ramps once per dynamics interval.
+                    thruster_physical=replace(geometry, valve_transients=tuple(
+                        (op, cl, 0., 0.) for op, cl, _, _ in geometry.valve_transients
+                    )),
                     fuel_tank=replace(
                         propulsion_cfg.fuel_tank,
                         initial_mass_kg=initial_propellant_kg,
@@ -3445,20 +3472,27 @@ class UnifiedNativeRuntime:
                 sc.addDynamicEffector(propulsion_graph.thruster_effector)
                 propulsion_graph.fuel_tank.addThrusterSet(propulsion_graph.thruster_effector)
                 sc.addStateEffector(propulsion_graph.fuel_tank)
-                add(propulsion_graph.thruster_effector, "propulsion_thrusters", "basilisk_official_native", 98)
-                add(propulsion_graph.fuel_tank, "propulsion_fuel_tank", "basilisk_official_native", 97)
+                from components.thruster.native_interval import NativePulseInterval, RestorePulseRatings
+                interval = NativePulseInterval(propulsion_graph.thruster_effector, geometry.valve_transients)
+                restore_interval = RestorePulseRatings(interval)
+                add(interval, interval.ModelTag, "basilisk_project_native", 105)
+                add(restore_interval, restore_interval.ModelTag, "basilisk_project_native", 98)
+                whole_modules["propulsion_interval"] = interval
+                whole_modules["propulsion_interval_restore"] = restore_interval
+                add(propulsion_graph.thruster_effector, "propulsion_thrusters", "basilisk_official_native", 97)
+                add(propulsion_graph.fuel_tank, "propulsion_fuel_tank", "basilisk_official_native", 95)
                 if cfg.execution_controller is not None or any(event.effect in THRUSTER_EFFECTS for event in cfg.events):
                     effects, restore = make_thruster_effects(propulsion_graph.thruster_effector, cfg.events)
-                    add(effects, effects.ModelTag, "basilisk_project_native", 104)
+                    add(effects, effects.ModelTag, "basilisk_project_native", 106)
                     add(restore, restore.ModelTag, "basilisk_project_native", 96)
                     whole_modules["thruster_effects"] = effects
                     whole_modules["thruster_effects_restore"] = restore
                     connected(effects.ModelTag, "propulsion_thrusters")
                     connected("propulsion_thrusters", restore.ModelTag)
-                if reserve or cfg.execution_controller is not None:
+                if propulsion_enabled:
                     from components.fuel_tank.native_feed import TankFeedLimit, TankFeedRestore
 
-                    feed = TankFeedLimit(sc, propulsion_graph.fuel_tank, propulsion_graph.thruster_effector, reserve)
+                    feed = TankFeedLimit(sc, propulsion_graph.fuel_tank, propulsion_graph.thruster_effector, reserve, interval=interval)
                     add(feed, feed.ModelTag, "basilisk_project_native", 103)
                     restore_feed = TankFeedRestore(feed)
                     add(restore_feed, restore_feed.ModelTag, "basilisk_project_native", 99)
@@ -3474,6 +3508,13 @@ class UnifiedNativeRuntime:
                 )
                 from sat_sim.nominal_schedule import schedule_rows
                 propulsion_controller.schedule = schedule_rows(values, "pulse_schedule", cfg.duration_s, cfg.step_s)
+                if cfg.transfer_plan or cfg.execution_controller is not None:
+                    from .transfer_guidance import TransferGuidance
+                    guidance = TransferGuidance(sc, reference, propulsion_controller, cfg.step_s)
+                    if cfg.transfer_plan:
+                        guidance.arm(cfg.transfer_plan)
+                    add(guidance, guidance.ModelTag, "basilisk_project_native", 104)
+                    whole_modules["transfer_guidance"] = guidance
                 propulsion_controller.batteryInMsg.subscribeTo(battery.batPowerOutMsg)
                 propulsion_controller.safeModeInMsg.subscribeTo(gate.safeModeStatusOutMsg)
                 add(propulsion_controller, "project_propulsion_burn_controller", "basilisk_project_native", 102)
@@ -3873,6 +3914,15 @@ class UnifiedNativeRuntime:
                 messages["thermal_flow_battery_bridge"] = battery_heat_bridge
             if "propulsion_controller" in whole_modules:
                 messages.update({
+                    "burn_battery": battery.batPowerOutMsg,
+                    "burn_safe": gate.safeModeStatusOutMsg,
+                    "burn_reasons": gate.safeReasonOutMsg,
+                    "safe_reasons": gate.safeReasonOutMsg,
+                    "burn_inhibit": whole_modules["propulsion_controller"].inhibitOutMsg,
+                })
+                if "transfer_guidance" in whole_modules:
+                    messages["transfer_phase"] = whole_modules["transfer_guidance"].status
+                messages.update({
                     "propulsion_fuel": whole_modules["propulsion_fuel_tank"].fuelTankOutMsg,
                     "propulsion_burn_status": whole_modules["propulsion_controller"].burnStatusOutMsg,
                     "propulsion_permission": whole_modules["propulsion_controller"].permissionStatusOutMsg,
@@ -3900,6 +3950,11 @@ class UnifiedNativeRuntime:
             if name in ("battery", "battery_power_flow")
             or name.startswith(("thermal_heater_", "thermal_flow_", "branch_limit_", "branch_actual_"))
         }
+        # Snapshot input messages before the burn controller (102), not the
+        # new battery and gate outputs produced later in the same tick.
+        for source in ("burn_battery", "burn_safe", "burn_reasons"):
+            if source in messages:
+                power_recorder_priorities[source] = 103
         if css_count == 2:
             messages["sun_sensor_2"] = second_css.cssDataOutMsg
         if mag_count == 2:
@@ -4036,7 +4091,44 @@ class UnifiedNativeRuntime:
             nonlocal downlink_request, nominal_instrument_rate
             operation = str(command.operation)
             parameters = dict(command.parameters)
-            if operation == "adcs.target.set":
+            maneuver = whole_modules.get("transfer_guidance")
+            if maneuver and maneuver.controlling:
+                if operation in ("adcs.target.set","adcs.strategy.set"):
+                    raise CommandExecutionRejected("变轨正在控制姿态，请先取消变轨")
+                if operation == "propulsion.burn.set":
+                    if parameters["action"] == "start":
+                        raise CommandExecutionRejected("变轨执行中，不能同时手动点火")
+                    maneuver.command({"action":"cancel"},current_time_s,None)
+                    return
+            if operation == "propulsion.transfer.set":
+                if not maneuver:
+                    raise CommandExecutionRejected("需要启用整星推进分系统")
+                def build_plan(request):
+                    from sat_sim.orbit.whole_transfer import live_plan
+                    from sat_sim.orbit.transfer_engine import Engine
+                    drive=maneuver.controller
+                    if not maneuver.state.isWritten():
+                        raise ValueError("请等待首帧轨道遥测")
+                    if drive.burn_in_progress(current_time_s) or drive.schedule or (
+                        not drive._issued and not drive._manual_override and any(drive.on_time_s)
+                    ):
+                        raise ValueError("存在推进计划或脉冲，请先停止推进")
+                    if (thruster_count!=2 or not np.allclose(geometry.directions_b,[[1,0,0]]*2)
+                            or not np.allclose(np.sum(geometry.lever_arms_b_m,axis=0)[1:],0)
+                            or len(set(geometry.thrust_n))!=1 or len(set(geometry.isp_s))!=1
+                            or any(any(t) for t in geometry.valve_transients)):
+                        raise ValueError("需要两台对称、等推力、沿本体正 X 轴的无延迟推力器")
+                    engine=Engine(spacecraft_mass_kg=float(sc.hub.mHub),
+                        propulsion_initial_propellant_kg=float(whole_modules["propulsion_fuel_tank"].fuelTankOutMsg.read().fuelMass),
+                        propulsion_tank_capacity_kg=tank_capacity_kg,tank_unusable_residual_kg=reserve,
+                        propulsion_thrust_n=geometry.thrust_n[0],propulsion_isp_s=geometry.isp_s[0],
+                        propulsion_min_pulse_s=drive.min_pulse_s)
+                    return live_plan(request,current_time_s,cfg,maneuver.state(),engine,earth.mu)
+                try:
+                    maneuver.command(parameters,current_time_s,build_plan)
+                except (ValueError,RuntimeError) as exc:
+                    raise CommandExecutionRejected(str(exc)) from exc
+            elif operation == "adcs.target.set":
                 reference.sigma_R0N = [float(value) for value in parameters["sigma_rn"]]
             elif operation == "adcs.wheel.operating_limit.set":
                 index = parameters["unit"] - 1
@@ -4877,6 +4969,16 @@ class UnifiedNativeRuntime:
                     propulsion_initial_mass_kg=propulsion_initial_mass_kg,
                 )
                 if not cfg.adcs_only:
+                    transfer = whole_modules.get("transfer_guidance")
+                    if transfer is not None:
+                        # Negative values are outside every valid planning range.
+                        # Keep the stream schema stable before the first plan.
+                        plan = transfer.plan
+                        starts = [b["time_s"] for b in plan["burns"]] if plan else [-1., -1.]
+                        for row in live_rows:
+                            row["transfer.first_start_s"], row["transfer.second_start_s"] = starts
+                            row["transfer.target_altitude_m"] = plan["target_altitude_m"] if plan else -1.
+                            row["transfer.planned_fuel_kg"] = plan["propellant_used_kg"] if plan else -1.
                     _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
                     _overlay_exact_thermal_trace(live_rows, whole_modules["thermal"], tolerance_s=max(cfg.step_s, cfg.sample_s) + 1.0e-9)
                 observe_mission_bounds(live_rows)
