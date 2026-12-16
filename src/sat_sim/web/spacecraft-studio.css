@@ -91,7 +91,7 @@ body:has(#model:not([hidden])) #notice:not(:empty){background:#163041;color:whit
 #objectPhysics{margin:12px 0;color:#dbe9eb}#physicalFields,#timeFields{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr))}
 #physicalFields{background:#112838;border-color:#365363;max-height:50vh;overflow:auto;margin-top:8px}#physicalFields label{margin:0;color:#bdd4dd}#physicalFields input,#physicalFields select{color:#deedf2;background:#0b1b29;border-color:#456071}
 #objectDialog{color-scheme:light;width:min(620px,94vw);border:1px solid #42616c;border-radius:8px;padding:0}#objectDialog::backdrop{background:#071b29ad}#objectDialog output{display:block;font-size:15px}#objectDialog form{border:0}
-:is(#liveDesign,#liveMonitor){padding:16px;background:#102536;color:#e7f1f5;border-radius:6px}:is(#liveDesign,#liveMonitor) div{min-height:90px;display:grid;place-items:center;background:repeating-linear-gradient(0deg,transparent,transparent 21px,#314655 22px),#0d2130;color:#afc4d0}:is(#liveDesign,#liveMonitor) small{color:#b5cbd3}:is(#liveDesign,#liveMonitor) footer{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+:is(#liveDesign,#liveMonitor){padding:16px;background:#102536;color:#e7f1f5;border-radius:6px}:is(#liveDesign,#liveMonitor) div:not(.maneuver-panel *){min-height:90px;display:grid;place-items:center;background:repeating-linear-gradient(0deg,transparent,transparent 21px,#314655 22px),#0d2130;color:#afc4d0}:is(#liveDesign,#liveMonitor) small{color:#b5cbd3}:is(#liveDesign,#liveMonitor) footer{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
 #physicalFields details{grid-column:1/-1}#physicalFields details[open] label{margin-block:8px}
 #confirmedValues dl{max-height:32vh;overflow:auto;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);font-size:14px}
 #confirmedValues dd{overflow-wrap:anywhere}:is(#liveDesign,#liveMonitor) a{display:block;color:#a6dfd8;margin-top:8px}
@@ -105,7 +105,7 @@ body:has(#model:not([hidden])) #notice:not(:empty){background:#163041;color:whit
 .wheel-readout{grid-column:1/-1;color:#89e0d5;padding-block:12px;font-variant-numeric:tabular-nums}[data-wheel-group="1"] .wheel-readout,[data-wheel-group="2"] .wheel-readout{display:none}
 #physicalFields .wheel-readout{font-weight:500;font-family:inherit;font-size:15px;line-height:1.45;padding:8px 0;border-top:1px solid #355060}#modelStudios #physicalFields{max-height:none;overflow:visible;padding:12px}.part-tabs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px}.part-tabs button,.structure-art button.layer-callout{color:#b1d6dd;background:#102735;border:1px solid #49616b}.part-tabs button[aria-pressed=true],.structure-art button[aria-pressed=true]{color:#b7f4e9;border-color:#69cfc0;background:#173a40}.structure-art button.layer-callout{padding:3px 7px;font-size:13px}
 :is(#liveDesign,#liveMonitor) a.live-launch{display:inline-block;padding:10px 16px;background:#abeadd;color:#102d34;border-radius:5px;font-weight:600;text-decoration:none}#modeNote{display:block;color:#445b6b;margin:4px 0 12px}
-:is(#liveDesign,#liveMonitor) footer button{background:#173848;color:#e4f8f3;border:1px solid #698e9d}:is(#liveDesign,#liveMonitor) footer button:first-child{background:#9de7d9;color:#102e32}:is(#liveDesign,#liveMonitor) label{color:#cfe5e9}:is(#liveDesign,#liveMonitor) canvas{width:100%;height:auto;background:#102536}#timeFields details{grid-column:1/-1}#timeFields details label{margin:8px 0}
+:is(#liveDesign,#liveMonitor) footer button{background:#173848;color:#e4f8f3;border:1px solid #698e9d}:is(#liveDesign,#liveMonitor) footer button:first-child{background:#9de7d9;color:#102e32}:is(#liveDesign,#liveMonitor) label{color:#cfe5e9}:is(#liveDesign,#liveMonitor) canvas:not(.maneuver-panel *){width:100%;height:auto;background:#102536}#timeFields details{grid-column:1/-1}#timeFields details label{margin:8px 0}
 #liveDesign footer button.live-check-configuration{background:#173848;color:#e4f8f3}
 #liveDesign footer button.live-create-session{background:#9de7d9;color:#102e32}
 #liveDesign .object-fault-events button{background:#1a3142;color:#edf7fa;border-color:#617e90}
@@ -254,6 +254,9 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
 .live-attitude-axis{position:absolute;transform:translate(4px,-80%);font-size:.8rem;font-weight:650;pointer-events:none;text-shadow:0 1px 3px #091927}
 .live-earth-controls{position:absolute;inset:auto 6px 5px auto;display:flex;gap:4px}
 #liveMonitor .live-earth-controls button{padding:4px 7px;background:#173448;color:#edf5f7;border:1px solid #547189;font-size:.78rem}
+.live-transfer-stage{position:absolute;top:6px;left:6px;pointer-events:none;color:#ffcf80;background:#081a2ce6;border-radius:4px;padding:4px 8px;font-size:.84rem}
+#liveMonitor .live-propulsion-guide{padding:1rem;background:#0d2030;border:1px solid #365568;border-radius:6px;line-height:1.65}
+#liveMonitor .live-propulsion-guide h3{margin:0;color:#a6dfd8}
 .live-earth-note{margin:0 0 3px;color:#b8ced8;font-size:.73rem}
 #liveMonitor .live-view-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
 #liveMonitor .live-view-toolbar button,#liveMonitor .live-mobile-views button{background:#173848;color:#e4f8f3;border:1px solid #698e9d}
@@ -283,10 +286,12 @@ main:has(#liveWorkspace:not([hidden])){max-width:1620px;padding:22px clamp(12px,
   #liveMonitor .is-overview .live-flight-visuals{min-height:auto}
   #liveMonitor .live-overview-status{grid-template-columns:repeat(2,minmax(0,1fr))}
   #liveMonitor .live-overview-status button{padding-block:7px}
+  #liveMonitor .live-overview-status [data-overview-detail="spacecraft-attitude"] strong{white-space:pre-line}
+  #liveMonitor .live-overview-status [data-overview-detail="spacecraft-attitude"] small{display:none}
   #liveMonitor .live-overview-status button:nth-child(-n+2){border-block-start:0}
   #liveMonitor .live-overview-status button:nth-child(even){border-inline-start:1px solid #365568;padding-inline-start:9px}
   #liveMonitor .live-overview-status button:nth-child(odd)::after{inset-inline-end:8px}
-  #liveMonitor .live-overview-status [data-overview-detail="spacecraft-attitude"]{grid-column:1/-1}
+
 }
 :is(#liveDesign,#liveMonitor) .live-thermal{background:#0d2030;border-radius:6px;padding:clamp(10px,2.5vw,22px);min-width:0}
 .live-thermal-heading,.live-thermal-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
@@ -605,3 +610,21 @@ main:has(#model:not([hidden])) {
 :is(#liveDesign,#liveMonitor) .live-equipment-label{position:absolute;z-index:2;pointer-events:none;font-size:13px;font-weight:600;text-shadow:0 1px 4px #06111b}
 :is(#liveDesign,#liveMonitor) .live-equipment-readout{position:absolute;left:14px;right:14px;bottom:12px;z-index:3;display:flex;gap:8px 18px;flex-wrap:wrap;padding:9px 12px;border:1px solid #46677a;border-radius:5px;background:rgba(7,20,31,.88);color:#e4f2f7;font-size:13px;font-variant-numeric:tabular-nums}
 :is(#liveDesign,#liveMonitor) .live-equipment-readout strong{width:100%;color:#9fe4d8;font-size:14px}
+
+.live-command-modal [data-transfer] .live-command-fields{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:10px 14px}
+.live-command-modal [data-transfer-unavailable]{border:0;padding:0;font-size:.84rem;color:#b9d4df}
+.live-command-modal [data-transfer-unavailable] summary{cursor:pointer}
+@media(max-width:450px){
+  .live-command-modal [data-transfer] .live-command-fields{gap:8px}
+  .live-command-modal [data-transfer] .live-command-fields label:has(select[name=compensate_j2]),
+  .live-command-modal [data-transfer] .live-command-fields label:has(select[name=midcourse]){grid-column:1/-1}
+  .live-command-modal [data-transfer] .live-command-fields :is(input,select){padding-inline:5px}
+  .live-command-modal [data-transfer] .live-command-fields label{font-size:.8rem;line-height:1.4}
+  .live-command-modal [data-transfer] .live-command-fields label:has(input[name^=target_]){text-wrap:balance}
+  .live-command-modal:has([data-transfer]) header{position:sticky;top:-14px;z-index:1}
+}
+
+@media(max-width:540px){
+  #liveMonitor .live-earth[data-craft]{overflow:visible;margin-bottom:42px}
+  #liveMonitor .live-earth[data-craft] .live-earth-controls{bottom:-36px;right:0}
+}

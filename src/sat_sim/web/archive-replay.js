@@ -5,6 +5,7 @@ const archiveOrbitFields=['orbit.position_m_x','orbit.position_m_y','orbit.posit
 // their telemetry may live on different streams or be absent in a valid run.
 const archiveSceneBatches=[archiveOrbitFields,attitudeQuaternion];
 const archiveManeuverFields=[
+  ...transferTelemetryFields,...attitudeQuaternion,'orbit.eclipse_factor','adcs.pointing_error_deg',
   'propulsion.enabled','propulsion.thruster_count','propulsion.burn_active','propulsion.burn_permitted',
   'propulsion.burn_request_status','propulsion.total_thrust_n','propulsion.fuel_mass_kg',
   'propulsion.propellant_used_kg','propulsion.fuel_mass_dot_kg_s','propulsion.electrical_power_w',
@@ -176,6 +177,15 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         const current=mergedSources.get(source.stream.stream_id)??{stream:source.stream,fields:[]};
         current.fields.push(...source.fields);
         mergedSources.set(source.stream.stream_id,current);
+      }
+      // Optional overlays must not narrow the common timeline of older archives.
+      for(const {stream,fields} of mergedSources.values()){
+        const extras=['orbit.eclipse_factor',...wholeGroundLinkFields,groundStationHeightField];
+        if(stream.fields.includes('transfer.reference_m'))extras.push('transfer.reference_m',
+          'transfer.phase','transfer.first_start_s','transfer.second_start_s','transfer.correction_start_s','transfer.arrival_s',
+          'transfer.navigation_status','propulsion.total_thrust_n','attitude.truth.valid',
+          ...['x','y','z'].map(axis=>'orbit.velocity_m_s_'+axis));
+        fields.push(...extras.filter(key=>stream.fields.includes(key)&&!fields.includes(key)));
       }
       choices.set('scene',{streams:[...mergedSources.values()]});
       selector.add(new Option('整星三维回放','scene'));
@@ -353,7 +363,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
           track.unshift([sample.sim_time_s,...point]);
         }
         const light=values['orbit.eclipse_factor'];
-        flight.paint({kind:'orbit'},{v:[...position.slice(0,2),...q],orbitPosition:position,
+        flight.paint({kind:'orbit'},{t,values,v:[...position.slice(0,2),...q],orbitPosition:position,
           solar:Number.isFinite(light)?[light]:null,groundLink:readLiveGroundLink(values)},track,[]);
         return;
       }
@@ -653,8 +663,12 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       const scene=selector.value==='scene';
       const maneuver=selector.value==='propulsion-maneuver';
       const windowSeconds = Math.min(60, (selectedStream.sample_s || 1) * 1000);
-      const readFields=(source,keys)=>{
+      const readFields=(source,keys,transferWindow=maneuver)=>{
         const query=new URLSearchParams({start_s:from,end_s:from+windowSeconds,fields:keys.join(','),max_rows:3000});
+        if(transferWindow){
+          query.set('maneuver','true');
+          query.set('max_rows','1001');
+        }
         return api('/interactive/sessions/'+encodeURIComponent(id)+'/telemetry-history/'+encodeURIComponent(source.stream_id)+'?'+query);
       };
       button.disabled = true;
@@ -662,17 +676,18 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       this.querySelector('[data-source]').textContent = id + ' · ' + selectedStream.stream_id;
       status.textContent = '正在核验归档…';
       try {
-        const batches=maneuver?Array.from({length:Math.ceil(fields.length/6)},(_,i)=>fields.slice(i*6,i*6+6)):null;
-        const sceneBatches=scene?selected.streams.flatMap(source=>
-          Array.from({length:Math.ceil(source.fields.length/6)},(_,i)=>({
-            stream:source.stream,fields:source.fields.slice(i*6,(i+1)*6),
-          }))
-        ):null;
+        const sceneBatches=scene?selected.streams.flatMap(({stream,fields})=>{
+          // Read the vectors together: each request verifies the entire sealed journal.
+          const transfer=fields.includes('transfer.reference_m')
+            ?fields.filter(key=>archiveManeuverFields.includes(key)):[];
+          const other=fields.filter(key=>!transfer.includes(key));
+          const batches=transfer.length?[{stream,fields:transfer,transferWindow:true}]:[];
+          for(let i=0;i<other.length;i+=6)batches.push({stream,fields:other.slice(i,i+6)});
+          return batches;
+        }):null;
         const record=scene
-          ?joinArchiveScene(await Promise.all(sceneBatches.map(batch=>readFields(batch.stream,batch.fields))),id,selectedStream.stream_id)
-          :maneuver
-            ?joinArchiveScene(await Promise.all(batches.map(batch=>readFields(selectedStream,batch))),id,selectedStream.stream_id)
-            :await readFields(selectedStream,fields);
+          ?joinArchiveScene(await Promise.all(sceneBatches.map(batch=>readFields(batch.stream,batch.fields,batch.transferWindow))),id,selectedStream.stream_id)
+          :await readFields(selectedStream,fields);
         if(signal.aborted)return;
         if (record.session_id !== id || !record.exact_original_samples) throw new Error('归档来源不一致');
         if(maneuver&&record.frames.length&&!maneuverPanel){

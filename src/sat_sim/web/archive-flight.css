@@ -55,3 +55,10 @@ sat-archive-replay pre.archive-fault-frame{white-space:pre-wrap;overflow-wrap:an
 .archive-chart-legend span::before{content:'';display:inline-block;width:.75em;border-top:2px solid var(--trace);vertical-align:middle;margin-inline-end:.35em}
 .archive-scene-chart canvas{display:block;width:100%;height:clamp(140px,20vw,200px);margin:0;cursor:crosshair}
 .archive-scene-chart canvas:focus-visible{outline:2px solid #137e78;outline-offset:0}
+
+.archive-flight .live-transfer-stage{position:absolute;top:6px;left:6px;pointer-events:none;color:#ffcf80;background:#081a2ce6;border-radius:4px;padding:4px 8px;font-size:.84rem}
+
+@media(max-width:540px){
+  .archive-flight .live-earth[data-craft]{overflow:visible;margin-bottom:42px}
+  .archive-flight .live-earth[data-craft] .live-earth-controls{bottom:-36px;right:0}
+}

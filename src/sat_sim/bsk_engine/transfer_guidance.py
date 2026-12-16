@@ -51,7 +51,7 @@ class TransferGuidance(sysModel.SysModel):
                 > self.plan["burns"][self.index]["time_s"]
             ):
                 raise ValueError("剩余时间不足以重新确认姿态，请取消变轨")
-            self.phase = 1 + 2 * self.index
+            self.phase = 1 if self.index == 0 else 3
         elif action == "plan":
             if self.controlling:
                 raise ValueError("请先取消当前变轨")
@@ -84,7 +84,8 @@ class TransferGuidance(sysModel.SysModel):
             if now >= self.plan["burns"][self.index]["time_s"] - 1e-9:
                 self.phase = 6
         elif self.controlling:
-            if self.plan.get("midcourse") and self.phase==3 and "navigation" not in self.plan:
+            if (self.plan.get("midcourse") and self.phase == 3
+                    and "navigation" not in self.plan and "navigation_warning" not in self.plan):
                 self.observe_orbit()
             self.advance(now)
         msg = messaging.DeviceStatusMsgPayload()
@@ -95,6 +96,10 @@ class TransferGuidance(sysModel.SysModel):
         from sat_sim.orbit.navigation import retarget
         t = self.state.timeWritten()*1e-9
         expected = self.plan["estimate_s"]-20+5*len(self.samples)
+        if t > expected + 1e-7:
+            self.plan["navigation_warning"] = "错过定轨采样窗口"
+            self.plan["navigation_warning_s"] = t
+            return
         if abs(t-expected)>1e-7:
             return
         self.samples.append((t,list(self.state().r_BN_N)))
@@ -102,8 +107,9 @@ class TransferGuidance(sysModel.SysModel):
             try:
                 retarget(self.plan,self.samples,float(self.tank_message.read().fuelMass))
                 self.settled=0
-            except ValueError as exc:
-                self.plan["navigation_warning"]=str(exc)
+            except (ValueError, RuntimeError, ArithmeticError) as exc:
+                self.plan["navigation_warning"] = str(exc)
+                self.plan["navigation_warning_s"] = t
 
     def advance(self, now):
         c = self.controller

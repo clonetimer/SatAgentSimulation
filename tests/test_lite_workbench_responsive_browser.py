@@ -117,3 +117,82 @@ def test_lite_workbench_homepage_adapts_to_desktop_tablet_and_mobile():
                     assert metrics["inspector"]["y"] >= metrics["stage"]["bottom"] - 1, (width, metrics)
         finally:
             browser.close()
+
+
+def test_transfer_timeline_replays_the_selected_sample():
+    playwright = pytest.importorskip("playwright.sync_api")
+    executable = os.environ.get("SAT_SIM_BROWSER_EXECUTABLE")
+    if not executable or not Path(executable).is_file():
+        pytest.skip("Set SAT_SIM_BROWSER_EXECUTABLE to the installed Chromium executable")
+
+    css = (WEB / "propulsion-maneuver.css").read_text(encoding="utf-8")
+    module = (WEB / "transfer-view.js").read_text(encoding="utf-8")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=executable)
+        page = browser.new_page(viewport={"width": 320, "height": 720})
+        page.set_content(f'<style>{css}</style><div class="burn-timeline"></div>')
+        page.evaluate("""async source => {
+            const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+            const {renderTimeline,craftFrame}=await import(url);
+            URL.revokeObjectURL(url);
+            window.frame=([time,phase,thrust,nav])=>{
+                const values={
+                  'transfer.first_start_s':487.5,'transfer.second_start_s':2401.6,
+                  'transfer.phase':phase,'transfer.arrival_s':2487.5,
+                  'transfer.navigation_status':nav,'transfer.correction_start_s':nav===2?1587.5:-1,
+                  'propulsion.total_thrust_n':thrust,
+                };
+                const host=document.querySelector('.burn-timeline');
+                renderTimeline(host,values,time);
+                return [host.querySelector('strong').textContent,
+                  host.querySelector('[aria-current] span')?.textContent,
+                  craftFrame(values).thrust];
+            };
+        }""", module)
+        for sample, expected in [
+            ([4.5, 8, 0, 1], ["已规划 · 等待执行", None, 0]),
+            ([1587.5, 4, 0, 2], ["等待中途修正推力", "修正", 0]),
+            ([1588, 4, 100, 2], ["中途修正点火", "修正", 100]),
+            ([1595, 3, 0, 2], ["滑行 · 入轨调姿", "入轨", 0]),
+            ([1588, 4, 100, 2], ["中途修正点火", "修正", 100]),
+            ([800, 3, 0, 1], ["滑行 · 入轨调姿", "滑行", 0]),
+            ([1000, 3, 0, -1], ["滑行 · 入轨调姿", "滑行", 0]),
+        ]:
+            assert page.evaluate("sample => window.frame(sample)", sample) == expected
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator('[data-state="skip"]').count() == 1
+        browser.close()
+
+
+def test_live_overview_keeps_transfer_guide_without_propulsion_stream():
+    playwright = pytest.importorskip("playwright.sync_api")
+    executable = os.environ.get("SAT_SIM_BROWSER_EXECUTABLE")
+    if not executable or not Path(executable).is_file():
+        pytest.skip("Set SAT_SIM_BROWSER_EXECUTABLE to the installed Chromium executable")
+
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=executable)
+        page = browser.new_page(viewport={"width": 320, "height": 740})
+        page.set_content('<main id="liveMonitor"></main>')
+        page.add_style_tag(path=WEB / "spacecraft-studio.css")
+        for script in ("live-scenes.js", "live-object-view.js"):
+            page.add_script_tag(path=WEB / script)
+        page.evaluate("""() => {
+            const scene = liveScenes('whole_spacecraft',{}).find(s => s.kind === 'orbit');
+            const values = Object.fromEntries(scene.fields.map(field => [field, 0]));
+            values[attitudeQuaternion[0]]=1;
+            window.fetch=async () => Response.json({frames:[
+                {sequence:0,sim_time_s:0,quality:'GOOD',values}
+            ]});
+            mountLiveObject(document.querySelector('#liveMonitor'),{object_id:'whole_spacecraft'},
+              new AbortController().signal,'preview',{state:'PAUSED',sim_time_s:0,
+                telemetry_catalog:[{stream_id:'scene.whole_spacecraft',fields:scene.fields}]},
+              ()=>{},true);
+        }""")
+        entry = page.locator('[data-overview-detail="maneuver"]')
+        playwright.expect(entry).to_contain_text("未启用")
+        entry.click()
+        playwright.expect(page.locator(".live-propulsion-guide")).to_contain_text("推进模型参数")
+        page.get_by_role("button", name="返回总览").click()
+        playwright.expect(entry).to_be_visible()
+        browser.close()

@@ -39,7 +39,15 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 canvas { display: block; width: 100%; height: clamp(220px, 36vw, 390px); border: 1px solid var(--edge); border-radius: 6px; background: #0e1c29; }
 .transfer-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 15px; font-size: .81rem; }
 .transfer-legend span::before { content: ""; display: inline-block; width: 12px; height: 2px; margin-right: 5px; vertical-align: middle; background: var(--accent); }
-.transfer-legend .reference-orbit::before { background: none; border-top: 2px dashed var(--muted); }
+.transfer-legend .current-orbit::before { background:#9bbaff }
+.transfer-legend .target-orbit::before { background:#d5aaff }
+.transfer-legend .reference-orbit::before { background:none; border-top:2px dashed #ffca7d }
+#transferMetrics:not([hidden]) { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:10px;margin:12px 0 }
+#transferMetrics dd { margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere }
+@media(max-width:480px){
+  #pathLegend:not([hidden]) { display:grid;grid-template-columns:1fr 1fr;gap:8px }
+  #engineFrame { font-size:.86rem;line-height:1.65 }
+}
 .transfer-legend .burn-point::before { width: 6px; height: 6px; background: var(--burn); border-radius: 50%; }
 .transfer-frame-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .transfer-frame-controls button { min-width: 42px; }
@@ -78,3 +86,29 @@ td button { padding: 4px 0; border: 0; background: transparent; color: var(--acc
   background:radial-gradient(ellipse at 46% 48%,#25415c 0%,#10243a 45%,#06111f 85%) }
 .display-stage canvas { display:block; width:100%; height:100%; background:transparent; touch-action:none; border:0 }
 #transferDisplay {height:clamp(260px,40vw,480px)}
+
+#transferEarth{position:relative;border-radius:8px;overflow:hidden}
+#transferEarth canvas{background:transparent;border:none}
+#orbitPreview{height:clamp(200px,35vw,380px);background:radial-gradient(ellipse at 50% 50%,#16354c,#081b2b 80%)}
+#previewText{font-size:.88rem}
+#replayStages{border-radius:6px}
+.frame-heading{display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:6px}
+.frame-heading label{display:flex;flex-wrap:wrap}
+.frame-heading button{min-height:34px;font-size:.85rem;padding:5px 10px}
+#transferReplay .transfer-legend button{padding:6px 9px;min-height:38px;font-size:.86rem}
+#transferReplay #followEarth[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#transferReplay #pathLegend input{background:transparent;border:0;border-top:3px solid var(--path);padding:0;border-radius:0;width:21px;min-height:0}
+#transferReplay #pathLegend label:nth-child(3) input{border-top-style:dashed}
+@media(max-width:650px){
+  #transferFrame{min-height:34px}
+  #transferReplay .transfer-legend{gap:6px}
+  #transferReplay .transfer-legend button{font-size:.8rem;flex:1;white-space:nowrap}
+  #transferMetrics:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));font-size:.87rem}
+}
+
+@media(max-width:435px){
+  #transferReplay .transfer-legend:first-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #transferReplay .transfer-frame-data{grid-template-columns:repeat(2,minmax(0,1fr));font-size:.81rem}
+  #transferReplay .transfer-frame-data dt{font-size:.78rem}
+  #transferReplay #engineFrame{font-size:.84rem}
+}

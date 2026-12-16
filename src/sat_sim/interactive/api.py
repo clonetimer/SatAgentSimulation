@@ -818,7 +818,7 @@ def create_interactive_router(
     @router.get("/sessions/{session_id}/telemetry-history/{stream}")
     def read_verified_telemetry_history(
         session_id: str, stream: str, start_s: float, end_s: float,
-        fields: str, max_rows: int = 3000,
+        fields: str, max_rows: int = 3000, maneuver: bool = False,
     ) -> dict[str, Any]:
         """Exact time-window only when no writer is advancing Basilisk."""
         from .telemetry_history import exact_telemetry_window
@@ -839,13 +839,21 @@ def create_interactive_router(
         if workspace is None:
             raise HTTPException(409, detail={"reason_code": "HISTORY_DURABLE_WORKSPACE_NOT_CONFIGURED"})
         names = tuple(key.strip() for key in fields.split(",") if key.strip())
-        if not names or len(names) > 6:
+        if maneuver:
+            if session.snapshot().archive_status != "SEALED":
+                raise HTTPException(409, detail={"reason_code": "HISTORY_REQUIRES_SEALED_SESSION"})
+            recorded = next(
+                (row["fields"] for row in session.telemetry_catalog if row["stream_id"] == stream), ()
+            )
+            if not set(names).issubset(recorded):
+                raise HTTPException(422, detail={"reason_code": "HISTORY_INVALID_FIELDS"})
+        if not names or (not maneuver and len(names) > 6):
             raise HTTPException(422, detail={"reason_code": "HISTORY_INVALID_FIELDS"})
         try:
             return exact_telemetry_window(
                 workspace.path, session_id=session_id, stream=stream,
                 start_s=start_s, end_s=end_s, fields=names,
-                max_rows=max_rows,
+                max_rows=max_rows, maneuver=maneuver,
                 expected_tail=workspace.telemetry_tail if isinstance(session, SealedSession) else None,
             )
         except ValueError as exc:

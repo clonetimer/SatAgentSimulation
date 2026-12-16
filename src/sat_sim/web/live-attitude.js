@@ -1,4 +1,5 @@
 import * as THREE from './vendor/globe/three.module.js';
+import { mountPlumes } from './transfer-scene.js';
 import { GLTFLoader } from './vendor/globe/loaders/GLTFLoader.js';
 import { bindLiveCameraInput } from './live-camera-input.js';
 
@@ -34,6 +35,7 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal,display=f
     Math.max(Math.abs(bounds.min.y),Math.abs(bounds.max.y)),Math.max(Math.abs(bounds.min.z),Math.abs(bounds.max.z)));
   model.scale.setScalar(1.16/extent.length());
   pose.add(model);scene.add(pose);
+  const plumes=display?mountPlumes(model):null;
   const directions=[['X',[1,0,0],0xff9d7a],['Y',[0,0,-1],0x93ddba],['Z',[0,1,0],0x8dbdf7]];
   function axisLabel(name,frame,color){
     const label=document.createElement('span');label.className='live-attitude-axis';label.textContent=name;
@@ -122,7 +124,8 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal,display=f
   bindLiveCameraInput(canvas,{zoom,rotate,reset,onUnavailable,signal:controller.signal});
   const resize=new ResizeObserver(draw);resize.observe(host);
   return {
-    update(quaternion,illumination){
+    update(quaternion,illumination,thrust){
+      plumes?.update(thrust);
       const norm=Math.hypot(...quaternion);
       pose.visible=Number.isFinite(norm)&&Math.abs(norm-1)<=.01;
       if(pose.visible){
@@ -139,7 +142,7 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal,display=f
     zoom,reset,
     dispose(){
       if(disposed)return;
-      disposed=true;controller.abort();resize.disconnect();disposeModel();
+      disposed=true;controller.abort();resize.disconnect();plumes?.dispose();disposeModel();
       for(const {arrow,label} of axes){arrow.dispose();label.remove()}
       for(const {arrow,label} of inertialAxes){arrow.geometry.dispose();arrow.material.dispose();label.remove()}
       studio?.dispose();renderer.dispose();canvas.remove();

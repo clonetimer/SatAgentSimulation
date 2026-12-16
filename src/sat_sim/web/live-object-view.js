@@ -1,4 +1,24 @@
 'use strict';
+const transferTelemetryFields=[
+  ...['phase','first_start_s','second_start_s','target_altitude_m','planned_fuel_kg','j2',
+    'compensate_j2','elements_mode','remaining_delta_v_m_s','arrival_s','position_error_m','velocity_error_m_s',
+    'navigation_status','navigation_rms_m','navigation_warning','estimate_s','correction_start_s','target_orbit','reference_m']
+    .map(key=>'transfer.'+key),
+  ...[...'xyz'].flatMap(axis=>['orbit.position_m_'+axis,'orbit.velocity_m_s_'+axis]),
+];
+function transferStage(values,time){
+  const phase=values['transfer.phase'],correct=values['transfer.correction_start_s'];
+  const thrust=values['propulsion.total_thrust_n'];
+  if(phase===2&&thrust===0)return '等待出发推力';
+  if(correct>0&&phase===3&&time<=correct)return '中途调姿';
+  if(phase===4){
+    const fix=correct>0&&time<values['transfer.second_start_s'];
+    if(thrust===0)return fix?'等待中途修正推力':'等待入轨推力';
+    if(fix)return '中途修正点火';
+  }
+  if(phase===5&&thrust>0)return '入轨点火';
+  return ['待命','出发调姿','出发点火','入轨调姿','入轨点火','点火完成','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][phase];
+}
 function interpolateLivePose(scene, before, after, fraction){
   const blend=(a,b)=>a+(b-a)*fraction;
   if(scene.kind==='orbit-position')return before.map((value,index)=>blend(value,after[index]));
@@ -449,6 +469,8 @@ function mountLiveFlightView(host,signal){
   };
   const orbit=board.querySelector('[data-flight-orbit]'),attitude=board.querySelector('[data-flight-attitude]');
   const fallback=orbit.querySelector(':scope > canvas'),earthHost=orbit.querySelector('.live-earth');
+  const stageTag=document.createElement('span');
+  stageTag.className='live-transfer-stage';stageTag.hidden=true;earthHost.append(stageTag);
   const attitudeFallback=attitude.querySelector(':scope > canvas'),attitudeHost=attitude.querySelector('.live-attitude-3d');
   const attitudeNote=attitude.querySelector('[data-attitude-note]');
   const axisKey=attitude.querySelector('.live-axis-key');
@@ -493,7 +515,7 @@ function mountLiveFlightView(host,signal){
     const eligible=Boolean(orbitPosition&&!unavailable);
     if(eligible&&!earth&&!loading){
       loading=true;
-      import('./live-earth.js?v=3').then(module=>{
+      import('./live-earth.js?v=4').then(module=>{
         if(signal.aborted)return;
         earth=module.mountLiveEarth(earthHost,fallBack);
         loading=false;paintOrbit();
@@ -503,11 +525,15 @@ function mountLiveFlightView(host,signal){
     earthHost.hidden=!showing;fallback.hidden=showing;
     frameLabel.textContent=showing?'地心惯性系 XYZ':'地心惯性系 XY';
     earthNote.hidden=false;
-    const note=showing?'近 30 s 轨迹 · 地球纹理示意':!orbitPosition?'此会话仅有二维轨道数据':
+    const data=latestFrame.values;
+    const stage=showing?earth.updateOverview(orbitPosition,recentTrack,groundLink,data,latestFrame.t):'';
+    stageTag.hidden=!stage;
+    if(stageTag.textContent!==(stage||''))stageTag.textContent=stage||'';
+    const planned=stage&&data['transfer.phase']!==7&&data['transfer.reference_m']?.length>1;
+    const note=showing?(planned?'黄虚线 · 转移计划　实线 · 近 30 s 轨迹':'近 30 s 轨迹 · 地球纹理示意'):!orbitPosition?'此会话仅有二维轨道数据':
       unavailable?'三维渲染不可用，已切换到二维轨道':'正在加载三维地球…';
     if(earthNote.textContent!==note)earthNote.textContent=note;
-    if(showing)earth.update(orbitPosition,recentTrack,groundLink);
-    else renderLiveScene(orbitContext,{kind:'orbit-position'},v,recentTrack,0,undefined,groundLink);
+    if(!showing)renderLiveScene(orbitContext,{kind:'orbit-position'},v,recentTrack,0,undefined,groundLink);
     const state=!groundLink?'missing':!groundLink.station?'unavailable':groundLink.active?'active':'inactive';
     const label=groundLink?.station?groundLink.station+' 号地面站 · '+(groundLink.active?'链路接通':'链路未接通')+
       (showing&&groundLink.position.length!==3?' · 缺少三维站位':''):
@@ -763,10 +789,7 @@ function mountLiveOverview(host,openDetail){
   return {
     select(visible){panel.hidden=!visible;this.paint(null)},
     setAvailable(kinds){
-      for(const {button,kind} of rows){
-        button.disabled=!kinds.has(kind);
-        if(kind==='maneuver')button.hidden=button.disabled;
-      }
+      for(const {button,kind} of rows)button.disabled=!kinds.has(kind);
     },
     paint(values){
       if(panel.hidden)return;
@@ -778,8 +801,8 @@ function mountLiveOverview(host,openDetail){
         [Number.isFinite(soc)?(soc*100).toFixed(1)+'%':null,batteryState],
         [Number.isFinite(temperature)?temperature.toFixed(2)+' °C':null,heater==null?null:heater?'加热器开':'加热器关'],
         [Number.isFinite(rate)?(rate>0?(rate/1000).toFixed(1)+' kbit/s':downlink):null,null],
-        [angles?.map((value,index)=>['滚转','俯仰','偏航'][index]+' '+value.toFixed(1)+'°').join('　'),angles?'ZYX 欧拉角':null],
-        [Number.isFinite(propulsionThrust)?(propulsionThrust>0?propulsionThrust.toPrecision(4)+' N':
+        [angles?.map((value,index)=>['滚转','俯仰','偏航'][index]+' '+value.toFixed(1)+'°').join('\n'),angles?'ZYX 欧拉角':null],
+        [values?.propulsionEnabled===0?'未启用':Number.isFinite(propulsionThrust)?(propulsionThrust>0?propulsionThrust.toPrecision(4)+' N':
           propulsionPermitted===0?'点火受限':propulsionActive?'等待实际推力':'未发力'):null,null],
       ];
       rows.forEach(({primary,secondary},index)=>{
@@ -800,7 +823,7 @@ function readLiveOverview(values,sequence,last){
     mode:values['mission.mode_code'],observation:values['payload.active'],protection:values['label.power_safe_mode_engaged'],
     soc:values['eps.battery_soc'],temperature:values['thermal.battery_temp_c'],heater:values['thermal.heater.heater_on'],
     rate:values['comm.downlink_rate_bps'],downlink:liveDownlinkStatus(values),
-    propulsionThrust:values['propulsion.total_thrust_n'],propulsionActive:values['propulsion.burn_active'],
+    propulsionEnabled:values['propulsion.enabled']??0,propulsionThrust:values['propulsion.total_thrust_n'],propulsionActive:values['propulsion.burn_active'],
     propulsionPermitted:values['propulsion.burn_permitted']};
 }
 
@@ -885,6 +908,15 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     if(!choices.length){picker.hidden=true;status.textContent='此会话未发布对应的状态通道。';return}
     const flightChoice=choices.find(({scene})=>scene.kind==='orbit');
     if(overview&&flightChoice)choices.unshift({...flightChoice,scene:{...flightChoice.scene,name:'总览',overview:true}});
+    const guide=document.createElement('section');
+    guide.className='live-propulsion-guide';guide.hidden=true;
+    if(overview&&flightChoice){
+      if(!maneuver)choices.push({stream:flightChoice.stream,scene:{name:'推进与变轨',kind:'maneuver',group:'推进',fields:[]}});
+      guide.innerHTML='<h3>推进与变轨 · 未启用</h3>'+
+        '<p>返回整星，在「模型配置 → 推进模型参数」中启用推进分系统。</p>'+
+        '<p>要执行轨道转移，请将点火持续时间设为 0，清空预设点火计划，再创建实时会话。当前会话的配置保持不变。</p>';
+      host.append(guide);
+    }
     const overviewIndex=choices.findIndex(({scene})=>scene.overview);
     overview?.setAvailable(new Set(choices.map(({scene})=>scene.kind)));
     const groups=new Map();
@@ -919,8 +951,9 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
       mission?.select(missionScene);
       power?.select(powerScene);
       thermal?.select(thermalScene);
+      guide.hidden=!maneuverScene||Boolean(maneuver);
       maneuver?.select(maneuverScene);
-      if(maneuverScene)maneuver.paint({plan:propulsionPlan});
+      if(maneuverScene)maneuver?.paint({plan:propulsionPlan});
       clearTimeout(timer);stopAnimation();canvas.hidden=true;status.textContent='等待有效遥测帧';
       publishTime(null);
       let seq=-1,phase=0,previous=null,history=[],last=null,polling=false,urgent=false;
@@ -942,7 +975,12 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
         if(powerScene)power.paint(frame,samples);
         if(thermalScene)thermal.paint(frame,samples);
         if(actuatorScene)paintActuators(frame);
-        if(maneuverScene)maneuver.paint({values:frame.values,time:frame.t,
+        if(maneuverScene){
+          const disabled=!maneuver||frame.values['propulsion.enabled']===0;
+          guide.hidden=!disabled;
+          if(maneuver&&disabled)maneuver.select(false);
+        }
+        if(maneuverScene&&guide.hidden)maneuver.paint({values:frame.values,time:frame.t,
           history:samples.map(({t,sequence,values})=>({time:t,sequence,values})),plan:propulsionPlan,
           canCommand:frame.values['propulsion.enabled']===1&&['RUNNING','PAUSED'].includes(snapshot.state)});
         const caption=whole?(label?label+' · ':'')+(raw?'原始帧 #'+frame.sequence:'帧间过渡'):
@@ -963,7 +1001,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
           if(fraction>=1||!values){paint(to,true);return}
           const orbitPosition=from.orbitPosition&&to.orbitPosition?values.slice(0,2).concat(
             from.orbitPosition[2]+(to.orbitPosition[2]-from.orbitPosition[2])*fraction):null;
-          paint({v:values,t:from.t+(to.t-from.t)*fraction,solar:from.solar,groundLink:from.groundLink,overview:from.overview,orbitPosition},false);
+          paint({v:values,values:from.values,t:from.t+(to.t-from.t)*fraction,solar:from.solar,groundLink:from.groundLink,overview:from.overview,orbitPosition},false);
           animation=requestAnimationFrame(animate);
         }
         animation=requestAnimationFrame(animate);
@@ -984,7 +1022,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
             if(actuatorScene)paintActuators(null);
             previous=null;phase=0;history=[];last=null;stopAnimation();
             chartHistory.length=0;flight?.clear();overview?.paint(null);mission?.paint(null,[]);power?.paint(null,[]);thermal?.paint(null,[]);transfer?.paint(null,[],false);
-            if(maneuverScene)maneuver.paint({plan:propulsionPlan});
+            if(maneuverScene)maneuver?.paint({plan:propulsionPlan});
             canvas.hidden=true;status.textContent='遥测缺测';publishTime(null);
           }
           const from=last;
@@ -1001,7 +1039,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
               if(actuatorScene)paintActuators(null);
               last=null;previous=null;phase=0;history=[];stopAnimation();
               chartHistory.length=0;flight?.clear();overview?.paint(null);mission?.paint(null,[]);power?.paint(null,[]);thermal?.paint(null,[]);transfer?.paint(null,[],false);
-              if(maneuverScene)maneuver.paint({plan:propulsionPlan});
+              if(maneuverScene)maneuver?.paint({plan:propulsionPlan});
               canvas.hidden=true;status.textContent='遥测缺测';publishTime(null);continue;
             }
             if(scene.kind==='wheel'&&previous)phase+=(v[0]+previous[1])*(t-previous[0])/2;
@@ -1134,6 +1172,8 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   dialog.className='live-command-dialog live-command-modal';dialog.setAttribute('aria-labelledby','liveCommandTitle');
   dialog.innerHTML='<header><h3 id="liveCommandTitle">遥控指令</h3><button type="button" data-close-command>关闭</button></header>'+
     '<form autocomplete="off"><label>指令<select name="operation" aria-label="指令"></select></label>'+
+    '<details data-transfer-unavailable hidden><summary>轨道转移未启用 · 如何开启</summary>'+
+    '<p>在「模型配置 → 推进模型参数」启用推进分系统，将点火持续时间设为 0 并清除预设点火计划，再创建会话。</p></details>'+
     '<section class="live-command-fields"></section><p data-command-hint></p>'+
     '<details class="live-command-schedule"><summary>定时执行</summary><label>执行时刻（仿真秒）'+
     '<input type="number" name="execute_at_sim_time_s" step="any" max="86400"></label></details>'+
@@ -1207,6 +1247,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   function render(){
     fields.replaceChildren();form.removeAttribute('data-attitude');error.textContent='';hint.textContent='';
     const operation=picker.value;
+    form.toggleAttribute('data-transfer',operation==='propulsion.transfer.set');
     form.toggleAttribute('data-event',operation===faultOperation);
     if(operation===faultOperation){
       const values=snapshot?.event_installation??{};
@@ -1667,27 +1708,48 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       hint.textContent='授权适用于该台下一次预设或遥控点火。已开始的脉冲按原指令结束。';
       readParameters=()=>({thruster_index:Number(thruster.value),enabled:enabled.value==='on'});
     }else if(operation==='propulsion.transfer.set'){
+      const v=frame?.values??{};
       const action=select('action','变轨操作',[['plan','规划变轨'],['execute','执行计划'],['pause','暂停调姿'],['resume','恢复调姿'],['cancel','取消变轨']]);
       const method=select('method','转移方式',[['hohmann','霍曼'],['lambert','兰伯特']]);
+      const mode=select('elements_mode','目标轨道',[['circle','同平面圆轨道'],['elements','六根数轨道']]);
       const height=number('target_altitude_km','目标轨道高度（km）',505,1,100000);
       const flight=number('flight_time_s','飞行时间（s）',2000,1,10000);
       const phase=number('target_phase_deg','目标初相角（°）',10,0,359.999999);
+      const elements=[
+        number('target_semi_major_axis_km','目标半长轴（km）',7278.137,6378.138,106378.137),
+        number('target_eccentricity','目标偏心率',0,0,0.999999),
+        number('target_inclination_deg','目标倾角（°）',Number((v['orbit.inclination_deg']??0).toFixed(5)),0,180),
+        number('target_raan_deg','目标升交点赤经（°）',0,0,359.999999),
+        number('target_arg_perigee_deg','目标近地点幅角（°）',0,0,359.999999),
+        number('target_true_anomaly_deg','目标真近点角（°）',10,0,359.999999),
+      ];
+      const gravity=select('compensate_j2','地球引力',v['transfer.j2']?
+        [['off','J2 摄动'],['on','J2 摄动与迭代补偿']]:[['off','中心引力']]);
+      const correction=select('midcourse','中途修正',[['off','不修正'],['on','五帧定轨后修正']]);
       const refresh=()=>{
-        for(const input of [method,height,flight,phase]){
-          input.disabled=action.value!=='plan'||([flight,phase].includes(input)&&method.value!=='lambert');
-          input.parentElement.hidden=input.disabled;
+        const planning=action.value==='plan',lambert=method.value==='lambert';
+        const full=lambert&&mode.value==='elements';
+        const visible=new Set(planning?[method,gravity,correction,...(lambert?[mode,flight]:[]),
+          ...(full?elements:lambert?[height,phase]:[height])]:[]);
+        for(const input of [method,mode,height,flight,phase,...elements,gravity,correction]){
+          input.parentElement.hidden=!visible.has(input);
+          input.disabled=!visible.has(input)||(input===gravity&&!v['transfer.j2']);
         }
         hint.textContent={
-          plan:'按当前轨道与装机估算。请先清除预设点火计划，规划不会点火。',
+          plan:'从实时轨道推算出发状态，预留 480 秒调姿。规划不会点火。'+
+            (full?'可设椭圆轨道，目标六根数对应出发时刻的地心惯性系。':'')+
+            (v['transfer.j2']?'':'如需 J2 摄动，请在「推进模型参数」中启用后重新创建会话。'),
           execute:'按最新轨道重新求解，预留 480 秒调姿。点火仍受安全保护。',
           pause:'仅在点火前暂停调姿，原定窗口不顺延。',
           resume:'恢复后重新确认姿态稳定，错过窗口将取消。',
           cancel:'停止当前点火并取消剩余计划。'
         }[action.value];
       };
-      action.onchange=method.onchange=refresh;refresh();
-      readParameters=()=>action.value==='plan'?{action:'plan',method:method.value,target_altitude_km:height.valueAsNumber,
-        ...(method.value==='lambert'?{flight_time_s:flight.valueAsNumber,target_phase_deg:phase.valueAsNumber}:{})}:{action:action.value};
+      action.onchange=method.onchange=mode.onchange=refresh;refresh();
+      readParameters=()=>action.value==='plan'?{action:'plan',method:method.value,
+        elements_mode:!elements[0].disabled,compensate_j2:gravity.value==='on',midcourse:correction.value==='on',
+        ...Object.fromEntries([height,flight,phase,...elements].filter(input=>!input.disabled)
+          .map(input=>[input.name,input.valueAsNumber]))}:{action:action.value};
     }else if(operation==='propulsion.burn.set'){
       const current=frame?.values??{};
       const action=select('action','推进操作',[['start','开始点火'],['stop','停止点火']]);
@@ -1779,7 +1841,12 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       ['propulsion.thruster.authorization.set',frame?.values?.['propulsion.thruster_authorized_0']!=null],
     ]){
       const option=picker.querySelector('option[value="'+operation+'"]');
-      option.disabled=option.hidden=!available;
+      option.disabled=!available;
+      option.hidden=!available&&operation!=='propulsion.transfer.set';
+      if(operation==='propulsion.transfer.set'){
+        write(option,available?'轨道转移':'轨道转移（需启用推进）');
+        dialog.querySelector('[data-transfer-unavailable]').hidden=available||!frame||picker.parentElement.hidden;
+      }
     }
   }
   function updatePduLimitAvailability(){
@@ -2121,10 +2188,12 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     }
     if(command.operation==='propulsion.transfer.set'){
       const stage=values['transfer.phase'];
-      const status=['待命','出发调姿','出发点火阶段','入轨调姿','入轨点火阶段','两次点火结束','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][stage];
+      const status=transferStage(values,frame?.sim_time_s??frame?.t);
       if(!status)return '等待变轨遥测';
       if(![1,2,3,4,8,9].includes(stage))return status;
-      return status+' · 计划点火 '+values['transfer.first_start_s']+' / '+values['transfer.second_start_s']+' s · 预计消耗 '+Number(values['transfer.planned_fuel_kg']).toFixed(4)+' kg';
+      if(!picker.closest('dialog').open&&scene.querySelector('.maneuver-panel:not([hidden])'))return '';
+      const times=['first_start_s','correction_start_s','second_start_s'].map(k=>values['transfer.'+k]).filter(t=>t>0).map(t=>Number(t.toFixed(6)));
+      return status+' · 计划点火 '+times.join(' / ')+' s · 预计消耗 '+Number(values['transfer.planned_fuel_kg']).toFixed(4)+' kg';
     }
     if(command.operation==='propulsion.burn.set'){
       if(values['propulsion.enabled']!==1)return '推进分系统未装载';
@@ -2199,6 +2268,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       picker.selectedIndex=0;
     }
     picker.parentElement.hidden=injecting;
+    if(!independent&&!wheelOnly)updatePropulsionAvailability();
     dialog.querySelector('#liveCommandTitle').textContent=injecting?'故障与退化':'遥控指令';
     submit.textContent=injecting?'提交注入':'发送指令';
     render();
@@ -2495,8 +2565,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         'propulsion.propellant_used_kg');
       if(whole){
         const {maneuverOrbitFields}=await import('./propulsion-maneuver-view.js');
-        installedCommandFields.push(...maneuverOrbitFields,'transfer.phase','transfer.first_start_s',
-          'transfer.second_start_s','transfer.planned_fuel_kg','transfer.target_altitude_m');
+        installedCommandFields.push(...maneuverOrbitFields,...transferTelemetryFields);
       }
       for(let i=0;i<(form.parameters.values.propulsion_thruster_count??2);i++)
         installedCommandFields.push('propulsion.thruster_authorized_'+i,
@@ -2560,7 +2629,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const sid='studio-'+randomWorkbenchId();
     const streams=[{stream_id,fields,sample_s:sample}];
     // A missing storage counter must not invalidate the other views' frames.
-    if(whole)streams.push({stream_id:stream_id+'.observation',fields:[...new Set([...wholeObservationFields,...attitudeQuaternion,...commandMonitorFields,...installedCommandFields,...autoFields,'label.fault_active','event.active_fault_ids','label.degradation_active','event.active_degradation_ids','label.constraint_active','event.active_constraint_ids'])],sample_s:sample});
+    if(whole)streams.push({stream_id:stream_id+'.observation',fields:[...new Set([...wholeObservationFields,...attitudeQuaternion,...commandMonitorFields,...installedCommandFields.filter(field=>field!=='transfer.reference_m'),...autoFields,'label.fault_active','event.active_fault_ids','label.degradation_active','event.active_degradation_ids','label.constraint_active','event.active_constraint_ids'])],sample_s:sample});
     const reviewedTask=Object.values(review?.spec.events??{}).some(entries=>entries?.length)?review.spec:{};
     const task_spec={...reviewedTask,parameters:form.parameters,
       simulation:{...reviewedTask.simulation,duration_s:t,sample_s:sample,solver:{step_s:step}},

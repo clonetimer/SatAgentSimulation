@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>推进与变轨 · 卫星仿真工作台</title>
+  <link rel="stylesheet" href="/assets/propulsion-maneuver.css">
   <link rel="stylesheet" href="/assets/orbit-transfer.css">
   <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
   <script type="module" src="/assets/orbit-transfer.js"></script>
@@ -86,11 +87,16 @@
 
       <section class="panel transfer-result" id="transferResult" aria-labelledby="transferResultTitle">
         <h2 id="transferResultTitle">轨道与原始帧</h2>
-        <p id="transferEmpty">完成求解后，可逐帧查看轨道和各次点火。</p>
+        <section id="transferEmpty" aria-label="轨道预览">
+          <canvas id="orbitPreview" role="img" aria-label="初始与目标轨道在惯性系 XY 平面的投影"></canvas>
+          <div class="transfer-legend"><span class="current-orbit">初始轨道</span><span class="target-orbit">目标轨道</span></div>
+          <p id="previewText"></p>
+        </section>
         <div id="transferReplay" hidden>
           <div class="transfer-legend">
             <button type="button" id="toggleDisplay" hidden>Blender 整星</button>
             <button type="button" id="toggleEarth">三维地球</button>
+            <button type="button" id="followEarth" hidden>跟随卫星</button>
             <button type="button" id="resetEarth" hidden>重置视角</button>
           </div>
           <div id="transferDisplay" hidden></div>
@@ -98,9 +104,14 @@
           <div id="pathLegend" class="transfer-legend" hidden></div>
           <canvas id="transferOrbit" role="img" aria-label="地心惯性系 XY 平面轨迹，光点表示当前原始帧位置"></canvas>
           <div class="transfer-legend">
-            <span class="current-path">仿真轨迹</span><span class="reference-orbit">初始、目标参考轨道</span><span class="burn-point">点火</span>
+            <span class="current-orbit">当前轨道</span><span class="target-orbit">目标轨道</span>
+            <span class="reference-orbit">转移计划</span><span class="current-path">实际轨迹</span><span class="burn-point">点火</span>
           </div>
-          <label for="transferFrame">原始帧 <output id="transferTime" for="transferFrame"></output></label>
+          <div class="burn-timeline" id="replayStages"></div>
+          <div class="frame-heading">
+            <label for="transferFrame">原始帧 <output id="transferTime" for="transferFrame"></output></label>
+            <button type="button" id="playTransfer">逐帧播放</button>
+          </div>
           <div class="transfer-frame-controls">
             <button id="transferPrevious" type="button" aria-label="上一帧">‹</button>
             <input id="transferFrame" type="range" min="0" max="0" value="0">
@@ -109,9 +120,9 @@
           <dl class="transfer-data transfer-frame-data">
             <div><dt>轨道高度</dt><dd id="frameAltitude"></dd></div>
             <div><dt>惯性系速度大小</dt><dd id="frameSpeed"></dd></div>
-            <div id="frameBurnRow" hidden><dt>当前帧事件</dt><dd id="frameBurn"></dd></div>
           </dl>
           <p id="engineFrame" hidden></p>
+          <dl id="transferMetrics" hidden></dl>
           <details id="permission" hidden>
             <summary>电源、安全模式与点火许可</summary>
             <button type="button" id="locateDenial" hidden>定位首次撤销许可</button>

@@ -73,6 +73,10 @@ def retarget(plan, samples, fuel):
     if revised[1]["time_s"] - revised[0]["end_s"] < LEAD_S:
         raise ValueError("入轨调姿时间不足")
     plan["original_insertion"] = last
+    # Preserve the original coast up to the correction epoch. Both viewers
+    # consume exactly this path only once the estimator has produced its fix.
+    cut = np.searchsorted(plan["planned_times_s"], start - plan["departure_s"])
+    plan["revised_positions_m"] = plan["planned_positions_m"][:cut] + result["planned_positions_m"]
     plan["burns"][1:] = revised
     plan["total_delta_v_m_s"] = sum(b["magnitude_m_s"] for b in plan["burns"])
     plan["propellant_used_kg"] = sum(b["propellant_kg"] for b in plan["burns"])
