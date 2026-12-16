@@ -7,13 +7,14 @@ from components.thruster.model import G0
 class TankFeedLimit(sysModel.SysModel):
     """Limit the next dynamics step's withdrawal to the usable propellant."""
 
-    def __init__(self, spacecraft, tank, effector, residual_kg):
+    def __init__(self, spacecraft, tank, effector, residual_kg, *, interval=None):
         super().__init__()
         self.ModelTag = "project_propulsion_tank_feed"
         self.spacecraft = spacecraft
         self.tank = tank
         self.effector = effector
         self.residual_kg = residual_kg
+        self.interval = interval
         self.feed_open = True
         self.outputs = []
         for output in effector.thrusterOutMsgs:
@@ -51,7 +52,10 @@ class TankFeedLimit(sysModel.SysModel):
             output = self.outputs[index]
             active = output.isWritten() and output().thrustFactor > 0.
             pending = index < len(widths) and widths[index] > 0. and start + widths[index] >= t_start
-            if (active or pending) and thruster.steadyIsp > 0.:
+            flowing = active or pending
+            if self.interval is not None:
+                flowing = self.interval.fractions[index] > 0
+            if flowing and thruster.steadyIsp > 0.:
                 potential_rate += thruster.MaxThrust / (G0 * thruster.steadyIsp)
         requested_kg = dt * potential_rate
         fraction = 1.

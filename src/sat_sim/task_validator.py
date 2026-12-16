@@ -35,6 +35,8 @@ KNOWN_BACKENDS = {"python", "basilisk", "selective_unified_basilisk_assembly"}
 KNOWN_CAMPAIGN_SAMPLING = {"manual", "grid", "random", "lhs"}
 KNOWN_RANDOM_DISTRIBUTIONS = {"uniform", "normal", "choice", "randint"}
 KNOWN_FAULT_TYPES = {
+    "adcs_imu_unit_loss", "adcs_star_unit_dropout",
+    "adcs_cmg_gimbal_stuck", "adcs_mtb_coil_open", "adcs_mtb_coil_short",
     "accel_bias_drift", "accel_noise_increase", "accuracy_loss", "bias_drift",
     "data_corruption", "deployment_failure", "eclipse_blindness",
     "field_of_view_obstruction", "fov_obstruction", "fuel_leak",
@@ -44,7 +46,7 @@ KNOWN_FAULT_TYPES = {
     "open_circuit", "overpressure", "pressure_loss", "rapid_leak",
     "rw_jamming", "rw_motor_failure", "adcs_rw_jamming", "adcs_rw_motor_failure",
     "adcs_star_tracker_dropout", "gyro_bias_step", "payload_instrument_off", "comm_data_downlink_link_loss",
-    "eps_battery_capacity_loss", "propulsion_thruster_ignition_failure",
+    "eps_battery_capacity_loss", "eps_branch_trip", "propulsion_thruster_ignition_failure",
     "scale_factor_error", "signal_loss", "solar_panel_degradation",
     "solar_panel_failure", "stuck_at_last", "stuck_at_zero",
     "sudden_capacity_loss", "thermal_runaway", "valve_stuck",

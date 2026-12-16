@@ -337,6 +337,8 @@ async function openRun(id,back='archive') {
     if(ticket!==request)return;
     const runSignals={...standardSignals,
       'label.fault_active':['故障生效状态',''],
+      'label.degradation_active':['退化生效状态',''],
+      'label.constraint_active':['运行约束生效状态',''],
       'label.thermal_hot_flag':['高温告警',''],
       'label.thermal_cold_flag':['低温告警','']};
     if(data.rows.some(r=>Number.isFinite(r['orbit.position_m_x']) && Number.isFinite(r['orbit.position_m_y']))){
@@ -471,7 +473,7 @@ async function openRun(id,back='archive') {
     }
     const replayCount=data.rows.length===data.total?data.total+' 条原始记录':'前 '+data.rows.length+' 条记录';
     playback(data.rows,'运行记录 · '+replayCount,sourceDetails.join(' · '),back,data.runtime_settings,
-      data.source?id:null,observation,attempts,maneuverPlan);
+      data.source?id:null,observation,attempts,maneuverPlan,data.event_labels);
   } catch(e){if(ticket===request)byId('notice').textContent=e.message}
 }
 byId('library').onclick=archive;
@@ -706,28 +708,43 @@ maneuverReplayButton.onclick=async()=>{
   }catch(error){byId('notice').textContent='无法打开推进回放。'+error.message}
 };
 
-function renderReplayFaultEvents(){
+function replayEventChanges(rows,labels={}){
   const changes=[];
-  let previous=false;
+  const kinds={fault:'故障',degradation:'退化',constraint:'运行约束'};
+  const previous={};
   for(const [index,row] of rows.entries()){
-    const value=row['label.fault_active'];
-    if(![0,1,false,true].includes(value))continue;
-    const active=Boolean(value);
-    if(active!==previous)changes.push({index,time:row.time_s,active});
-    previous=active;
+    for(const [kind,title] of Object.entries(kinds)){
+      const value=row['label.'+kind+'_active'];
+      const ids=row['event.active_'+kind+'_ids'];
+      if(!Array.isArray(ids)&&![0,1,false,true].includes(value))continue;
+      // Older runs may have only the per-category flag.
+      const current=new Set(Array.isArray(ids)&&ids.length?ids:value?[null]:[]);
+      const before=previous[kind]??new Set();
+      const record=(id,action)=>{
+        const name=id&&Object.hasOwn(labels,id)?labels[id]:title;
+        changes.push({index,time:row.time_s,description:action+' · '+name});
+      };
+      for(const id of before)if(!current.has(id))record(id,'首个解除帧');
+      for(const id of current)if(!before.has(id))record(id,'首个生效帧');
+      previous[kind]=current;
+    }
   }
+  return changes;
+}
+function renderReplayFaultEvents(labels){
+  const changes=replayEventChanges(rows,labels);
   replayFaultEvents.hidden=!changes.length;replayFaultEvents.open=false;
   const summary=document.createElement('summary'),list=document.createElement('ul');
-  summary.textContent='故障事件 · '+changes.length+' 处状态变化';
-  for(const {index,time,active} of changes){
+  summary.textContent='仿真事件 · '+changes.length+' 处状态变化';
+  for(const {index,time,description} of changes){
     const item=document.createElement('li'),button=document.createElement('button');
-    button.type='button';button.textContent=Number(time.toFixed(6))+' s · '+(active?'故障生效':'故障结束');
+    button.type='button';button.textContent=Number(time.toFixed(6))+' s · '+description;
     button.onclick=()=>{stopPlayback();byId('scrub').value=index;draw()};
     item.append(button);list.append(item);
   }
   replayFaultEvents.replaceChildren(summary,list);
 }
-function playback(points,source,identity,back,runtimeSettings={},runId=null,observation=null,attempts=[],maneuverPlan=null) {
+function playback(points,source,identity,back,runtimeSettings={},runId=null,observation=null,attempts=[],maneuverPlan=null,eventLabels={}) {
   const available=Object.keys(signals).filter(k=>points.some(p=>Number.isFinite(p[k])));
   if(!available.length){byId('notice').textContent='该运行没有本版支持显示的遥测信号。';return}
   rows=points.filter(p=>Number.isFinite(p.time_s)); if(!rows.length)return;
@@ -829,7 +846,7 @@ function playback(points,source,identity,back,runtimeSettings={},runId=null,obse
   }
   filterSignals();owner.onchange=()=>{filterSignals();draw()};
   byId('scrub').max=rows.length-1; byId('scrub').value=0;
-  renderReplayFaultEvents();
+  renderReplayFaultEvents(eventLabels);
   byId('play').disabled=rows.length<2;
   byId('extent').textContent=rows[0].time_s.toFixed(2)+' – '+rows.at(-1).time_s.toFixed(2)+' s';
   replayEnergyAvailable=back!=='editor' && rows.some(r=>Number.isFinite(r['orbit.radius_m'])) &&

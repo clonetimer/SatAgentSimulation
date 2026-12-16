@@ -14,6 +14,7 @@ spec is reported as unsupported and is not registered as a default runtime event
 from __future__ import annotations
 from utils.runtime_diagnostics import DiagnosticCategory, record_runtime_diagnostic
 
+from collections import deque
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -36,6 +37,28 @@ class RuntimeInjectionRecord:
     after: Mapping[str, Any] = field(default_factory=dict)
     effects: tuple[Mapping[str, Any], ...] = ()
     note: str = ""
+
+
+class AppliedFaultHistory:
+    """Map native parameter writes to subsequent samples, without consuming evidence."""
+
+    def __init__(self, specs, records=()):
+        self.active = {}
+        self.event_ids = {s["event_name"]: s.get("fault_event_id") for s in specs}
+        self.records = deque(r for r in records if r.event_name in self.event_ids)
+
+    def ids_at(self, time_s):
+        # createNewEvent writes after the recorder sampled that same timestamp.
+        while self.records and round(self.records[0].time_s * 1e9) < round(time_s * 1e9):
+            event = self.records.popleft()
+            if not event.applied_to_basilisk:
+                raise RuntimeError(f"分系统故障未生效: {event.event_name}")
+            key = (event.scenario, event.component, event.target_id, self.event_ids[event.event_name])
+            if event.phase == "start":
+                self.active[key] = event.event_name
+            else:
+                self.active.pop(key, None)
+        return list(dict.fromkeys(self.event_ids[name] for name in self.active.values() if self.event_ids[name]))
 
 
 _KNOWN_MODULE_ALIASES: Mapping[str, Mapping[str, tuple[str, ...]]] = {
@@ -370,6 +393,11 @@ def _select_targets_for_component(context: Any, spec: Mapping[str, Any]) -> tupl
     component = str(spec.get("component", ""))
     target_id = str(spec.get("target_id", ""))
 
+    if component == "thruster" and "degradation_event_id" in spec:
+        # The bundle owns MaxThrust and steadyIsp. The effector alias would
+        # additionally write a fresh firing command for the same parameter.
+        aliases = ["thruster_bundle"]
+
     # Narrow EPS SimplePowerSink events to the intended load when target IDs are
     # available; otherwise fan out across all load sinks for worst-case scenarios.
     if subsystem == "eps" and mapping_module == "simplePowerSink":
@@ -624,6 +652,29 @@ def _snapshots(context: Any) -> dict[str, dict[str, Any]]:
     return params.setdefault("runtime_injection_snapshots", {})
 
 
+def _effective_parameter(
+    context: Any, key: str, current: Any, spec: Mapping[str, Any], effect: Any, factor: float, reverse: bool,
+) -> Any:
+    """Evaluate active TaskSpec modifiers once each against the unmodified field."""
+    snapshot = _snapshots(context).setdefault(key, {"value": _jsonish(current)})
+    if "degradation_event_id" not in spec and "fault_event_id" not in spec:
+        return snapshot["value"] if reverse else _apply_effect_like(current, effect, factor=factor)
+
+    # TimeFunctionDegradation.coefficient() already includes the entire elapsed
+    # age. Feeding back the previous value would make aging depend on step size.
+    layers = snapshot.setdefault("modifiers", {})
+    identifier = (spec.get("degradation_event_id"), spec.get("fault_event_id"),
+                  spec["scenario"], effect.parameter)
+    if reverse:
+        layers.pop(identifier, None)
+    else:
+        layers[identifier] = (effect, factor)
+    value = snapshot["value"]
+    for modifier, coefficient in layers.values():
+        value = _apply_effect_like(value, modifier, factor=coefficient)
+    return value
+
+
 def _write_thruster_command(context: Any, scale: float, *, t_ns: int | None = None) -> bool:
     base = tuple(float(x) for x in getattr(context, "base_parameters", {}).get("on_time_s", ()))
     msg = getattr(context, "message_handles", {}).get("thruster_command")
@@ -826,16 +877,13 @@ def _apply_one_effect(
                 if command_ok:
                     return True, {f"{module_key}.{attr_name}": _jsonish(command_before)}, {f"{module_key}.{attr_name}": _jsonish(command_after)}, "thruster command message rewritten"
             changed = False
-            snapshots = _snapshots(context)
             for i, ref in enumerate(refs):
                 if not hasattr(ref, attr_name):
                     continue
                 key = f"{module_key}.thruster_refs[{i}].{attr_name}"
                 current = getattr(ref, attr_name)
-                if key not in snapshots:
-                    snapshots[key] = {"value": _jsonish(current)}
                 before_thr[key] = _jsonish(current)
-                new_value = snapshots[key]["value"] if reverse else _apply_effect_like(current, effect, factor=factor)
+                new_value = _effective_parameter(context, key, current, spec, effect, factor, reverse)
                 setattr(ref, attr_name, new_value)
                 after_thr[key] = _jsonish(getattr(ref, attr_name))
                 changed = True
@@ -880,15 +928,9 @@ def _apply_one_effect(
             else:
                 continue
             snapshot_key = f"{module_key}.{attr}"
-            snapshots = _snapshots(context)
-            if snapshot_key not in snapshots:
-                snapshots[snapshot_key] = {"value": _jsonish(current)}
             before[snapshot_key] = _jsonish(current)
-            if reverse:
-                base_value = snapshots.get(snapshot_key, {}).get("value", current)
-                new_value = base_value
-            else:
-                new_value = _apply_effect_like(current, effect, factor=factor)
+            new_value = _effective_parameter(context, snapshot_key, current, spec, effect, factor, reverse)
+            if not reverse:
                 # Power sinks use negative values for loads and positive values for sources.
                 if attr == "nodePowerOut" and _safe_float(current) < 0.0 and _safe_float(new_value) > 0.0:
                     new_value = -abs(_safe_float(new_value))
@@ -919,6 +961,8 @@ class BasiliskDirectRuntimeInjector:
         return self._apply_spec(spec, phase=phase, factor=1.0, reverse=reverse, t_ns=t_ns)
 
     def apply_degradation_spec(self, spec: Mapping[str, Any], *, t_s: float, t_ns: int | None = None) -> RuntimeInjectionRecord:
+        if spec.get("end_s") is not None and _sec_to_ns(t_s) > _sec_to_ns(spec["end_s"]):
+            return self._apply_spec(spec, phase="end", factor=0.0, reverse=True, t_ns=t_ns)
         mechanism = spec.get("degradation") or spec.get("mechanism")
         if mechanism is not None and hasattr(mechanism, "coefficient"):
             factor = _safe_float(mechanism.coefficient(float(t_s)))
@@ -1058,6 +1102,54 @@ def attach_fault_runtime_events(context: Any, specs: Sequence[Mapping[str, Any]]
     return tuple(names)
 
 
+def prepare_frame_degradations(context: Any) -> Any:
+    """Install one pre-sampling task, accepting windows even after simulation start."""
+    from Basilisk.architecture import sysModel
+
+    params = context.base_parameters
+    if "degradation_model" in params:
+        return params["degradation_model"]
+    injector = params.get("runtime_injection_engine") or BasiliskDirectRuntimeInjector(context)
+    params["runtime_injection_engine"] = injector
+
+    class DegradationModel(sysModel.SysModel):
+        def __init__(self):
+            super().__init__()
+            self.windows = []
+            self.active = set()
+
+        def add(self, specs):
+            self.windows.extend(
+                (round(spec["start_s"] * 1e9), None if spec["end_s"] is None else round(spec["end_s"] * 1e9), spec)
+                for spec in specs
+            )
+
+        def UpdateState(self, currentTime):
+            expired = False
+            for start_ns, end_ns, spec in self.windows:
+                if currentTime < start_ns:
+                    continue
+                name = spec["event_name"]
+                if end_ns is not None and currentTime > end_ns:
+                    expired = True
+                    if name not in self.active:
+                        continue
+                    self.active.remove(name)
+                else:
+                    self.active.add(name)
+                injector.apply_degradation_spec(spec, t_s=currentTime / 1e9, t_ns=currentTime)
+            if expired:
+                self.windows = [w for w in self.windows if w[1] is None or currentTime <= w[1]]
+
+    # createNewEvent runs *after* sampling its timestamp. Doing the update on
+    # the integration task keeps fractional boundaries and recovery on-frame.
+    model = DegradationModel()
+    model.ModelTag = "nativeDegradation"
+    context.simulation.AddModelToTask(context.task_name, model, None, 120)
+    params["degradation_model"] = model
+    return model
+
+
 def attach_degradation_runtime_events(context: Any, specs: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
     """Register degradation update specs as periodic Basilisk runtime events."""
 
@@ -1078,8 +1170,14 @@ def attach_degradation_runtime_events(context: Any, specs: Sequence[Mapping[str,
         params["out_of_scope_runtime_injection_specs"] = tuple(params.get("out_of_scope_runtime_injection_specs", ())) + tuple(
             _out_of_scope_runtime_spec_row(spec) for spec in out_of_scope_specs
         )
+    frame_specs = tuple(spec for spec in supported_specs if "degradation_event_id" in spec)
+    if frame_specs:
+        prepare_frame_degradations(context).add(frame_specs)
     names: list[str] = []
     for idx, spec in enumerate(supported_specs):
+        if "degradation_event_id" in spec:
+            names.append(_event_name(spec["event_name"]))
+            continue
         start_ns = _sec_to_ns(_safe_float(spec.get("start_s", 0.0)))
         rate_ns = max(1, _sec_to_ns(_safe_float(spec.get("update_period_s", 10.0), 10.0)))
         raw_name = str(spec.get("event_name", f"degradation_event_{idx}"))
@@ -1091,6 +1189,8 @@ def attach_degradation_runtime_events(context: Any, specs: Sequence[Mapping[str,
         def _action(parent_sim: Any, *, _spec=spec, _event_name=event_name) -> None:
             t_ns = int(parent_sim.TotalSim.CurrentNanos)
             injector.apply_degradation_spec(_spec, t_s=_get_time_s_from_sim(parent_sim), t_ns=t_ns)
+            if _spec.get("end_s") is not None and t_ns > _sec_to_ns(_spec["end_s"]):
+                return
             # Degradation is periodic, so re-enable after the handler's one-shot
             # deactivation.  ``exactRateMatch=False`` makes the next check occur
             # after ``eventRate`` elapsed time, not necessarily on an exact grid.
@@ -1203,8 +1303,10 @@ def runtime_injection_evidence(
 __all__ = [
     "RuntimeInjectionRecord",
     "BasiliskDirectRuntimeInjector",
+    "AppliedFaultHistory",
     "attach_fault_runtime_events",
     "attach_degradation_runtime_events",
+    "prepare_frame_degradations",
     "attach_runtime_injection_events",
     "partition_direct_runtime_specs",
     "partition_direct_runtime_specs_with_scope",

@@ -47,6 +47,9 @@ def step_battery(
 ) -> BatteryState:
     if dt_s < 0:
         raise ValueError("dt_s")
+    # A recovery of usable capacity may put SOC below the discharge limit.
+    # The limit can block discharge but cannot refill the battery.
+    lower_wh = min(state.storage_wh, config.min_soc * state.capacity_wh)
     if net_power_w >= 0:
         if temp_c is not None:
             net_power_w = net_power_w * _temperature_factor(temp_c, config)
@@ -55,7 +58,7 @@ def step_battery(
                                                  config.max_discharge_power_w)
         efficiency = max(config.charge_efficiency, 1e-12)
         storage_wh = max(
-            config.min_soc * state.capacity_wh,
+            lower_wh,
             min(config.max_soc * state.capacity_wh, state.storage_wh + charge_power_w * dt_s / 3600 * efficiency),
         )
         shunt_wh = (net_power_w - (storage_wh - state.storage_wh) * 3600 / dt_s / efficiency) * dt_s / 3600 if net_power_w > 0 else 0.0
@@ -65,7 +68,7 @@ def step_battery(
                                                     config.max_discharge_power_w)
         efficiency = 1 / max(config.discharge_efficiency, 1e-12)
         storage_wh = max(
-            config.min_soc * state.capacity_wh,
+            lower_wh,
             min(config.max_soc * state.capacity_wh, state.storage_wh + discharge_power_w * dt_s / 3600 * efficiency),
         )
         shunt_wh = 0.0

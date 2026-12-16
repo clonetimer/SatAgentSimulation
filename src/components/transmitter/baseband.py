@@ -19,7 +19,8 @@ def _frame_mask(profile, bits_per_symbol):
     return fec.puncture_mask(SYMBOLS * bits_per_symbol, pattern)
 
 
-def observe_symbols(profile, ebn0_db, rng, payload=None, *, capture_waveform=True):
+def observe_symbols(profile, ebn0_db, rng, payload=None, *, capture_waveform=True,
+                    residual_offset_hz=0., symbol_rate_hz=None):
     """Transmit and decode one convolutionally encoded frame."""
     bits_per_symbol = 1 if profile == 1 else 2
     information_bits_per_symbol = PROFILES[profile - 1][1]
@@ -36,6 +37,14 @@ def observe_symbols(profile, ebn0_db, rng, payload=None, *, capture_waveform=Tru
     if bits_per_symbol == 2:
         symbols = (symbols + 1j * (1.0 - 2.0 * bits[:, 1])) / math.sqrt(2.0)
     tx = np.repeat(symbols, SAMPLES_PER_SYMBOL)
+    if residual_offset_hz:
+        if not (symbol_rate_hz and math.isfinite(symbol_rate_hz) and symbol_rate_hz > 0
+                and math.isfinite(residual_offset_hz)):
+            raise ValueError("频偏必须有限，符号率必须为正")
+        # Each short burst is phase aligned at its beginning. The residual
+        # offset, after any receiver correction, rotates the baseband samples.
+        cycles_per_sample = residual_offset_hz / (SAMPLES_PER_SYMBOL * symbol_rate_hz)
+        tx *= np.exp(2j * np.pi * cycles_per_sample * np.arange(tx.size))
     # A rectangular matched filter averages those samples. Scale the input
     # noise so decision-point Es/N0 uses the nominal code rate in the link
     # budget. Short-frame termination bits are excluded from the BER payload.

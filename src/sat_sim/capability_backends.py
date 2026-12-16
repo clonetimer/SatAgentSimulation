@@ -58,6 +58,13 @@ def select_capability_backend(
     data["parameters"]["physics_backend"]["default"] = selected
     for section in _PROFILE_SECTIONS.intersection(profile):
         data[section] = deepcopy(profile[section])
+    # Inherited operators can name events that the selected physics graph
+    # cannot execute. Keep the projected contract and its form in sync.
+    if "modes" in profile and "effects" in data.get("operator", {}):
+        data["operator"]["effects"] = [
+            effect for effect in data["operator"]["effects"]
+            if data["modes"].get(effect["kind"], {}).get("supported")
+        ]
     if not is_default:
         data["selected_physics_backend"] = selected
     return CapabilityContract(contract.capability_id, data, contract.path)

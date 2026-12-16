@@ -964,7 +964,7 @@
     "star_tracker": {
       "name": "星敏感器",
       "classification": "physical",
-      "source_blob": "d6dfe7613e64ad2b6299bc2944a4535c0bd307c9",
+      "source_blob": "47dc98b684acf668b25e39f21e457cfdfc846340",
       "parameters": [
         ["frame_period_s", "曝光周期", "s"],
         ["exposure_time_s", "单帧曝光时间", "s"],

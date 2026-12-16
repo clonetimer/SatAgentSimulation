@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Literal, Optional
+from typing import Any, Callable, Mapping, Literal, Optional
 
 from components.battery import build_nominal_battery_config
 from components.pdu.builder import build_nominal_pdu_config
@@ -11,7 +11,7 @@ from components.power_sink.builder import build_nominal_power_sink_config, deman
 from components.solar_panel.builder import build_nominal_solar_panel_config
 from components.fault_spec import FaultSpec
 from components.battery.faults import BatteryFaultType
-from components.solar_panel.faults import SolarPanelFaultType
+from components.solar_panel.faults import SolarPanelFaultType, apply_solar_panel_faults
 
 from .schemas import EPSBasiliskConfig, EpsConfig, EpsStepInput
 from .degradation import EPSDegradation, apply_eps_degradation
@@ -151,6 +151,7 @@ def _build_load_shedding(
 def build_basilisk_eps_graph(
     cfg: EpsBasiliskConfig,
     *,
+    battery_input: Callable[[Any], None] | None = None,
     enable_load_shedding: bool = False,
     payload_min_soc: float = 0.55,
     comm_min_soc: float = 0.50,
@@ -184,7 +185,8 @@ def build_basilisk_eps_graph(
         "EPS_DeterministicSolarPowerSource",
         max(0.0, float(cfg.solar_power_w)),
     )
-    battery.addPowerNodeToModel(solar_source.nodePowerOutMsg)
+    connect = battery_input or battery.addPowerNodeToModel
+    connect(solar_source.nodePowerOutMsg)
 
     load_sinks: dict[str, Any] = {}
     for name, power_w in cfg.loads_w.items():
@@ -192,7 +194,7 @@ def build_basilisk_eps_graph(
             f"EPS_Load_{name}",
             -max(0.0, float(power_w)),
         )
-        battery.addPowerNodeToModel(sink.nodePowerOutMsg)
+        connect(sink.nodePowerOutMsg)
         load_sinks[str(name)] = sink
 
     simple_solar_panel_obj: Any | None = None
@@ -228,6 +230,7 @@ def build_basilisk_eps_graph(
 def build_environment_coupled_basilisk_eps_graph(
     cfg: EpsBasiliskConfig,
     *,
+    battery_input: Callable[[Any], None] | None = None,
     sun_msg: Any,
     spacecraft_state_msg: Any,
     eclipse_msg: Any | None,
@@ -270,7 +273,8 @@ def build_environment_coupled_basilisk_eps_graph(
         state_in_msg=spacecraft_state_msg,
         eclipse_in_msg=eclipse_msg,
     )
-    battery.addPowerNodeToModel(get_power_output_msg(solar_panel))
+    connect = battery_input or battery.addPowerNodeToModel
+    connect(get_power_output_msg(solar_panel))
 
     load_sinks: dict[str, Any] = {}
     for name, power_w in cfg.loads_w.items():
@@ -278,7 +282,7 @@ def build_environment_coupled_basilisk_eps_graph(
             f"EPS_Load_{name}",
             -max(0.0, float(power_w)),
         )
-        battery.addPowerNodeToModel(sink.nodePowerOutMsg)
+        connect(sink.nodePowerOutMsg)
         load_sinks[str(name)] = sink
 
     requests, pdu, status_messages = _build_load_shedding(
@@ -347,7 +351,7 @@ def apply_eps_config_faults(cfg: EpsConfig, fault_specs: list[FaultSpec]) -> Eps
     Supported fault types:
         - BatteryFaultType.SuddenCapacityLoss: Reduce battery capacity
         - BatteryFaultType.OpenCircuit: Disable battery charging/discharging
-        - SolarPanelFaultType.Failure: Reduce solar panel power and efficiency
+        - Solar panel failures, efficiency loss and incomplete deployment
     
     Args:
         cfg: EPS configuration
@@ -366,10 +370,7 @@ def apply_eps_config_faults(cfg: EpsConfig, fault_specs: list[FaultSpec]) -> Eps
             elif fault.fault_type == BatteryFaultType.OpenCircuit:
                 cfg = replace(cfg, battery=replace(cfg.battery, charge_efficiency=0.0, discharge_efficiency=0.0))
         elif isinstance(fault.fault_type, SolarPanelFaultType):
-            if fault.fault_type == SolarPanelFaultType.Failure:
-                degraded_power = cfg.solar_panel.max_power_w * (1.0 - fault.magnitude)
-                degraded_eff = cfg.solar_panel.efficiency * (1.0 - fault.magnitude)
-                cfg = replace(cfg, solar_panel=replace(cfg.solar_panel, max_power_w=degraded_power, efficiency=degraded_eff))
+            cfg = replace(cfg, solar_panel=apply_solar_panel_faults(cfg.solar_panel, [fault]))
 
     return cfg
 
@@ -671,6 +672,8 @@ def build_eps_basilisk_sim(config: "EPSBasiliskConfig | None" = None) -> EPSBasi
     adcs.nodeStatusInMsg.subscribeTo(pdu.adcsStatusOutMsg)
     comm.nodeStatusInMsg.subscribeTo(pdu.commStatusOutMsg)
     heater.nodeStatusInMsg.subscribeTo(pdu.heaterStatusOutMsg)
+    rw_power_node.nodeStatusInMsg.subscribeTo(pdu.adcsStatusOutMsg)
+    antenna_power_node.nodeStatusInMsg.subscribeTo(pdu.commStatusOutMsg)
 
     installed_nodes, installed_modules, installed_recorders = (), {}, {}
     if cfg.installed_power_load is not None:

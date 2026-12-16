@@ -10,7 +10,7 @@ import json
 import math
 from typing import Any, Mapping, Sequence
 
-from sat_sim.adapter_effects import sampled_fault_view
+from sat_sim.adapter_effects import applied_degradation_ids, applied_fault_ids, sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.adapters.component_source_native_misc import (
     _degradation_fraction,
@@ -151,6 +151,7 @@ class OnboardStorageAdapter:
         written = [0.0] * len(states)
         write_limited_bits = 0.0
         initial_remaining = [state.stored_bits for state in states]
+        supplied_bits = sum(initial_remaining)
         initial_downlinked = [0.] * len(states)
         base_config = build_nominal_onboard_storage_config(capacity_bits=capacity_bits, high_watermark=high_watermark)
         generated_bps = self._profile(params, "generated_profile_bps", "generated_bps", 1000.0, n_steps)
@@ -182,6 +183,9 @@ class OnboardStorageAdapter:
                 "target_name": "onboard_storage",
                 "mode": mode,
                 "comm.storage.stored_bits": state.stored_bits,
+                "comm.storage.conservation_error_bits": (
+                    supplied_bits - state.stored_bits - state.downlinked_bits - state.overflow_bits
+                ),
                 "comm.storage.capacity_bits": capacity_bits,
                 "comm.storage.effective_capacity_bits": effective_capacity,
                 "comm.storage.fill_ratio": fill_ratio,
@@ -198,6 +202,7 @@ class OnboardStorageAdapter:
                 "label.storage_high_watermark": high,
                 "label.storage_full": full,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else health),
             }
@@ -252,6 +257,7 @@ class OnboardStorageAdapter:
                 write_demand = generated_bps[idx]
             if i:
                 dt = t - previous_time
+                supplied_bits += sum(writes) * dt
                 write_limited_bits += (write_demand - min(write_demand, write_limit)) * write_ratio * dt
                 for index, (limit, write, read) in enumerate(zip(limits, writes, reads, strict=True)):
                     before = states[index]
@@ -278,6 +284,7 @@ class OnboardStorageAdapter:
                         f"{prefix}.initial_downlinked_bits": initial_downlinked[index - 1],
                         f"{prefix}.full": part.stored_bits >= limit,
                     })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
             previous_time = t
 

@@ -33,6 +33,45 @@ def test_storage_capacity_bounds_do_not_substitute_for_a_conservation_residual()
     assert check.result is ValidationResult.PASS
 
 
+@pytest.mark.parametrize("row,check", [
+    ({"propulsion.fuel_tank.propellant_mass_kg": -.2}, "fuel_monotonicity"),
+    ({"adcs.imu.gyro_x_rad_s": float("nan")}, "component_limits"),
+    ({"comm.link_budget.ber": 1.5}, "component_limits"),
+    ({"eps.battery.storage_wh": 115., "eps.battery.effective_capacity_wh": 110.}, "component_limits"),
+    ({"eps.pdu.delivered_power_w": -5.}, "energy_balance_proxy"),
+    ({"comm.storage.conservation_error_bits": 123.}, "data_conservation"),
+    ({"comm.data_queue.conservation_error_bits": -123.}, "data_conservation"),
+])
+def test_component_evidence_rejects_invalid_values_in_stream_and_batch(row, check):
+    stream = PhysicalValidationAccumulator()
+    stream.add(row)
+    for report in (stream.result(), evaluate_physical_validation([row])):
+        assert report["status"] == "fail"
+        assert report["check_results"][check]["finding_fail_count"] == 1
+
+
+@pytest.mark.parametrize("name,values", [
+    ("data_queue", {"capacity_bits": 2000., "initial_queue_bits": 500., "generated_bps": 3000.,
+                    "downlink_bps": 550., "packet_size_bits": 200}),
+    ("onboard_storage", {"storage_partitions": [[1000., 800., 2000., 100.], [5000., 0., 10., 5.]],
+                         "full_disk_policy": "overwrite_oldest"}),
+])
+def test_data_balance_includes_overflow_and_unassembled_data(name, values):
+    from sat_sim.capability_registry import get_adapter_for_capability
+    from sat_sim.task_models import to_runtime_task_spec
+
+    cap = "component." + name + ".v1"
+    form = capability_form_schema(cap)["default_form"]
+    form["simulation"].update(duration_s=4., sample_s=.5, step_s=.1)
+    form["parameters"]["values"].update(values)
+    spec = to_runtime_task_spec(normalize_form_task_spec(form))
+    rows = get_adapter_for_capability(cap).run(spec).trace_rows
+    report = evaluate_physical_validation(rows, checks=["data_conservation"])
+    assert report["status"] == "pass"
+    loss = "comm.data_queue.dropped_bits" if name == "data_queue" else "comm.storage.overwritten_bits"
+    assert rows[-1][loss] > 0
+
+
 @pytest.mark.parametrize('row, check_id', [
     ({'eps.battery_soc': 1.1}, 'soc_bounds'),
     ({'thermal.node.temp_k': 500.}, 'thermal_bounds'),
@@ -95,6 +134,26 @@ def test_native_nrlmsise_neutral_temperature_is_not_a_spacecraft_thermal_limit()
         [{**row, 'thermal.safe': 0}], checks=['thermal_bounds'])
     assert unsafe['status'] == 'fail'
     assert unsafe['issues'][0]['path'] == 'trace[0].thermal.safe'
+
+
+def test_link_noise_temperature_neither_trips_nor_satisfies_thermal_bounds():
+    noise = 'comm.link_budget.effective_noise_temp_k'
+    rows = [{noise: 500.0}, {noise: 2000.0}]
+    report = evaluate_physical_validation(rows)
+    assert report['fail_count'] == 0
+    assert report['check_results']['thermal_bounds']['status'] == 'NOT_EVALUATED'
+    strict = evaluate_physical_validation(rows, checks=['thermal_bounds'], strict=True)
+    assert strict['status'] == 'fail'
+    assert strict['check_results']['thermal_bounds']['reason_code'] == 'PHYSICAL_EVIDENCE_MISSING'
+
+    stream = _StreamingPhysicalChecks(checks=['thermal_bounds'])
+    stream.add({**rows[0], 'thermal.node.temp_k': 295.0})
+    assert stream.result()['status'] == 'pass'
+    stream.add({**rows[1], 'thermal.node.temp_k': 500.0})
+    result = stream.result()
+    assert result['check_results']['thermal_bounds']['fields_observed'] == ['thermal.node.temp_k']
+    assert result['fail_count'] == 1
+    assert result['issues'][0]['path'] == 'trace[1].thermal.node.temp_k'
 
 
 def test_absent_default_inputs_are_not_a_physical_pass_but_do_not_fail_unrelated_components():
@@ -298,3 +357,14 @@ def test_streaming_checks_follow_measurements_and_schema_changes():
         "trace[1].thermal.bus_temp_k", "trace[2].thermal.payload_safe",
         "trace[3].norm(attitude.truth.quaternion_BN_q0..q3)",
     ]
+
+
+def test_dropped_star_readings_are_absent_evidence_only_when_explicitly_invalid():
+    field = "adcs.star_tracker.sigma_x"
+    rows = [{"adcs.star_tracker.valid": False, field: None}]
+    result = evaluate_physical_validation(rows, checks=["component_limits"])
+    assert not result["checks_run"] and result["fail_count"] == 0
+    rows.append({"adcs.star_tracker.valid": True, field: 0.01})
+    assert evaluate_physical_validation(rows)["fail_count"] == 0
+    rows[0]["adcs.star_tracker.valid"] = True
+    assert evaluate_physical_validation(rows)["fail_count"] == 1

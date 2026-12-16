@@ -58,4 +58,18 @@ td button { padding: 4px 0; border: 0; background: transparent; color: var(--acc
 @media (max-width: 650px) {
   .transfer-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .transfer-result, .transfer-summary { grid-column: auto; }
+  .transfer-summary thead { display: none; }
+  .transfer-summary tr { display: grid; grid-template-columns: auto 1fr; align-items: center; border-top: 1px solid var(--edge); }
+  .transfer-summary td { border: 0; }
+  .transfer-summary td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+  .transfer-summary td:nth-child(2)::before { content: '点火时刻 '; }
+  .transfer-summary td:nth-child(3) { text-align: right; }
+  .transfer-summary td:nth-child(3)::before { content: 'Δv '; }
+  .transfer-summary td:nth-child(3)::after { content: ' m/s'; }
+  .transfer-summary td small { display: block; }
+  .transfer-summary td br { display: none; }
 }
+#transferEarth { height: clamp(260px, 40vw, 480px); }
+#transferEarth canvas { height: 100%; touch-action: none; }
+#pathLegend label { display:flex; align-items:center; cursor:pointer; }
+#pathLegend input { min-height: 1rem; width: auto; accent-color:currentColor; }

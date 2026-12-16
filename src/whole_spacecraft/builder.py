@@ -253,8 +253,18 @@ def build_whole_spacecraft_graph(
 
     eps_nominal_reference = build_nominal_eps_config(None)
     eps_cfg = build_nominal_eps_config(cfg.eps_degradation)
+    capacity_faults = [
+        spec for spec in cfg.fault_specs
+        if getattr(spec.fault_type, "value", spec.fault_type) == "sudden_capacity_loss"
+    ]
+    if any(not 0.0 <= float(spec.magnitude) < 1.0 for spec in capacity_faults):
+        raise ValueError("组合整星蓄电池容量损失比例须在 [0, 1) 内")
     if cfg.apply_fault_specs_at_build_time:
-        eps_cfg = apply_eps_config_faults(eps_cfg, cfg.fault_specs)
+        # Runtime clipping must only occur on the scheduled activation, even
+        # when legacy build-time hooks are requested for other components.
+        eps_cfg = apply_eps_config_faults(eps_cfg, [
+            spec for spec in cfg.fault_specs if spec not in capacity_faults
+        ])
     eps_battery_capacity_factor = (
         float(eps_cfg.battery.capacity_wh) / float(eps_nominal_reference.battery.capacity_wh)
         if float(eps_nominal_reference.battery.capacity_wh) else 1.0
@@ -400,9 +410,19 @@ def build_whole_spacecraft_graph(
         },
     )
     eps_basilisk_cfg = eps_config_to_basilisk_config(eps_cfg, mode="payload", shadow_factor=1.0)
+    if not isfinite(eps_basilisk_cfg.battery_capacity_wh) or eps_basilisk_cfg.battery_capacity_wh <= 0.0:
+        raise ValueError("组合整星蓄电池有效容量须为有限正数")
+    contactor = None
+    if any(getattr(spec.fault_type, "value", spec.fault_type) == "open_circuit"
+           for spec in cfg.fault_specs):
+        from ._battery_contactor import BatteryContactor
+
+        contactor = BatteryContactor()
+    battery_input = contactor.connect if contactor is not None else None
     if coupling.enable_orbit_sun_attitude_eclipse_to_eps_solar_power:
         eps_graph = build_environment_coupled_basilisk_eps_graph(
             eps_basilisk_cfg,
+            battery_input=battery_input,
             sun_msg=orb_env_graph.sun_msg,
             spacecraft_state_msg=central_spacecraft.scStateOutMsg,
             eclipse_msg=orb_env_graph.eclipse_msg,
@@ -428,7 +448,9 @@ def build_whole_spacecraft_graph(
             notes=("Solar generation is no longer a constant positive power node in the recommended whole-spacecraft path.",),
         )
     else:
-        eps_graph = build_basilisk_eps_graph(eps_basilisk_cfg, enable_load_shedding=True)
+        eps_graph = build_basilisk_eps_graph(
+            eps_basilisk_cfg, battery_input=battery_input, enable_load_shedding=True,
+        )
         coupling_matrix["orbit_sun_attitude_eclipse_to_eps_solar_power"] = _disabled_coupling_record(
             name="orbit_sun_attitude_eclipse_to_eps_solar_power",
             source_subsystem="orbit_environment,spacecraft_dynamics,adcs",
@@ -448,6 +470,17 @@ def build_whole_spacecraft_graph(
         },
     )
     battery = eps_graph.battery
+    if contactor is not None:
+        # After solar generation (55), immediately before the native battery
+        # (50). Downstream loads retain their usual one-tick feedback delay.
+        sim.AddModelToTask(sim_task_name, contactor, None, 51)
+        battery.addPowerNodeToModel(contactor.electricalPowerOutMsg)
+        for request in eps_graph.requests.values():
+            request.request_override = contactor.request_override
+        for sink in eps_graph.load_sinks.values():
+            if not sink.nodeStatusInMsg.isLinked():
+                sink.nodeStatusInMsg.subscribeTo(contactor.busStatusOutMsg)
+    connect_power = battery_input or battery.addPowerNodeToModel
 
     payload_graph = build_payload_basilisk_assembly_graph(
         instrument_baud_bps=payload_instrument_baud_bps,
@@ -658,7 +691,7 @@ def build_whole_spacecraft_graph(
     payload_power_node.powerStatus = 0
     payload_power_node.nodeStatusInMsg.subscribeTo(payload_status_adapter.activeStatusOutMsg)
     sim.AddModelToTask(sim_task_name, payload_power_node, None, 39)
-    battery.addPowerNodeToModel(payload_power_node.nodePowerOutMsg)
+    connect_power(payload_power_node.nodePowerOutMsg)
     power_inputs.append((payload_power_node.nodePowerOutMsg, 0.95, "payload", "payload.instrument_active"))
     coupling_matrix["eps_pdu_to_payload_activity"] = _coupling_record(
         name="eps_pdu_to_payload_activity", source_subsystem="eps", sink_subsystem="payload",
@@ -709,7 +742,7 @@ def build_whole_spacecraft_graph(
         # node after them so Omega/u_current are from this dynamics tick, but
         # before the recorder models attached later at the same priority.
         sim.AddModelToTask(sim_task_name, power_node)
-        battery.addPowerNodeToModel(power_node.nodePowerOutMsg)
+        connect_power(power_node.nodePowerOutMsg)
         adcs_power_nodes.append(power_node)
         power_inputs.append((
             power_node.nodePowerOutMsg, 0.9, "adcs", f"adcs.reaction_wheel_{wheel_index}",
@@ -757,7 +790,7 @@ def build_whole_spacecraft_graph(
         comm_antenna_power_node.basePowerNeed = 0.0
         comm_antenna_power_node.antennaSetStateInMsg.subscribeTo(comm_status_adapter.antennaPowerOutMsg)
         sim.AddModelToTask(sim_task_name, comm_antenna_power_node, None, 36)
-        battery.addPowerNodeToModel(comm_antenna_power_node.nodePowerOutMsg)
+        connect_power(comm_antenna_power_node.nodePowerOutMsg)
         comm_power_nodes.append(comm_antenna_power_node)
         power_inputs.append((
             comm_antenna_power_node.nodePowerOutMsg, 0.90, "electronics", "comm.antenna_tx",
@@ -769,7 +802,7 @@ def build_whole_spacecraft_graph(
         comm_base_power_node.powerStatus = 0
         comm_base_power_node.nodeStatusInMsg.subscribeTo(comm_status_adapter.txStatusOutMsg)
         sim.AddModelToTask(sim_task_name, comm_base_power_node, None, 36)
-        battery.addPowerNodeToModel(comm_base_power_node.nodePowerOutMsg)
+        connect_power(comm_base_power_node.nodePowerOutMsg)
         comm_power_nodes.append(comm_base_power_node)
         power_inputs.append((
             comm_base_power_node.nodePowerOutMsg, 0.90, "electronics", "comm.base_tx",
@@ -784,7 +817,7 @@ def build_whole_spacecraft_graph(
         comm_idle_power_node.powerStatus = 0
         comm_idle_power_node.nodeStatusInMsg.subscribeTo(comm_status_adapter.idleStatusOutMsg)
         sim.AddModelToTask(sim_task_name, comm_idle_power_node, None, 36)
-        battery.addPowerNodeToModel(comm_idle_power_node.nodePowerOutMsg)
+        connect_power(comm_idle_power_node.nodePowerOutMsg)
         comm_power_nodes.append(comm_idle_power_node)
         power_inputs.append((
             comm_idle_power_node.nodePowerOutMsg, 0.90, "electronics", "comm.idle",
@@ -830,7 +863,7 @@ def build_whole_spacecraft_graph(
             power_node.powerStatus = 0
             power_node.nodeStatusInMsg.subscribeTo(status_msg)
             sim.AddModelToTask(sim_task_name, power_node, None, 36)
-            battery.addPowerNodeToModel(power_node.nodePowerOutMsg)
+            connect_power(power_node.nodePowerOutMsg)
             comm_power_nodes.append(power_node)
             power_inputs.append((power_node.nodePowerOutMsg, 0.90, "electronics", source_label))
         comm_idle_power_node = comm_power_nodes[1]
@@ -870,7 +903,7 @@ def build_whole_spacecraft_graph(
             # the existing battery scheduling consumes it on the next tick.
             sim.AddModelToTask(sim_task_name, status_adapter)
             sim.AddModelToTask(sim_task_name, power_node)
-            battery.addPowerNodeToModel(power_node.nodePowerOutMsg)
+            connect_power(power_node.nodePowerOutMsg)
             power_inputs.append((power_node.nodePowerOutMsg, 0.85, "structure", "propulsion.actual_activity"))
             propulsion_status_adapters.append(status_adapter)
             propulsion_power_nodes.append(power_node)
@@ -1014,7 +1047,7 @@ def build_whole_spacecraft_graph(
             # Connect that native subsystem output directly to SimpleBattery;
             # do not reconstruct a second nominal-wattage estimate.
             for name, heater in thermal_graph.network.heaters.items():
-                battery.addPowerNodeToModel(heater.electricalPowerOutMsg)
+                connect_power(heater.electricalPowerOutMsg)
             if heater_power_sources:
                 coupling_matrix["thermal_heaters_to_eps_load"] = _coupling_record(
                     name="thermal_heaters_to_eps_load",
@@ -1060,7 +1093,7 @@ def build_whole_spacecraft_graph(
 
         if coupling.enable_thermal_heaters_to_eps_load and thermal_graph.heaters:
             for heater in thermal_graph.heaters.values():
-                battery.addPowerNodeToModel(heater.electricalPowerOutMsg)
+                connect_power(heater.electricalPowerOutMsg)
             coupling_matrix["thermal_heaters_to_eps_load"] = _coupling_record(
                 name="thermal_heaters_to_eps_load",
                 source_subsystem="thermal",
@@ -1080,6 +1113,16 @@ def build_whole_spacecraft_graph(
                 sink_subsystem="eps",
                 interface="heater status/output -> EPS load",
             )
+
+    def _load_power_available() -> bool:
+        if contactor is not None and not contactor.closed:
+            return False
+        status = battery.batPowerOutMsg.read()
+        # Retain the configured initial state during the native t=0 sentinel.
+        return status.storageLevel > 0 if status.storageCapacity > 0 else eps_basilisk_cfg.initial_soc > 0
+
+    for bridge in thermal_graph.power_bridges.values():
+        bridge.load_power_available = _load_power_available
 
     mission_gate = None
     if coupling.enable_adcs_pointing_to_payload_comm_gate:
@@ -1317,6 +1360,8 @@ def build_whole_spacecraft_graph(
             evidence=("no heater feedback inputs were created for this thermal graph",),
         )
 
+    if contactor is not None:
+        component_registry["battery_contactor"] = contactor
     fault_injector = None
     if cfg.fault_specs:
         fault_injector = FaultInjector(

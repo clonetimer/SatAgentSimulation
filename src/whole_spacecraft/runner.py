@@ -373,25 +373,6 @@ def _runtime_unsupported_count(audit: dict[str, Any] | None) -> int:
     return count
 
 
-def _runtime_open_circuit_windows(audit: dict[str, Any] | None) -> tuple[tuple[float, float], ...]:
-    windows: list[tuple[float, float]] = []
-    if not audit:
-        return ()
-    for item in (audit.get("events") or {}).values():
-        spec = item.get("spec") or {}
-        if str(spec.get("fault_type")) != "open_circuit" or not item.get("injection_triggered"):
-            continue
-        start = float(spec.get("onset_time_s", 0.0))
-        duration = float(spec.get("duration_s", -1.0))
-        end = start + duration if duration >= 0.0 else float("inf")
-        windows.append((start, end))
-    return tuple(windows)
-
-
-def _power_bus_available_at(time_s: float, windows: tuple[tuple[float, float], ...]) -> bool:
-    return not any(start <= float(time_s) <= end for start, end in windows)
-
-
 def _structure_for_run_config(cfg: WholeSpacecraftRunConfig) -> WholeSpacecraftConfig:
     """Resolve structure while keeping output sampling independent from physics tasks."""
 
@@ -505,7 +486,8 @@ def _execute_whole_spacecraft_graph(
 
     runtime_fault_audit = graph.fault_injector.event_audit() if graph.fault_injector is not None else None
     runtime_unsupported_count = _runtime_unsupported_count(runtime_fault_audit)
-    open_circuit_windows = _runtime_open_circuit_windows(runtime_fault_audit)
+    contactor = graph.component_registry.get("battery_contactor")
+    disconnected_ns = contactor.open_times_ns if contactor is not None else set()
 
     # Only observed native payloads establish battery state. The complete
     # dynamics-cadence audit must pass before any coarser public row is derived.
@@ -700,7 +682,7 @@ def _execute_whole_spacecraft_graph(
                 cumulative_delivered_bits=downlink["cum_delivered"],
                 cumulative_dropped_bits=downlink["cum_dropped"],
                 cumulative_removed_bits=downlink["cum_removed"],
-                power_bus_available=_power_bus_available_at(time_s, open_circuit_windows),
+                power_bus_available=battery_sample.soc > 0 and battery_sample.source_time_ns not in disconnected_ns,
                 propellant_remaining_kg=propellant_remaining_kg,
                 fuel_mass_flow_kg_s=fuel_mass_flow_kg_s,
                 tank_pressure_pa=tank_pressure_pa,
@@ -783,7 +765,20 @@ def _execute_whole_spacecraft_graph(
 
     battery_storage_delta_j = battery_evidence.storage_delta_j
     integrated_net_power_j = battery_evidence.integrated_net_power_j
-    energy_balance_residual_j = battery_storage_delta_j - integrated_net_power_j
+    raw_balance_j = battery_storage_delta_j - integrated_net_power_j
+    # Capacity clipping and rejected charge leave the storage boundary. A
+    # lower-bound deficit still counts as unmet demand in the supply check.
+    energy_balance_residual_j = (
+        raw_balance_j + battery_evidence.capacity_clipped_energy_j
+        + battery_evidence.curtailed_charge_j
+    )
+    first = battery_evidence.samples[0]
+    # Keep this estimate outside the measured interval: the native t=0
+    # sentinel contains no usable energy measurement.
+    startup_clipped_j = max(
+        0.0, float(graph.battery.storedCharge_Init)
+        + min(0.0, first.net_power_w * battery_evidence.start_s) - first.capacity_j,
+    ) if battery_evidence.startup_excluded_sample_count else 0.0
     net_power_values = [sample.net_power_w for sample in battery_evidence.samples]
     energy_conservation_interval_s = battery_evidence.max_interval_s
     energy_balance_tolerance_j = max(
@@ -880,6 +875,12 @@ def _execute_whole_spacecraft_graph(
             "native_sample_count": len(battery_evidence.samples),
             "startup_excluded_sample_count": battery_evidence.startup_excluded_sample_count,
             "storage_delta_j": battery_storage_delta_j, "integrated_net_power_j": integrated_net_power_j,
+            "startup_capacity_clip_estimate_j": startup_clipped_j,
+            "capacity_clipped_energy_j": battery_evidence.capacity_clipped_energy_j,
+            "curtailed_charge_j": battery_evidence.curtailed_charge_j,
+            "unserved_discharge_j": battery_evidence.unserved_discharge_j,
+            "raw_balance_residual_j": raw_balance_j,
+            "storage_residual_j": energy_balance_residual_j - battery_evidence.unserved_discharge_j,
             "balance_residual_j": energy_balance_residual_j,
         },
         "thermal_transfer": thermal_evidence,
@@ -978,7 +979,7 @@ def _execute_whole_spacecraft_graph(
     all_battery_ok = min_soc > 0.0
     all_thermal_ok = all(r.thermal_safe for r in rows) if rows else False
     all_storage_ok = all(r.data_storage_bits >= 0.0 for r in rows) if rows else False
-    all_power_bus_ok = all(r.power_bus_available for r in rows) if rows else False
+    all_power_bus_ok = bool(rows) and all_battery_ok and not disconnected_ns
     finite_telemetry_ok = _finite_rows_ok(rows) and _finite_adcs_recorders_ok(recorders)
     runtime_fault_ok = True
     if runtime_fault_audit is not None:
@@ -1032,7 +1033,7 @@ def _execute_whole_spacecraft_graph(
 
     attitude_ok_fraction = _fraction(lambda row: row.attitude_error_deg <= float(cfg.max_pointing_error_deg))
     power_ok_fraction = sum(
-        sample.soc > 0.0 and _power_bus_available_at(sample.source_time_ns * macros.NANO2SEC, open_circuit_windows)
+        sample.soc > 0.0 and sample.source_time_ns not in disconnected_ns
         for sample in battery_evidence.samples
     ) / len(battery_evidence.samples)
     thermal_ok_fraction = _fraction(lambda row: row.thermal_safe)

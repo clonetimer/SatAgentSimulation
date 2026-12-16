@@ -11,8 +11,8 @@ from itertools import chain
 from typing import Any, Mapping, Sequence
 
 
-class SampledFaults:
-    """A live view of normalized faults read by a persistent sample iterator."""
+class SampledEvents:
+    """A live view of normalized events read by a persistent sample iterator."""
 
     def __init__(self, preset, injected):
         self.preset = preset
@@ -27,7 +27,12 @@ class SampledFaults:
 
 def sampled_fault_view(spec, preset, *, parsed=False):
     source = spec.get("_sampled_live_faults")
-    return preset if source is None else SampledFaults(preset, source["parsed" if parsed else "raw"])
+    return preset if source is None else SampledEvents(preset, source["parsed" if parsed else "raw"])
+
+
+def sampled_degradation_view(spec, preset, *, parsed=False):
+    source = spec.get("_sampled_live_degradations")
+    return preset if source is None else SampledEvents(preset, source["parsed" if parsed else "raw"])
 
 
 @dataclass(frozen=True)
@@ -105,7 +110,8 @@ def runtime_effects(spec: Mapping[str, Any], kind: str) -> tuple[RuntimeEffect, 
             magnitude=None if magnitude_raw is None else _number(magnitude_raw, 0.0),
             scale=None if scale_raw is None else _number(scale_raw, 1.0),
             parameters=dict(raw.get("parameters") or {}) if isinstance(raw.get("parameters"), Mapping) else {},
-            event_id=raw.get("modifier_id") or raw.get("fault_id") or raw.get("event_id") or raw.get("id"),
+            event_id=(raw.get("modifier_id") or raw.get("fault_id") or raw.get("degradation_id")
+                      or raw.get("constraint_id") or raw.get("event_id") or raw.get("id")),
         ))
     return tuple(out)
 
@@ -121,4 +127,67 @@ def effect_parameter(effect: RuntimeEffect, *names: str, default: float) -> floa
     return float(default)
 
 
-__all__ = ["RuntimeEffect", "effect_parameter", "runtime_effects"]
+def fault_identifier(event):
+    """Keep the event's identity through canonical, runtime and legacy inputs."""
+    return str(event.get("modifier_id") or event.get("fault_id") or event.get("event_id")
+               or event.get("id") or event.get("effect") or event.get("fault_type") or "fault")
+
+
+def applied_fault_ids(events, time_s, active):
+    """Use the adapter's actual instantaneous fault predicate, including its end boundary."""
+    return [fault_identifier(e) for e in events if active(e, time_s, include_end=False)]
+
+
+def applied_degradation_ids(events, time_s, level):
+    """Bind physical loss to its measurement time, including delayed sensors."""
+    return [
+        str(e.get("degradation_id") or e.get("modifier_id") or e.get("event_id")
+            or e.get("id") or e.get("effect") or e.get("degradation_type"))
+        for e in events if level(e, time_s)
+    ]
+
+
+class DegradationSchedule:
+    """Resolve temporary and legacy fixed losses from the nominal configuration.
+
+    Samples include both endpoints. Split integration at the endpoints and use
+    the interior of each piece, so the last observation adds no extra time.
+    Independent terms combine. Overlapping requests for the same loss use the
+    strongest active request, never a repeatedly compounded multiplier.
+    """
+
+    def __init__(self, spec, subsystem, component, fields):
+        legacy = spec.get("degradations")
+        group = legacy.get(subsystem) if isinstance(legacy, Mapping) else None
+        self.fixed = dict(group.get(component) or {}) if isinstance(group, Mapping) else {}
+        self._fields = fields
+        self._preset = tuple((e, fields[e.effect_id](e)) for e in runtime_effects(spec, "degradation")
+                             if e.effect_id in fields)
+        self._injected = spec.get("_sampled_live_degradations", {}).get("parsed", ())
+
+    @property
+    def events(self):
+        if not self._injected:
+            return self._preset
+        return chain(self._preset, ((e, self._fields[e.effect_id](e)) for e in self._injected))
+
+    def values(self, time_s=None):
+        """All configured losses for validation, or just those active at time_s."""
+        out = self.fixed.copy()
+        for event, value in self.events:
+            if time_s is None or event.active_at(time_s):
+                out[event.effect_id] = max(float(out.get(event.effect_id, 0.0)), value)
+        return out
+
+    def ids(self, time_s):
+        return [e.event_id or e.effect_id for e, _ in self.events if e.active_at(time_s)]
+
+    def stops(self, start, end, extra=()):
+        boundaries = {t for e, _ in self.events for t in (e.onset_time_s, e.end_time_s) if t is not None}
+        for t in sorted(boundaries.union(extra)):
+            if start + 1e-12 < t < end - 1e-12:
+                yield t
+        yield end
+
+
+__all__ = ["DegradationSchedule", "RuntimeEffect", "effect_parameter", "runtime_effects"]

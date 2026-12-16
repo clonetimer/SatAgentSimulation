@@ -77,7 +77,7 @@ from .remote_worker import (
     validate_remote_result_bundle,
 )
 from .security import AuthManager, AuditLogger, required_roles_for_request
-from .form_schema import capability_form_catalog, capability_form_schema, output_label, task_spec_to_form_data
+from .form_schema import capability_form_catalog, capability_form_schema, event_display, output_label, task_spec_to_form_data
 from .release_closure import release_manifest, run_environment_doctor
 from .run_bundle import execute_prepared_run, prepare_run, request_cancel, verify_run_bundle
 from .task_models import CanonicalTaskSpec, canonicalize_task_spec
@@ -5343,7 +5343,20 @@ Scope / Display / To Workspace 等 observer 不会进入生成的物理 runner�
                 reading = reading.get(part) if isinstance(reading, dict) else None
             if isinstance(reading, (bool, int, float)):
                 runtime_settings[path] = reading
+        events = task_spec.get("events")
+        event_labels = {}
+        if isinstance(events, dict):
+            for group in ("faults", "degradations", "constraints"):
+                items = events.get(group)
+                if not isinstance(items, list):
+                    continue
+                for event in items:
+                    if isinstance(event, dict) and isinstance(event.get("id"), str):
+                        label, _ = event_display(str(event.get("effect")), str(event.get("target")), ("", ""))
+                        if label:
+                            event_labels[event["id"]] = label
         return {"ok": True, "run_id": run_id, "capability_id": capability_id, "physics_backend": physics_backend,
+                "event_labels": event_labels,
                 "runtime_settings": runtime_settings,
                 "waveform_observation": summary.get("waveform_observation"),
                 "identifiers": identifiers,

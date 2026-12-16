@@ -160,8 +160,161 @@ def test_true_empty_native_battery_keeps_zero_soc_and_clamp_residual():
     assert summary.battery_storage_delta_j == 0.0
     assert summary.energy_balance_residual_j == pytest.approx(-summary.integrated_net_power_j)
     assert summary.energy_balance_residual_j > summary.energy_balance_tolerance_j
+    balance = summary.resource_closure_evidence["battery"]
+    assert balance["unserved_discharge_j"] == pytest.approx(-summary.integrated_net_power_j)
+    assert balance["storage_residual_j"] == pytest.approx(0.0, abs=1e-7)
+    assert all(not row.power_bus_available for row in rows)
     assert summary.energy_conservation_status == "FAIL"
     assert summary.execution_status == "FAIL"
+
+
+@pytest.mark.parametrize("parameters", [
+    {"remaining_capacity_ratio": 0.8}, {"remaining_ratio": 0.8},
+    {"loss_fraction": 0.2}, {"loss_pct": 20},
+])
+def test_capacity_parameters_take_precedence_over_inferred_severity(parameters):
+    from sat_sim.whole_spacecraft_effects import resolve_whole_spacecraft_effects
+
+    event = {"effect": "eps_battery_capacity_loss", "severity": 1.0, "parameters": parameters}
+    result = resolve_whole_spacecraft_effects({"events": {"faults": [event]}})
+    assert result.fault_specs[0].magnitude == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("ratio", [True, float("nan"), -0.1, 0.0, 1.01])
+def test_invalid_effective_capacity_fails_before_native_run(ratio):
+    from sat_sim.whole_spacecraft_effects import resolve_whole_spacecraft_effects
+
+    event = {"effect": "eps_battery_capacity_loss", "parameters": {"remaining_capacity_ratio": ratio}}
+    result = resolve_whole_spacecraft_effects({"events": {"faults": [event]}})
+    assert not result.fault_specs
+    assert any(i.code == "WHOLE_SPACECRAFT_FAULT_INVALID_MAGNITUDE" for i in result.issues)
+
+
+@pytest.mark.parametrize("start", [0.0, 4.0, 10.0])
+def test_composite_form_default_capacity_event_reaches_native_battery(start):
+    pytest.importorskip("Basilisk")
+    from sat_sim.capability_registry import get_adapter_for_capability
+    from sat_sim.form_schema import capability_form_schema
+    from sat_sim.task_models import to_runtime_task_spec
+    from sat_sim.unified_agent import normalize_form_task_spec
+
+    cap = "whole_spacecraft.composite_digital_twin.v1"
+    schema = capability_form_schema(cap)
+    form = schema["default_form"]
+    form["simulation"].update(duration_s=20.0, step_s=1.0, sample_s=1.0)
+    template = next(t for t in schema["event_catalog"]["faults"] if t["effect"] == "eps_battery_capacity_loss")
+    form["events"]["faults"].append({**template["default_event"], "start_s": start, "end_s": start + 4})
+    form["model"]["target"]["mode"] = "fault"
+    spec = to_runtime_task_spec(normalize_form_task_spec(form))
+    result = get_adapter_for_capability(cap).run(spec)
+    assert result.summary["runtime_fault_event_status"] == "PASS"
+    assert result.summary["energy_conservation_status"] == "PASS"
+    assert result.summary["energy_balance_residual_j"] == pytest.approx(0, abs=1e-6)
+    capacity = form["parameters"]["values"]["battery_capacity_wh"] * 3600
+    assert min(r["battery_capacity_j"] for r in result.trace_rows) == capacity * 0.5
+    assert result.trace_rows[-1]["battery_capacity_j"] == capacity
+    assert result.trace_rows[-1]["battery_storage_j"] < capacity * 0.6
+    balance = result.summary["resource_closure_evidence"]["battery"]
+    assert (balance["startup_capacity_clip_estimate_j"] > 0) == (start == 0.0)
+    assert (balance["capacity_clipped_energy_j"] > 0) == (start > 0.0)
+
+
+def _battery_event(name, **overrides):
+    from whole_spacecraft.faults import runtime_fault_specs_for_scenario
+
+    spec, = runtime_fault_specs_for_scenario("eps_battery_" + name)
+    return [replace(spec, onset_time_s=1.0, duration_s=1.0, **overrides)]
+
+
+def test_legacy_build_flag_does_not_apply_scheduled_capacity_loss_twice():
+    from subsystems.eps.degradation import build_eps_degradation
+
+    graph, cfg = _graph(
+        apply_fault_specs_at_build_time=True, recorder_step_s=0.2,
+        eps_degradation=build_eps_degradation(battery_capacity_loss_pct=20.0),
+        fault_specs=_battery_event("capacity_loss", magnitude=0.25),
+    )
+    _, rows = _run(graph, cfg)
+    aged = cfg.battery_capacity_wh * 3600 * 0.8
+    assert rows[0].battery_capacity_j == rows[-1].battery_capacity_j == aged
+    assert min(row.battery_capacity_j for row in rows) == aged * 0.75
+
+
+def test_normal_full_charge_is_curtailed_not_lost_capacity():
+    graph, cfg = _graph(initial_soc=1.0, solar_power_w=500.0)
+    summary, rows = _run(graph, cfg)
+    balance = summary.resource_closure_evidence["battery"]
+    assert all(r.battery_soc == 1.0 for r in rows)
+    assert balance["capacity_clipped_energy_j"] == 0.0
+    assert balance["curtailed_charge_j"] == pytest.approx(summary.integrated_net_power_j)
+    assert summary.energy_conservation_status == "PASS"
+
+
+@pytest.mark.parametrize("solar,soc", [(0, 0.8), (500, 0.8), (500, 1.0), (0, 0.3)])
+def test_capacity_transition_distinguishes_discarded_energy_and_curtailed_charge(solar, soc):
+    graph, cfg = _graph(
+        initial_soc=soc, solar_power_w=solar, recorder_step_s=0.2, thermal_step_s=1.0,
+        fault_specs=_battery_event("capacity_loss", magnitude=0.5),
+    )
+    summary, rows = _run(graph, cfg)
+    assert summary.energy_conservation_status == "PASS"
+    assert all(0 <= r.battery_storage_j <= r.battery_capacity_j for r in rows)
+    assert all(r.power_bus_available for r in rows)
+    drop = next(i for i, r in enumerate(rows) if r.battery_capacity_j < rows[0].battery_capacity_j)
+    left, right = rows[drop - 1], rows[drop]
+    assert (right.net_power_w > 0) == (solar > 0)
+    balance = summary.resource_closure_evidence["battery"]
+    expected_clip = max(0.0, left.battery_storage_j + 0.2 * min(0, right.net_power_w) - right.battery_capacity_j)
+    assert balance["capacity_clipped_energy_j"] == pytest.approx(expected_clip)
+    assert (balance["curtailed_charge_j"] > 0) == (solar > 0)
+    assert balance["unserved_discharge_j"] == 0
+    # Every native step, including restoration, has to follow the same
+    # physical bounds. No post-hoc adjustment of the observed state.
+    for previous, current in zip(rows, rows[1:]):
+        predicted = previous.battery_storage_j + 0.2 * current.net_power_w
+        assert current.battery_storage_j == pytest.approx(
+            min(current.battery_capacity_j, max(0.0, predicted)), abs=1e-7,
+        )
+    assert rows[-1].battery_capacity_j == rows[0].battery_capacity_j
+    assert balance["storage_residual_j"] == pytest.approx(0, abs=1e-7)
+
+
+@pytest.mark.parametrize("solar", [0, 500])
+def test_open_circuit_keeps_charge_and_gates_real_loads_until_reconnection(solar):
+    args = dict(initial_soc=0.8, solar_power_w=solar, recorder_step_s=0.2, thermal_step_s=1.0)
+    baseline, _ = _run(*_graph(**args))
+    graph, cfg = _graph(**args, fault_specs=_battery_event("open_circuit"))
+    summary, rows = _run(graph, cfg)
+    assert summary.power_authority_inventory["status"] == "PASS"
+    assert summary.resource_closure_evidence["status"] == "PASS"
+    assert summary.runtime_fault_event_status == "PASS"
+    assert summary.energy_balance_residual_j == pytest.approx(0.0, abs=1e-7)
+    assert summary.eps_to_thermal_heat_energy_j < baseline.eps_to_thermal_heat_energy_j
+    assert all(row.battery_capacity_j == cfg.battery_capacity_wh * 3600 for row in rows)
+    disconnected = [i for i, row in enumerate(rows) if not row.power_bus_available]
+    assert len(disconnected) == 5
+    before = rows[disconnected[0] - 1]
+    assert before.instrument_baud_bps > 0
+    for i in disconnected:
+        assert rows[i].net_power_w == 0
+        assert rows[i].battery_storage_j == before.battery_storage_j
+        assert rows[i].instrument_baud_bps == 0
+        assert not rows[i].payload_enabled
+        assert rows[i].downlink_requested_rate_bps == 0
+    assert rows[-1].power_bus_available and rows[-1].instrument_baud_bps > 0
+    assert (rows[-1].battery_storage_j > before.battery_storage_j) == (solar > 0)
+
+
+@pytest.mark.parametrize("network", [False, True])
+def test_empty_bus_cannot_heat_loads_and_generation_restores_heat(network):
+    params = dict(initial_soc=0.0, thermal_step_s=1.0, thermal_use_network=network)
+    empty, _ = _run(*_graph(**params))
+    restored, rows = _run(*_graph(**params, solar_power_w=500.0))
+    assert empty.resource_closure_evidence["battery"]["unserved_discharge_j"] > 0.0
+    assert empty.eps_to_thermal_electrical_energy_j == empty.eps_to_thermal_heat_energy_j == 0.0
+    assert restored.eps_to_thermal_electrical_energy_j > 0.0
+    assert restored.eps_to_thermal_heat_energy_j > 0.0
+    assert rows[-1].battery_storage_j > 0.0 and rows[-1].power_bus_available
 
 
 def test_native_zero_soc_between_public_samples_is_not_hidden():

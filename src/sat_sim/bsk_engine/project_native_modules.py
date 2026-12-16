@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import math
 import random
+from dataclasses import replace
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+
+from .installed_drives import drive_ratios
 
 from Basilisk.architecture import messaging, sysModel  # type: ignore
 from Basilisk.utilities import RigidBodyKinematics, macros  # type: ignore
@@ -191,6 +194,8 @@ class PyramidCmgController(sysModel.SysModel):
         self.state = spacecraft_state
         self.step_s = step_s
         self.selector = selector
+        self.events = ()
+        self.powerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.configs = []
         skew = math.atan(math.sqrt(2.0))
         for index, azimuth in enumerate((0., math.pi/2, math.pi, 3*math.pi/2)):
@@ -229,6 +234,7 @@ class PyramidCmgController(sysModel.SysModel):
         self.nominal_rate_limit = np.array([c.gimbal_rate_limit_rad_s for c in self.configs], dtype=float)
         self.rate_limit = self.nominal_rate_limit.copy()
         self.limit_status = messaging.VSCMGSpeedMsg()
+        self.commanded_limits = messaging.VSCMGSpeedMsg()
         self.home_status = [messaging.DeviceStatusMsg() for _ in self.configs]
         self.Reset(0)
 
@@ -267,6 +273,16 @@ class PyramidCmgController(sysModel.SysModel):
             self.drives = [propagate_single_cmg_state(state, config, rate, 0., dt)
                            for state, config, rate in zip(self.drives, self.configs, self.rates)]
         self.previous_ns = nanos
+        # Failure is an overlay on the live telecommand, never a write to it.
+        scale = np.asarray(drive_ratios(self.events, nanos, 4))
+        if self.powerPermitInMsg.isLinked() and not self.powerPermitInMsg().deviceStatus:
+            scale = np.zeros(4)
+        limits_now = self.rate_limit * scale
+        if np.any(scale == 0.):
+            self.drives = [
+                replace(state, gimbal_rate_rad_s=0.) if ratio == 0. else state
+                for state, ratio in zip(self.drives, scale)
+            ]
         spins = np.array([spin_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, self.drives)])
         transverse = np.array([transverse_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, self.drives)])
         # Body reaction torque is -dH/dt in inertial space, expressed in B.
@@ -297,6 +313,7 @@ class PyramidCmgController(sysModel.SysModel):
                 if accel is not None:
                     approach = min(approach, math.sqrt(2 * accel * abs(error)))
                 self.rates[index] = math.copysign(approach, error)
+        self.rates = np.clip(self.rates * scale, -limits_now, limits_now)
         predicted = [propagate_single_cmg_state(state, config, rate, 0., self.step_s)
                      for state, config, rate in zip(self.drives, self.configs, self.rates)]
         next_spins = np.array([spin_axis_b(c, state.gimbal_angle_rad) for c, state in zip(self.configs, predicted)])
@@ -312,8 +329,10 @@ class PyramidCmgController(sysModel.SysModel):
         ]
         self.motion.write(motion, nanos, self.moduleID)
         limits = messaging.VSCMGSpeedMsgPayload()
-        limits.gimbalRates = self.rate_limit.tolist()
+        limits.gimbalRates = limits_now.tolist()
         self.limit_status.write(limits, nanos, self.moduleID)
+        limits.gimbalRates = self.rate_limit.tolist()
+        self.commanded_limits.write(limits, nanos, self.moduleID)
         for status, message in zip(self.homing, self.home_status):
             message.write(messaging.DeviceStatusMsgPayload(deviceStatus=status), nanos, self.moduleID)
 
@@ -436,11 +455,14 @@ class MagneticBarController(sysModel.SysModel):
         from components.mtb.schemas import MtbConfig
         from components.mtb.builder import MtbState
         self.nominal_limits = tuple(limits)
+        self.events = ()
+        self.powerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.drive = MtbConfig(3, self.nominal_limits, lag_s)
         self.actual = MtbState(tuple(initial))
         self.previous_ns = None
         self.command = messaging.MTBCmdMsg()
         self.limit_status = messaging.MTBCmdMsg()
+        self.commanded_limits = messaging.MTBCmdMsg()
 
     def set_drive_limit(self, index, limit):
         from dataclasses import replace
@@ -452,7 +474,7 @@ class MagneticBarController(sysModel.SysModel):
         limits[index] = nominal if limit is None else limit
         self.drive = replace(self.drive, dipole_limit_am2=tuple(limits))
 
-    def requested_dipoles(self, field):
+    def requested_dipoles(self, field, drive):
         from components.mtb.builder import allocate_bar_dipoles
 
         return allocate_bar_dipoles(self.torque.read().torqueRequestBody, field, self.body_to_bar, 1e-24)
@@ -460,17 +482,30 @@ class MagneticBarController(sysModel.SysModel):
     def update_dipoles(self, nanos, field):
         from components.mtb.builder import update_mtb_dipole
 
-        dipole = self.requested_dipoles(field)
+        ratios = drive_ratios(self.events, nanos, 3)
+        if self.powerPermitInMsg.isLinked() and not self.powerPermitInMsg().deviceStatus:
+            ratios = (0., 0., 0.)
+        effective = replace(self.drive, dipole_limit_am2=tuple(
+            limit * ratio for limit, ratio in zip(self.drive.dipole_limit_am2, ratios)
+        ))
+        dipole = self.requested_dipoles(field, effective)
         if self.previous_ns is not None or self.drive.lag_tau_s == 0:
             dt = _seconds(nanos - self.previous_ns) if self.previous_ns is not None else 0.
-            self.actual = update_mtb_dipole(dipole, self.actual, self.drive, dt)
+            self.actual = update_mtb_dipole(dipole, self.actual, effective, dt)
+        if any(ratio < 1. for ratio in ratios):
+            self.actual = replace(self.actual, dipole_am2=tuple(
+                min(limit, max(-limit, value)) if ratio < 1. else value
+                for value, limit, ratio in zip(self.actual.dipole_am2, effective.dipole_limit_am2, ratios)
+            ))
         self.previous_ns = nanos
         payload = messaging.MTBCmdMsgPayload()
         payload.mtbDipoleCmds = list(self.actual.dipole_am2)
         self.command.write(payload, nanos, self.moduleID)
         limits = messaging.MTBCmdMsgPayload()
-        limits.mtbDipoleCmds = list(self.drive.dipole_limit_am2)
+        limits.mtbDipoleCmds = list(effective.dipole_limit_am2)
         self.limit_status.write(limits, nanos, self.moduleID)
+        limits.mtbDipoleCmds = list(self.drive.dipole_limit_am2)
+        self.commanded_limits.write(limits, nanos, self.moduleID)
 
     def UpdateState(self, nanos):
         self.update_dipoles(nanos, self.mount.T @ self.measurement.read().tam_S)
@@ -498,8 +533,8 @@ class MagneticMomentumUnloader(MagneticBarController):
             raise ValueError("磁卸载需要反作用轮主用且姿态闭环已开启")
         self.enabled = enabled
 
-    def requested_dipoles(self, field):
-        limits = np.asarray(self.drive.dipole_limit_am2)
+    def requested_dipoles(self, field, drive):
+        limits = np.asarray(drive.dipole_limit_am2)
         usable = limits > 0
         dipole = np.zeros(3)
         if not self.enabled or not self.permitted() or not usable.any() or np.dot(field, field) <= 1e-24:
@@ -950,10 +985,20 @@ class SensorTelecommandRoute:
                 return nominal
         return list(candidates)[:1]
 
-    def publish(self, used, nanos, module_id):
+    @staticmethod
+    def fault_mask(events, effect):
+        mask = 0
+        for event in events:
+            if event.effect == effect:
+                mask |= 1 << (event.parameters["unit"] - 1)
+        return mask
+
+    def publish(self, used, nanos, module_id, fault_mask=0):
         used_mask = sum(1 << index for index in used)
         preferred = 0 if self.preferred is None else self.preferred + 1
-        _write_status(self.status, self.enabled | (used_mask << 2) | (preferred << 4), nanos, module_id)
+        # Keep operator state, actual inputs and temporary faults independent.
+        status = self.enabled | (used_mask << 2) | (preferred << 4) | (fault_mask << 6)
+        _write_status(self.status, status, nanos, module_id)
 
 
 class StarTrackerFaultInjector(sysModel.SysModel):
@@ -963,7 +1008,7 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         "adcs_star_tracker_signal_loss", "adcs_star_tracker_bias_drift",
         "adcs_star_tracker_accuracy_loss", "adcs_star_tracker_fov_obstruction",
         "adcs_star_tracker_stuck_at_last", "adcs_star_tracker_blinding",
-        "adcs_star_tracker_dropout", "adcs_star_tracker_misalignment",
+        "adcs_star_tracker_dropout", "adcs_star_tracker_misalignment", "adcs_star_unit_dropout",
         "adcs_sensor_failure",
     }
     BLACKOUTS = {"adcs_star_tracker_signal_loss", "adcs_star_tracker_blinding", "adcs_star_tracker_dropout",
@@ -990,10 +1035,10 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         self.route = SensorTelecommandRoute(len(outputs), nominal)
         self.route_sources = tuple(zip(outputs, exposures, alignments, boresights, half_angles, strict=True))
 
-    def selected_quaternion(self):
+    def selected_quaternion(self, fault_mask=0):
         candidates = {}
         for index, (source, exposure, alignment, axis, fov) in enumerate(self.route_sources):
-            if not self.route.enabled & (1 << index):
+            if not (self.route.enabled & ~fault_mask) & (1 << index):
                 continue
             if not (exposure.valid if exposure is not None else not self._earth_blocks_field(axis, fov)):
                 continue
@@ -1048,12 +1093,14 @@ class StarTrackerFaultInjector(sysModel.SysModel):
                 visible = True
                 if self.route is not None:
                     used.append(1)
-        if self.route is not None and (self.route.override or any(
+        active = _active(self.events, current_sim_nanos)
+        fault_mask = SensorTelecommandRoute.fault_mask(active, "adcs_star_unit_dropout")
+        if self.route is not None and (fault_mask or self.route.override or any(
                 exposure is not None and exposure.reset_count and not exposure.valid
                 for _, exposure, *_ in self.route_sources)):
-            quaternion, used = self.selected_quaternion()
+            quaternion, used = self.selected_quaternion(fault_mask)
             visible = bool(used)
-        active = _active(self.events, current_sim_nanos); valid = True; stuck = False
+        valid = True; stuck = False
         sigma = list(RigidBodyKinematics.EP2MRP(quaternion)) if any(abs(value) > 0.0 for value in quaternion) else [0.0, 0.0, 0.0]
         for event in active:
             effect = event.effect
@@ -1080,7 +1127,7 @@ class StarTrackerFaultInjector(sysModel.SysModel):
         self.starOutMsg.write(payload, current_sim_nanos, self.moduleID)
         _write_status(self.validOutMsg, int(valid or stuck), current_sim_nanos, self.moduleID)
         if self.route is not None:
-            self.route.publish(used if valid and not stuck else (), current_sim_nanos, self.moduleID)
+            self.route.publish(used if valid and not stuck else (), current_sim_nanos, self.moduleID, fault_mask)
 
 
 class SunVectorFaultInjector(sysModel.SysModel):
@@ -1218,7 +1265,7 @@ class ImuFaultInjector(sysModel.SysModel):
     """Apply gyro bias/noise events before the estimator consumes the IMU message."""
 
     EFFECTS = {
-        "gyro_bias_step", "gyro_noise_increase", "adcs_imu_signal_loss",
+        "gyro_bias_step", "gyro_noise_increase", "adcs_imu_signal_loss", "adcs_imu_unit_loss",
         "adcs_imu_gyro_bias_drift", "adcs_imu_accel_bias_drift",
         "adcs_imu_gyro_noise_increase", "adcs_imu_accel_noise_increase",
         "adcs_imu_stuck_at_zero", "adcs_imu_axis_dropout", "adcs_imu_noise_burst",
@@ -1250,7 +1297,7 @@ class ImuFaultInjector(sysModel.SysModel):
         self.route_sources = tuple(zip(readers, timing, transforms, strict=True))
         self.route_first_times = [None] * len(outputs)
 
-    def routed_imu_sample(self):
+    def routed_imu_sample(self, fault_mask=0):
         candidates = {}
         for index, (source, timing, transform) in enumerate(self.route_sources):
             if not source.isWritten():
@@ -1258,12 +1305,12 @@ class ImuFaultInjector(sysModel.SysModel):
             time = int(source.timeWritten())
             if self.route_first_times[index] is None:
                 self.route_first_times[index] = time
-            if not self.route.enabled & (1 << index):
+            if not (self.route.enabled & ~fault_mask) & (1 << index):
                 continue
             ready = timing.valid if timing is not None else time > self.route_first_times[index]
             if ready:
                 candidates[index] = (source(), transform)
-        if not self.route.override and not any(timing is not None and timing.reset_count and not timing.valid
+        if not fault_mask and not self.route.override and not any(timing is not None and timing.reset_count and not timing.valid
                                                for _, timing, _ in self.route_sources):
             return None, ()
         used = self.route.choose(candidates)
@@ -1306,8 +1353,12 @@ class ImuFaultInjector(sysModel.SysModel):
         source = self.imuInMsg() if source_written else messaging.IMUSensorMsgPayload()
         if source_written and self.second_imu is not None and (self.second_timing is None or self.second_timing.valid):
             second = self.second_imu.read()
+            # The first payload is shared with the numbered route and raw
+            # recorder. Never overwrite that input with the two-unit mean.
+            average = messaging.IMUSensorMsgPayload()
             for field in ("AngVelPlatform", "AccelPlatform", "DRFramePlatform", "DVFramePlatform"):
-                setattr(source, field, ((np.asarray(getattr(source, field)) + self.second_to_first @ np.asarray(getattr(second, field))) * 0.5).tolist())
+                setattr(average, field, ((np.asarray(getattr(source, field)) + self.second_to_first @ np.asarray(getattr(second, field))) * 0.5).tolist())
+            source = average
         source_time_ns = int(self.imuInMsg.timeWritten()) if source_written else None
         imu_sample_ready = False
         if source_time_ns is not None:
@@ -1324,8 +1375,10 @@ class ImuFaultInjector(sysModel.SysModel):
         if self.second_timing is not None:
             imu_sample_ready = imu_sample_ready and self.second_timing.valid
         used = ()
+        active = _active(self.events, current_sim_nanos)
+        fault_mask = SensorTelecommandRoute.fault_mask(active, "adcs_imu_unit_loss")
         if self.route is not None:
-            selected, used = self.routed_imu_sample()
+            selected, used = self.routed_imu_sample(fault_mask)
             if selected is not None:
                 source, imu_sample_ready = selected, bool(used)
             else:
@@ -1336,7 +1389,7 @@ class ImuFaultInjector(sysModel.SysModel):
         accel_noise_scale = 1.0
         zero_all = False; dropout_axis: int | None = None
         now_s = _seconds(current_sim_nanos)
-        for event in _active(self.events, current_sim_nanos):
+        for event in active:
             if event.effect == "gyro_bias_step":
                 step = self._vector_deg_s(event.parameters.get("bias_step_deg_s", 0.05))
                 bias = [left + right for left, right in zip(bias, step)]
@@ -1385,7 +1438,7 @@ class ImuFaultInjector(sysModel.SysModel):
         self.noiseOutMsg.write(noise_payload, current_sim_nanos, self.moduleID)
         _write_status(self.imuValidOutMsg, int(imu_sample_valid), current_sim_nanos, self.moduleID)
         if self.route is not None:
-            self.route.publish(used if imu_sample_valid else (), current_sim_nanos, self.moduleID)
+            self.route.publish(used if imu_sample_valid else (), current_sim_nanos, self.moduleID, fault_mask)
 
 
 class ReactionWheelSpeedFaultInjector(sysModel.SysModel):
@@ -1496,6 +1549,7 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
         self.operating_speed_limits = [None] * self.wheel_count
         self._last_update_nanos: int | None = None
         self.commandInMsg = messaging.ArrayMotorTorqueMsgReader()
+        self.powerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.speedInMsg = messaging.RWSpeedMsgReader()
         self.commandOutMsg = messaging.ArrayMotorTorqueMsg()
         self.dragOutMsg = messaging.ArrayMotorTorqueMsg()
@@ -1585,6 +1639,14 @@ class ReactionWheelCommandFaultManager(sysModel.SysModel):
             command_limits[index] = self.drive_limits_nm[index]
         speed_limits = [0.0] * len(list(speed_payload.wheelSpeeds))
         speeds = list(speed_payload.wheelSpeeds)
+
+        if self.powerPermitInMsg.isLinked() and not self.powerPermitInMsg().deviceStatus:
+            # Drop electrical drive and its lag state. Separate mechanical
+            # braking or friction events below can still act on a coasting rotor.
+            for index in range(self.wheel_count):
+                output[index] = 0.
+                self._lagged_drive_torque_nm[index] = 0.
+                torque_limits[index] = 0.
 
         for event in _active(self.events, current_sim_nanos):
             index = _wheel_index(event, self.wheel_count)
@@ -1712,6 +1774,7 @@ class PowerDataModeGate(sysModel.SysModel):
         self.mission_mode_code = 0
         self.modeCodeOutMsg = messaging.DeviceStatusMsg()
         self.safeModeStatusOutMsg = messaging.DeviceStatusMsg()
+        self.safeReasonOutMsg = messaging.DeviceStatusMsg()
         self.payloadPowerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.commPowerPermitInMsg = messaging.DeviceStatusMsgReader()
         self.thermalStatusInMsg = messaging.DeviceStatusMsgReader()
@@ -1771,6 +1834,8 @@ class PowerDataModeGate(sysModel.SysModel):
         thermal_safe = self._permit(self.thermalStatusInMsg, self._has_thermal_status)
         _write_status(self.modeCodeOutMsg, self.mission_mode_code, current_sim_nanos, self.moduleID)
         safe_mode = int(self.mission_mode_code == 3 or soc < threshold or not thermal_safe)
+        reasons = int(self.mission_mode_code == 3) | (int(soc < threshold) << 1) | (int(not thermal_safe) << 2)
+        _write_status(self.safeReasonOutMsg, reasons, current_sim_nanos, self.moduleID)
         payload_power_permit = self._permit(self.payloadPowerPermitInMsg, self._has_payload_power_permit)
         comm_power_permit = self._permit(self.commPowerPermitInMsg, self._has_comm_power_permit)
         payload_enabled = int(not payload_forced_off and not safe_mode and payload_power_permit and pointing_error_deg <= self.max_pointing_error_deg)
@@ -2049,6 +2114,7 @@ class PropulsionBurnController(sysModel.SysModel):
         self.commandOutMsg = messaging.THRArrayOnTimeCmdMsg()
         self.burnStatusOutMsg = messaging.DeviceStatusMsg()
         self.permissionStatusOutMsg = messaging.DeviceStatusMsg()
+        self.inhibitOutMsg = messaging.DeviceStatusMsg()
         self.thrusterAuthorizationOutMsg = messaging.DeviceStatusMsg()
         self.feedStatusOutMsg = messaging.DeviceStatusMsg()
         self.feed_open = True
@@ -2161,6 +2227,7 @@ class PropulsionBurnController(sysModel.SysModel):
         soc = float(battery.storageLevel) / capacity
         permitted = int(self.feed_open and not self.mission_inhibit
                         and soc >= self.min_soc and int(safe_mode.deviceStatus) == 0)
+        _write_status(self.inhibitOutMsg, self.mission_inhibit, current_sim_nanos, self.moduleID)
         _write_status(self.feedStatusOutMsg, int(self.feed_open), current_sim_nanos, self.moduleID)
 
         if self._manual_cancel_requested:

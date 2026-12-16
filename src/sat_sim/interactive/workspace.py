@@ -32,6 +32,7 @@ class WorkspaceInspection:
     sequence: int
     valid: bool
     reason_code: str
+    telemetry_tail: tuple[int, str] | None = None
 
 
 class SessionWorkspace:
@@ -314,12 +315,12 @@ class SessionWorkspace:
             except ValueError as exc:
                 raise ValueError("COMMAND_HASH_CHAIN_INVALID") from exc
             try:
-                cls.telemetry_chain_tail(path)
+                telemetry_tail = cls.telemetry_chain_tail(path)
             except ValueError as exc:
                 raise ValueError("TELEMETRY_HASH_CHAIN_INVALID") from exc
             state = SessionState(rows[-1]["state"]) if rows else SessionState.CREATED
             sequence = int(rows[-1]["sequence"]) if rows else -1
-            inspection = WorkspaceInspection(session_id, state, sequence, True, "OK")
+            inspection = WorkspaceInspection(session_id, state, sequence, True, "OK", telemetry_tail)
         except Exception as exc:
             inspection = WorkspaceInspection(path.name, SessionState.INTERRUPTED, -1, False, str(exc))
         return (inspection, rows) if include_rows else inspection

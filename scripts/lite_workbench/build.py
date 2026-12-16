@@ -21,6 +21,7 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[2]
 WEB = Path("src/sat_sim/web")
 LITE_FILES = {
+    "live-device-models.js", "live-equipment-model.js",
     "workbench-v2.html", "workbench-v2.css", "workbench-v2.js", "workspace-layout.js", "spacecraft-model-interaction.js",
     "object-creation.js", "spacecraft-studio.css", "spacecraft-studio.js",
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
@@ -52,7 +53,7 @@ def copy_source(target):
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
             "scripts/lite_workbench/",
-        )) and path.name not in {"pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
+        )) and path.as_posix() not in {"pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
             continue
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)

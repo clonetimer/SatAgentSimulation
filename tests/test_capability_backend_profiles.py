@@ -14,6 +14,17 @@ CID = "component.fuel_tank.v1"
 PREFIX = "propulsion.fuel_tank."
 
 
+@pytest.mark.parametrize("device", ["battery", "imu", "magnetometer", "reaction_wheel",
+                                    "solar_panel", "star_tracker", "thruster"])
+def test_nominal_backend_does_not_advertise_reference_events(device):
+    cap = f"component.{device}.v1"
+    catalog = capability_form_schema(cap, physics_backend="basilisk_native")["event_catalog"]
+    assert not any(catalog[k] for k in ("faults", "degradations", "constraints"))
+    assert not catalog["timed_degradation_supported"]
+    assert "仅支持正常工况" in catalog["unavailable_reason"]
+    assert capability_form_schema(cap)["event_catalog"]["faults"]
+
+
 def _native_spec():
     form = deepcopy(capability_form_schema(CID)["default_form"])
     form["simulation"].update(duration_s=1.0, sample_s=.1, step_s=.01)

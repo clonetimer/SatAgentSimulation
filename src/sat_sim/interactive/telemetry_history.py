@@ -18,6 +18,7 @@ def exact_telemetry_window(
     path: Path, *, session_id: str, stream: str,
     start_s: float, end_s: float,
     fields: tuple[str, ...], max_rows: int = 3000,
+    expected_tail: tuple[int, str] | None = None,
 ) -> dict[str, Any]:
     if not isfinite(start_s) or not isfinite(end_s) or start_s < 0 or end_s <= start_s:
         raise ValueError("HISTORY_INVALID_TIME_WINDOW")
@@ -31,9 +32,11 @@ def exact_telemetry_window(
         raise ValueError("HISTORY_WORKSPACE_NOT_FOUND")
     rows: list[dict[str, Any]] = []
     scanned = 0
+    count, last_hash = 0, "0" * 64
     previous_sequence = -1
     previous_sim_time_s = -1.0
-    for event in SessionWorkspace.iter_telemetry(path):
+    for count, event in enumerate(SessionWorkspace.iter_telemetry(path), start=1):
+        last_hash = event["entry_hash"]
         frame = event.get("frame", {})
         if not isinstance(frame, dict) or frame.get("stream") != stream:
             continue
@@ -62,6 +65,8 @@ def exact_telemetry_window(
             "quality": frame.get("quality", "GOOD"),
             "values": selected,
         })
+    if expected_tail is not None and (count, last_hash) != expected_tail:
+        raise ValueError("TELEMETRY_SEAL_MISMATCH")
     gaps = [
         {"after_sequence": older["sequence"], "next_sequence": newer["sequence"]}
         for older, newer in zip(rows, rows[1:])

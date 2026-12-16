@@ -44,7 +44,8 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
   panel.setAttribute('aria-label', '推进与变轨');
   panel.innerHTML =
     '<div class="maneuver-heading"><h2>推进与变轨</h2><strong data-maneuver-state>暂无推进遥测</strong>' +
-    '<a class="maneuver-transfer" href="/assets/orbit-transfer.html" target="_blank" rel="noopener">轨道转移</a></div>' +
+    '<a class="maneuver-transfer" href="/assets/orbit-transfer.html" target="_blank" rel="noopener">离线轨道转移</a></div>' +
+    '<p data-maneuver-transfer hidden></p>'+
     '<div class="maneuver-grid"><section class="maneuver-block" aria-label="推进器遥测">' +
     '<h3>实际发力</h3><dl class="maneuver-readings">' +
     '<div><dt>推力器推力之和</dt><dd data-maneuver-thrust>—</dd></div>' +
@@ -65,12 +66,17 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
     '<canvas role="img" aria-label="原始采样的实际推力与半长轴变化曲线"></canvas></figure>' +
     '<details class="maneuver-plan" hidden><summary>初始点火计划</summary><ul></ul></details>';
   const command = document.createElement('button');
+  const transfer = document.createElement('button');
   if (openCommand) {
     command.type = 'button';
     command.textContent = '点火与停止';
     command.hidden = true;
-    command.addEventListener('click', openCommand);
-    panel.querySelector('.maneuver-heading').append(command);
+    command.addEventListener('click', () => openCommand('propulsion.burn.set'));
+    transfer.type='button';
+    transfer.textContent='变轨遥控';
+    transfer.hidden=true;
+    transfer.onclick=()=>openCommand('propulsion.transfer.set');
+    panel.querySelector('.maneuver-heading').append(transfer,command);
   }
   host.append(panel);
   const item = name => panel.querySelector('[data-maneuver-' + name + ']');
@@ -92,6 +98,15 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
     paint({values, time, history = [], plan = null, canCommand = false}) {
       item('state').textContent = propulsionState(values);
       command.hidden = !openCommand || !canCommand;
+      const phase=values?.['transfer.phase'];
+      transfer.hidden=command.hidden||!finite(phase);
+      const state=item('transfer');
+      state.hidden=!phase;
+      if(phase){
+        const stage=['待命','出发调姿','出发点火阶段','入轨调姿','入轨点火阶段','两次点火结束','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][phase];
+        state.textContent=stage+' · 目标高度 '+reading(values['transfer.target_altitude_m']/1000,'km');
+        if([1,2,3,4,8,9].includes(phase))state.textContent+=' · 计划点火 '+reading(values['transfer.first_start_s'],'s')+' / '+reading(values['transfer.second_start_s'],'s');
+      }
       item('thrust').textContent = reading(values?.[thrustKey], 'N', 4);
       item('fuel').textContent = reading(values?.['propulsion.fuel_mass_kg'], 'kg', 6);
       item('used').textContent = reading(values?.['propulsion.propellant_used_kg'], 'kg', 6);

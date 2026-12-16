@@ -24,6 +24,21 @@ function archiveManeuverChoice(catalog){
   return choice;
 }
 
+const archiveEventKinds={fault:'故障',degradation:'退化',constraint:'运行约束'};
+function archiveActiveIds(values){
+  return Object.keys(archiveEventKinds).flatMap(kind=>values['event.active_'+kind+'_ids']??[]);
+}
+function archiveFaultDescription(fault){
+  const interval=fault.start_s+' s'+(fault.end_s==null?' 起，持续至结束':' 至 '+fault.end_s+' s');
+  const parts=[fault.command_id?'运行中注入':'预设',interval];
+  if(fault.command_id&&fault.ack_state==='ACKED'){
+    parts.push('已执行');
+    if(Number.isFinite(fault.ack_time_s))parts.push('回执时刻 '+fault.ack_time_s.toFixed(2)+' s');
+  }
+  for(const reading of fault.readings??[])parts.push(reading.replace(/ deg\/s$/, ' °/s'));
+  return parts.join(' · ');
+}
+
 function joinArchiveScene(records,sessionId,streamId){
   if(!records.length||records.some(record=>record.session_id!==sessionId||!record.exact_original_samples))
     throw new Error('归档来源不一致');
@@ -60,7 +75,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     const controller=new AbortController();this.archiveController=controller;
     const {signal}=controller;
     this.innerHTML = `<details><summary>回放已封存遥测</summary>
-      <p data-source></p><section class="archive-fault-events" hidden aria-label="本次故障事件"></section>
+      <p data-source></p><section class="archive-fault-events" hidden aria-label="本次仿真事件"></section>
       <section class="archive-window-controls">
       <label>起始时间（秒） <input type="number" min="0" step="any" value="0"></label>
       <button class="button button-secondary" type="button">读取时间窗</button></section>
@@ -101,25 +116,26 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         details.append(summary,renderConfigurationRows(record.rows,'会话初始配置',null,session.capability_id));
         this.append(details);
       }
-      if(!record.faults?.length)return;
+      const events=record.events??record.faults;
+      if(!events?.length)return;
       const heading=document.createElement('h3'),list=document.createElement('ol');
-      heading.textContent='本次故障事件';
+      heading.textContent='本次仿真事件';
       faultList.append(heading,list);
-      for(const fault of record.faults){
-        const shortName=(list.children.length+1)+' 号 · '+fault.label;
-        if(fault.event_id)faultNames.set(fault.event_id,shortName);
+      for(const fault of events){
+        const kind=fault.kind??'fault';
+        const shortName=archiveEventKinds[kind]+' · '+fault.label;
+        if(fault.event_id)faultNames.set(fault.event_id,fault.label);
         const item=document.createElement('li'),title=document.createElement('strong'),info=document.createElement('p');
         title.textContent=shortName;
-        const interval=fault.start_s+' s'+(fault.end_s==null?' 起，持续至结束':' 至 '+fault.end_s+' s');
-        const readings=fault.readings.map(reading=>reading.replace(/ deg\/s$/, ' °/s'));
-        info.textContent=[fault.command_id?'运行中注入':'预设',interval,...readings].join(' · ');
+        info.textContent=archiveFaultDescription(fault);
         item.append(title,info);list.append(item);
-        if(fault.event_id&&choices.has('fault-ids')){
+        if(fault.event_id&&choices.get('fault-ids')?.fields.includes('event.active_'+kind+'_ids')){
           const locate=document.createElement('button');
           locate.type='button';locate.className='button button-secondary';locate.textContent='定位生效帧';
           locate.setAttribute('aria-label','定位'+shortName+'的生效帧');
           locate.onclick=()=>{
             if(button.disabled)return;
+            selector.value='fault-ids';
             jumpFaultId=fault.event_id;
             start.value=String(Math.max(0,Math.min(session.sim_time_s,fault.start_s)));
             button.click();
@@ -130,7 +146,13 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       if(selector.value==='default'&&!frames.length&&!button.disabled&&(choices.has('fault-ids')||choices.has('fault-status')))
         selector.value=choices.has('fault-ids')?'fault-ids':'fault-status';
       updateFaultView();
-    }).catch(()=>{});
+    }).catch(()=>{
+      if(signal.aborted)return;
+      const notice=document.createElement('p');
+      notice.setAttribute('role','status');
+      notice.textContent='未能读取本次配置与事件记录，仍可回放遥测。';
+      this.append(notice);
+    });
     const start = this.querySelector('input[type=number]');
     const slider = this.querySelector('input[type=range]');
     const button = this.querySelector('button');
@@ -167,7 +189,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       ['flight', '轨道与三轴姿态', ['orbit.position_m_x', 'orbit.position_m_y',
         ...[0, 1, 2, 3].map(i => 'attitude.truth.quaternion_BN_q' + i)]],
       ['orbit_xyz', '三维轨道', ['orbit.position_m_x', 'orbit.position_m_y', 'orbit.position_m_z']],
-      ['fault-ids','故障回放',['label.fault_active','event.active_fault_ids']],
+      ['fault-ids','事件回放',['label.fault_active','event.active_fault_ids']],
       ['fault-status','故障回放',['label.fault_active']],
       ...[0,1,2,3].flatMap(i=>[
         ['component-wheel-speed-'+i,(i+1)+' 号反作用轮 · 轮速',['adcs.reaction_wheel.speed_rad_s_'+i]],
@@ -254,6 +276,12 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       const available = catalog?.find(item => fields.every(field => item.fields?.includes(field)) &&
         (key!=='actuator-handover'||item.fields.includes(cmgInstallField)));
       if (!available) continue;
+      if(key==='fault-ids'){
+        for(const kind of ['degradation','constraint']){
+          const pair=['label.'+kind+'_active','event.active_'+kind+'_ids'];
+          if(pair.every(field=>available.fields.includes(field)))fields.push(...pair);
+        }
+      }
       const stationZ='comm.radio.selected_station_position_m_z';
       const selected=key==='ground_link'&&available.fields.includes(stationZ)?[...fields,stationZ]:
         key==='actuator-handover'&&actuatorEventFields.every(field=>available.fields.includes(field))?
@@ -285,13 +313,14 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
       const index=Number(slider.value),frame=frames[index];
       if(isFaultView()&&frame){
         const {sim_time_s:t,sequence,quality,values}=frame;
-        const ids=values['event.active_fault_ids']??[];
-        const active=values['label.fault_active'];
+        const ids=archiveActiveIds(values);
+        const active=Object.keys(archiveEventKinds).filter(k=>values['label.'+k+'_active']);
         const known=ids.map(id=>faultNames.get(id)).filter(Boolean);
-        const state=quality!=='GOOD'||active==null?'故障状态缺测':active?'故障生效':'当前无生效故障';
+        const state=quality!=='GOOD'||values['label.fault_active']==null?'事件状态缺测':
+          active.length?active.map(k=>archiveEventKinds[k]).join('、')+'生效':'当前无生效事件';
         const name=known.length?known.join('、'):'';
         output.textContent=[t.toFixed(2)+' s · 原始帧 #'+sequence,state,
-          name,active&&known.length<Math.max(1,ids.length)?'此帧有故障未能对应到归档事件':'' ].filter(Boolean).join('\n');
+          name,active.length&&known.length<Math.max(1,ids.length)?'此帧有未匹配到记录的事件':'' ].filter(Boolean).join('\n');
         slider.setAttribute('aria-valuetext',t.toFixed(2)+' s，'+state);
         return;
       }
@@ -601,7 +630,8 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
     };
     const isFaultView=()=>selector.value==='fault-ids'||selector.value==='fault-status';
     const updateFaultView=()=>{
-      faultList.hidden=!isFaultView()||!faultList.children.length;
+      const hasFaultStream=choices.has('fault-ids')||choices.has('fault-status');
+      faultList.hidden=!faultList.children.length||(hasFaultStream&&!isFaultView());
       output.classList.toggle('archive-fault-frame',isFaultView());
       this.querySelector('[data-source]').hidden=isFaultView();
     };
@@ -671,7 +701,7 @@ customElements.define('sat-archive-replay', class extends HTMLElement {
         slider.value = '0';
         slider.parentElement.hidden = !frames.length;
         if(jumpFaultId){
-          const index=frames.findIndex(frame=>frame.values['event.active_fault_ids']?.includes(jumpFaultId));
+          const index=frames.findIndex(frame=>archiveActiveIds(frame.values).includes(jumpFaultId));
           if(index>=0)slider.value=String(index);
           else status.textContent='当前时间窗内没有该事件的生效原始帧。';
         }

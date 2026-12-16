@@ -3745,13 +3745,19 @@ def _coerce_common_llm_aliases(spec: Mapping[str, Any], request: CapabilityAgent
                         alias_kind = kind
                         break
                 catalog = capability_form_schema(contract.capability_id).get("event_catalog") or {}
+                # Requests saved before the workbench labels were shortened.
+                # Resolve only within this capability's declared event catalog.
+                legacy_label = {
+                    "载荷仪器关闭": "payload_instrument_off",
+                    "能量裕度退化": "energy_margin_degradation",
+                }.get(alias)
                 alias_effects = {
                     str(row.get("effect"))
                     for kind in ("faults", "degradations", "constraints")
                     if alias_kind is None or kind == alias_kind
                     for row in catalog.get(kind, [])
                     if isinstance(row, Mapping)
-                    and str(row.get("label") or "").strip() == alias
+                    and (str(row.get("label") or "").strip() == alias or row.get("effect") == legacy_label)
                     and str(row.get("effect") or "") in declared
                 }
                 if len(alias_effects) == 1:
@@ -4122,7 +4128,7 @@ def _coerce_common_llm_aliases(spec: Mapping[str, Any], request: CapabilityAgent
                     "duration_s": item.get("duration_s", -1.0),
                     "severity": severity,
                     "parameters": {
-                        **catalog_event_parameters,
+                        **({} if explicit_event_parameters else catalog_event_parameters),
                         **dict(item.get("parameters") or {}),
                         **explicit_event_parameters,
                     },

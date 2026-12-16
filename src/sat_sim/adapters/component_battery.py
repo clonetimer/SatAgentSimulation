@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
+from sat_sim.adapter_effects import DegradationSchedule, effect_parameter, fault_identifier, runtime_effects, sampled_fault_view
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -308,26 +308,42 @@ class BatteryAdapter:
 
         times = iter(times)
         next(times)  # Initial state is emitted at zero.
-        degradation_payload = self._battery_degradation_payload(spec)
-        degradation = BatteryDegradation(**degradation_payload) if degradation_payload else None
-        config = build_nominal_battery_config(
+        from components.battery.degradation import apply_battery_degradation
+
+        schedule = self._degradation_schedule(spec)
+        nominal = build_nominal_battery_config(
             capacity_wh=float(params.get("capacity_wh", 160.0)),
             initial_soc=float(params.get("initial_soc", 0.62)),
             charge_efficiency=float(params.get("charge_efficiency", 0.98)),
             discharge_efficiency=float(params.get("discharge_efficiency", 0.97)),
             min_soc=float(params.get("min_soc", 0.0)),
             max_soc=float(params.get("max_soc", 1.0)),
-            degradation=degradation,
         )
-        config = replace(config,
+        nominal = replace(nominal,
                          max_charge_power_w=float(params.get("max_charge_power_w", math.inf)),
                          max_discharge_power_w=float(params.get("max_discharge_power_w", math.inf)))
+        def config_at(time_s):
+            values = schedule.values(time_s)
+            return apply_battery_degradation(nominal, BatteryDegradation(**values)) if values else nominal
+
+        config = config_at(0.)
         state = initialize_battery(config)
         nominal_capacity_wh = float(params.get("capacity_wh", 160.0))
         faults = sampled_fault_view(spec, self._runtime_fault_payloads(spec))
         profile = self._power_profile(params, n_steps * sample_s, sample_s)
 
         applied_capacity_losses: set[int] = set()
+        remaining_fraction = 1.0
+        lost_wh = 0.0
+
+        def update_capacity():
+            nonlocal state, lost_wh
+            capacity = config.capacity_wh * remaining_fraction
+            if state.capacity_wh != capacity:
+                storage = min(state.storage_wh, capacity * config.max_soc)
+                lost_wh += state.storage_wh - storage
+                state = replace(state, capacity_wh=capacity, storage_wh=storage,
+                                soc=storage / capacity if capacity else 0.0)
 
         from components.battery.model import battery_terminal_power_w
 
@@ -345,6 +361,7 @@ class BatteryAdapter:
                 "eps.battery.storage_wh": state.storage_wh,
                 "eps.battery.capacity_wh": nominal_capacity_wh,
                 "eps.battery.effective_capacity_wh": state.capacity_wh,
+                "eps.battery.capacity_loss_energy_wh": lost_wh,
                 "eps.battery.net_power_w": net_power_w,
                 "eps.battery.applied_power_w": applied_power_w,
                 "eps.battery.terminal_power_w": terminal_power_w,
@@ -355,12 +372,15 @@ class BatteryAdapter:
                 "eps.battery.effective_charge_efficiency": config.charge_efficiency,
                 "eps.battery.nominal_discharge_efficiency": float(params.get("discharge_efficiency", 0.97)),
                 "eps.battery.effective_discharge_efficiency": config.discharge_efficiency,
-                "label.health_state": "fault_active" if fault_active else ("degraded" if degradation else "nominal"),
+                "label.health_state": "fault_active" if fault_active else ("degraded" if schedule.values(time_s) else "nominal"),
+                "label.degradation_active": bool(schedule.values(time_s)),
+                "event.active_degradation_ids": schedule.ids(time_s),
                 "label.fault_active": bool(fault_active),
+                "event.active_fault_ids": [fault_identifier(f) for f in self._active_faults(faults, time_s)],
             }
 
         def apply_fault_state(time_s: float, net_power_w: float) -> float:
-            nonlocal state
+            nonlocal remaining_fraction
             applied_power_w = net_power_w
             for index, fault in enumerate(faults):
                 if not self._fault_active(fault, time_s):
@@ -371,15 +391,9 @@ class BatteryAdapter:
                 elif ftype == "sudden_capacity_loss" and index not in applied_capacity_losses:
                     options = fault.get("parameters") or {}
                     ratio = float(options.get("remaining_capacity_ratio", 1.0 - float(fault.get("magnitude", 0.0))))
-                    new_capacity = state.capacity_wh * min(1.0, max(0.0, ratio))
-                    storage = min(state.storage_wh, new_capacity * config.max_soc)
-                    state = replace(
-                        state,
-                        capacity_wh=new_capacity,
-                        storage_wh=storage,
-                        soc=(storage / new_capacity if new_capacity > 0 else 0.0),
-                    )
+                    remaining_fraction *= min(1.0, max(0.0, ratio))
                     applied_capacity_losses.add(index)
+            update_capacity()
             return applied_power_w
 
         start = 0.0
@@ -389,8 +403,9 @@ class BatteryAdapter:
             net_power_w = profile[min(sample_index - 1, len(profile) - 1)] if profile else 0.0
             elapsed = next_time - start
             applied_integral = terminal_integral = 0.0
-            boundaries = sorted({time_s for fault in faults for time_s in self._fault_boundaries(fault)})
-            for stop in (*[t for t in boundaries if start < t < next_time], next_time):
+            boundaries = (time_s for fault in faults for time_s in self._fault_boundaries(fault))
+            for stop in schedule.stops(start, next_time, boundaries):
+                config = config_at((start + stop) / 2)
                 applied_power_w = apply_fault_state(start, net_power_w)
                 dt = stop - start
                 before_wh = state.storage_wh
@@ -398,6 +413,7 @@ class BatteryAdapter:
                 applied_integral += applied_power_w * dt
                 terminal_integral += battery_terminal_power_w(config, before_wh, state.storage_wh, dt) * dt
                 start = stop
+            config = config_at(next_time)
             apply_fault_state(next_time, net_power_w)
             yield row(next_time, sample_index, net_power_w, applied_integral / elapsed,
                       self._faults_active(faults, next_time), terminal_integral / elapsed)
@@ -455,16 +471,14 @@ if __name__ == "__main__":
 
     @staticmethod
     def _battery_degradation_payload(spec: Mapping[str, Any]) -> dict[str, Any]:
-        d = spec.get("degradations") if isinstance(spec.get("degradations"), Mapping) else {}
-        eps = d.get("eps") if isinstance(d.get("eps"), Mapping) else {}
-        batt = eps.get("battery") if isinstance(eps.get("battery"), Mapping) else {}
-        out = dict(batt)
-        for effect in runtime_effects(spec, "degradation"):
-            if effect.effect_id == "capacity_loss_pct":
-                out["capacity_loss_pct"] = effect_parameter(effect, "value_pct", "capacity_loss_pct", default=30.0)
-            elif effect.effect_id == "internal_resistance_increase_pct":
-                out["internal_resistance_increase_pct"] = effect_parameter(effect, "value_pct", "internal_resistance_increase_pct", default=30.0)
-        return out
+        return BatteryAdapter._degradation_schedule(spec).values()
+
+    @staticmethod
+    def _degradation_schedule(spec):
+        return DegradationSchedule(spec, "eps", "battery", {
+            "capacity_loss_pct": lambda e: effect_parameter(e, "value_pct", "capacity_loss_pct", default=30.0),
+            "internal_resistance_increase_pct": lambda e: effect_parameter(e, "value_pct", "internal_resistance_increase_pct", default=30.0),
+        })
 
     @staticmethod
     def _runtime_fault_payloads(spec: Mapping[str, Any]) -> list[dict[str, Any]]:

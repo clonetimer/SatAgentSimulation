@@ -865,11 +865,16 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     const choices=scenes.map(scene=>({scene,stream:[sceneStream,...streams]
       .find(stream=>stream&&scene.fields.every(field=>stream.fields.includes(field)))})).filter(choice=>choice.stream);
     if(object.object_id==='component.reaction_wheel'||object.object_id==='component.imu'){
-      const {mountLiveEquipmentModel}=await import('./live-equipment-model.js');
-      if(signal.aborted)return;
-      art?.remove();
-      stage.classList.add('live-equipment-stage');
-      equipmentModel=mountLiveEquipmentModel(stage,object.object_id,signal);
+      try{
+        const {mountLiveEquipmentModel}=await import('./live-equipment-model.js');
+        if(signal.aborted)return;
+        equipmentModel=mountLiveEquipmentModel(stage,object.object_id,signal);
+        art?.remove();
+        stage.classList.add('live-equipment-stage');
+      }catch(error){
+        if(signal.aborted)return;
+        console.warn('三维设备视图不可用，使用遥测示意图。',error);
+      }
     }
     let maneuver;
     if(choices.some(({scene})=>scene.kind==='maneuver')){
@@ -990,7 +995,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
             seq=f.sequence;
             const t=f.sim_time_s,v=scene.fields.map(k=>f.values?.[k]).map(x=>typeof x==='boolean'?Number(x):x);
             if(f.quality==='GOOD'&&Number.isFinite(t)&&Array.isArray(f.values?.['event.active_fault_ids']))
-              publishFaultFrame?.(t,seq,f.values['event.active_fault_ids'],Boolean(batch.gap));
+              publishFaultFrame?.(t,seq,[...f.values['event.active_fault_ids'],...(f.values['event.active_degradation_ids']??[])],Boolean(batch.gap));
             if(Number.isFinite(t))seenTime=t;
             if(f.quality!=='GOOD'||!Number.isFinite(t)||!v.every(Number.isFinite)){
               if(actuatorScene)paintActuators(null);
@@ -1054,33 +1059,17 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     if(changed)syncView();
   };
 }
-const nativeSubsystemFaults={
-  'subsystem.eps':['eps','generation_storage_distribution_failure','发电、储能与配电组合故障',true],
-  'subsystem.comm_data':['comm_data','transmitter_rate_loss','发射机数据率下降',true],
-  'subsystem.propulsion':['propulsion','thrust_or_feed_failure','推进剂供给受限',false],
-};
-function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=false,adcsOnly=false,nativeFault,sampledFaults}={}){
+function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=false,independent=false,eventTemplates=[]}={}){
   const pendingStates=['RECEIVED','VALIDATED','QUEUED','EXECUTING'];
-  const independent=wheelOnly||adcsOnly||Boolean(nativeFault||sampledFaults);
-  const temporaryFaults=new Map(sampledFaults?sampledFaults.templates.map(template=>[template.effect,template.label]):
-    nativeFault?[[nativeFault[1],nativeFault[2]]]:wheelOnly?[
-    ['rw_jamming','反作用轮卡滞'],['rw_motor_failure','反作用轮电机失效'],
-  ]:[
-    ['adcs_rw_jamming','反作用轮卡滞'],['adcs_rw_motor_failure','反作用轮电机失效'],
-    ['adcs_star_tracker_dropout','星敏掉测'],['gyro_bias_step','陀螺偏置突变'],
-    ...(adcsOnly?[]:[
-      ['eps_battery_capacity_loss','蓄电池有效容量下降'],['payload_instrument_off','载荷仪器停机'],
-      ['comm_data_downlink_link_loss','星地下行链路中断'],['propulsion_thruster_ignition_failure','推进器点火失败'],
-    ]),
-  ]);
-  const faultOperation=sampledFaults?sampledFaults.target+'.temporary.fault.inject':nativeFault?nativeFault[0]+'.temporary.fault.inject':
-    wheelOnly?'wheel.fault.inject':adcsOnly?'adcs.temporary.fault.inject':'session.fault.inject';
+  const temporaryFaults=new Map(eventTemplates.map(t=>[t.effect,t.label]));
+  const faultOperation='session.event.inject';
+  const eventTarget=['故障与退化注入','session'];
   const targets=wheelOnly?{
     'wheel.torque.set':['设置反作用轮力矩','component.reaction_wheel'],
-    [faultOperation]:['临时故障注入','component.reaction_wheel'],
-  }:independent?{[faultOperation]:['临时故障注入',sampledFaults?.target??'subsystem.'+(nativeFault?.[0]??'adcs')]}:{
+    [faultOperation]:eventTarget,
+  }:independent?{[faultOperation]:eventTarget}:{
     'session.mode.set':['切换任务模式','whole_spacecraft'],
-    'session.fault.inject':['临时故障注入','whole_spacecraft'],
+    [faultOperation]:eventTarget,
     'mission.timeline.load':['装载任务时间线','whole_spacecraft'],
     'mission.timeline.control.set':['启停或取消任务时间线','whole_spacecraft'],
     'adcs.target.set':['设置目标姿态','subsystem.adcs'],
@@ -1128,6 +1117,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     'thermal.heater.sensor.set':['选择加热器控温测点','whole_spacecraft'],
     'thermal.radiator.control.set':['设置散热器展开模式','whole_spacecraft'],
     'propulsion.burn.set':['推进点火与停止','whole_spacecraft'],
+    'propulsion.transfer.set':['轨道转移','whole_spacecraft'],
     'propulsion.tank.feed.set':['设置贮箱供给','whole_spacecraft'],
     'propulsion.thruster.authorization.set':['设置推力器点火授权','whole_spacecraft'],
   };
@@ -1137,6 +1127,10 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   const strip=document.createElement('section');
   openButton.type='button';openButton.textContent='遥控指令';openButton.className='live-open-command';
   openButton.setAttribute('aria-haspopup','dialog');
+  const injectButton=document.createElement('button');
+  injectButton.type='button';injectButton.textContent='故障与退化';
+  injectButton.setAttribute('aria-haspopup','dialog');
+  injectButton.onclick=()=>openOperation(faultOperation);
   dialog.className='live-command-dialog live-command-modal';dialog.setAttribute('aria-labelledby','liveCommandTitle');
   dialog.innerHTML='<header><h3 id="liveCommandTitle">遥控指令</h3><button type="button" data-close-command>关闭</button></header>'+
     '<form autocomplete="off"><label>指令<select name="operation" aria-label="指令"></select></label>'+
@@ -1157,13 +1151,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   let snapshot,frame,last,sending=false,readParameters,readExecuteAt;
   try{last=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
   for(const [prefix,title] of [
-    [/^(session\.(?!fault\.)|mission\.)/,'整星任务'],[/\.fault\.inject$/,'故障试验'],
+    [/^(session\.(?!fault\.)|mission\.)/,'整星任务'],[/\.event\.inject$/,'仿真试验'],
     [/^adcs\./,'姿态控制'],[/^eps\./,'电源'],
     [/^wheel\./,"反作用轮"],[/^thermal\./,'热控'],[/^propulsion\./,'推进'],[/^payload\./,'载荷'],[/^comm_data\./,'通信数管'],
   ]){
     const group=document.createElement('optgroup');group.label=title;
     for(const [key,[label]] of Object.entries(targets))
-      if(prefix.test(key)&&(key!==faultOperation||title==='故障试验'))group.append(new Option(label,key));
+      if(prefix.test(key)&&(key!==faultOperation||title==='仿真试验'))group.append(new Option(label,key));
     if(group.children.length)picker.append(group);
   }
   const accepting=()=>['READY','RUNNING','PAUSED'].includes(snapshot?.state);
@@ -1213,42 +1207,43 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   function render(){
     fields.replaceChildren();form.removeAttribute('data-attitude');error.textContent='';hint.textContent='';
     const operation=picker.value;
+    form.toggleAttribute('data-event',operation===faultOperation);
     if(operation===faultOperation){
-      const hasField=key=>snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes(key));
-      const available=[...temporaryFaults].filter(([id])=>{
-        if(id==='adcs_star_tracker_dropout')return frame?.values?.['adcs.sensor_route.star.count']!==0;
-        if(id==='propulsion_thruster_ignition_failure')return hasField('propulsion.burn_permitted');
-        return true;
-      });
-      const kind=select('effect','故障类型',available);
-      const duration=number('duration_s','持续时间（仿真秒）',5,independent?1:0.1,86400);
+      const values=snapshot?.event_installation??{};
+      const kinds=[['fault','故障'],['degradation','退化']].filter(([key])=>
+        eventTemplates.some(t=>t.kind===key)&&
+        snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes('event.active_'+key+'_ids')));
+      const category=select('kind','事件类别',kinds);
+      const kind=select('effect','事件类型',[]);
+      const duration=number('duration_s','持续时间（仿真秒）',5,0.1,86400);
       const renderParameters=()=>{
-        while(fields.children.length>2)fields.lastElementChild.remove();
-        const selected=kind.value;
-        if(sampledFaults){
-          const template=sampledFaults.templates.find(item=>item.effect===selected);
-          const read=sampledFaults.addFields(template,fields);
-          hint.textContent=template.description;
-          readParameters=()=>({effect:selected,duration_s:duration.valueAsNumber,...read()});
+        while(fields.children.length>3)fields.lastElementChild.remove();
+        const template=eventTemplates.find(t=>t.kind===category.value&&t.effect===kind.value);
+        const reason=template&&window.studioEventUnavailable(template.effect,values);
+        if(!template||reason){
+          hint.textContent=reason||'本次装机没有可用的事件';
+          readParameters=()=>{throw Error(hint.textContent)};
           return;
         }
-        const inputs={};
-        if(wheelOnly||selected.startsWith('adcs_rw_')){
-          const count=wheelOnly?frame?.values?.['adcs.reaction_wheel.num_wheels']??1:
-            hasField('adcs.rw.speed_rad_s_3')?4:3;
-          inputs.wheel_index=select('wheel_index','目标反作用轮',Array.from({length:count},(_,i)=>[String(i),(i+1)+' 号反作用轮']));
-        }
-        if(selected==='adcs_rw_jamming')inputs.brake_torque_nm=number('brake_torque_nm','卡滞制动力矩（N·m）',0.1,0,0.2);
-        if(selected==='eps_battery_capacity_loss')inputs.remaining_capacity_ratio=number('remaining_capacity_ratio','剩余容量比例',0.5,0,1);
-        if(nativeFault?.[3])inputs.magnitude=number('magnitude','故障幅值',1,0.01,1);
-        const bias=selected==='gyro_bias_step'?[...'XYZ'].map((axis,i)=>number('bias_'+axis,'偏置 '+axis+' 轴（°/s）',i===0?0.2:0,'','')):null;
-        hint.textContent=selected==='thrust_or_feed_failure'?'通过阀门关闭模拟供给中断，效果可在点火期间观察。':
-          selected==='propulsion_thruster_ignition_failure'?'只阻断故障期间的新点火请求。故障到期自行解除。':'从指令实际执行时刻起计时，故障到期自行解除。';
-        readParameters=()=>({effect:kind.value,duration_s:duration.valueAsNumber,
-          ...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,Number(input.value)])),
-          ...(bias?{bias_step_deg_s:bias.map(input=>input.valueAsNumber)}:{})});
+        const read=window.studioEventControlsFor(template,values,fields);
+        hint.textContent=template.description+' 到期后解除事件，已产生的物理变化保留。';
+        readParameters=()=>{
+          const {fault_parameters:parameters,...scale}=read();
+          return {kind:category.value,effect:kind.value,duration_s:duration.valueAsNumber,parameters,...scale};
+        };
       };
-      kind.onchange=renderParameters;renderParameters();
+      function changeCategory(){
+        kind.replaceChildren();
+        for(const t of eventTemplates.filter(t=>t.kind===category.value)
+            .sort((a,b)=>a.label.localeCompare(b.label,'zh-Hans-CN-u-co-pinyin'))){
+          const unavailable=window.studioEventUnavailable(t.effect,values);
+          const opt=new Option(t.label+(unavailable?'（未装机）':''),t.effect);
+          opt.disabled=Boolean(unavailable);kind.add(opt);
+        }
+        kind.selectedIndex=[...kind.options].findIndex(option=>!option.disabled);
+        renderParameters();
+      }
+      category.onchange=changeCategory;kind.onchange=renderParameters;changeCategory();
     }else if(operation==='wheel.torque.set'){
       const count=frame?.values?.['adcs.reaction_wheel.num_wheels']??1;
       const wheel=select('wheel','轮号',Array.from({length:count},(_,i)=>[String(i+1),(i+1)+' 号轮']));
@@ -1671,6 +1666,28 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       thruster.onchange=readCurrent;readCurrent();
       hint.textContent='授权适用于该台下一次预设或遥控点火。已开始的脉冲按原指令结束。';
       readParameters=()=>({thruster_index:Number(thruster.value),enabled:enabled.value==='on'});
+    }else if(operation==='propulsion.transfer.set'){
+      const action=select('action','变轨操作',[['plan','规划变轨'],['execute','执行计划'],['pause','暂停调姿'],['resume','恢复调姿'],['cancel','取消变轨']]);
+      const method=select('method','转移方式',[['hohmann','霍曼'],['lambert','兰伯特']]);
+      const height=number('target_altitude_km','目标轨道高度（km）',505,1,100000);
+      const flight=number('flight_time_s','飞行时间（s）',2000,1,10000);
+      const phase=number('target_phase_deg','目标初相角（°）',10,0,359.999999);
+      const refresh=()=>{
+        for(const input of [method,height,flight,phase]){
+          input.disabled=action.value!=='plan'||([flight,phase].includes(input)&&method.value!=='lambert');
+          input.parentElement.hidden=input.disabled;
+        }
+        hint.textContent={
+          plan:'按当前轨道与装机估算。请先清除预设点火计划，规划不会点火。',
+          execute:'按最新轨道重新求解，预留 480 秒调姿。点火仍受安全保护。',
+          pause:'仅在点火前暂停调姿，原定窗口不顺延。',
+          resume:'恢复后重新确认姿态稳定，错过窗口将取消。',
+          cancel:'停止当前点火并取消剩余计划。'
+        }[action.value];
+      };
+      action.onchange=method.onchange=refresh;refresh();
+      readParameters=()=>action.value==='plan'?{action:'plan',method:method.value,target_altitude_km:height.valueAsNumber,
+        ...(method.value==='lambert'?{flight_time_s:flight.valueAsNumber,target_phase_deg:phase.valueAsNumber}:{})}:{action:action.value};
     }else if(operation==='propulsion.burn.set'){
       const current=frame?.values??{};
       const action=select('action','推进操作',[['start','开始点火'],['stop','停止点火']]);
@@ -1757,6 +1774,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   function updatePropulsionAvailability(){
     for(const [operation,available] of [
       ['propulsion.burn.set',frame?.values?.['propulsion.enabled']===1],
+      ['propulsion.transfer.set',frame?.values?.['propulsion.enabled']===1],
       ['propulsion.tank.feed.set',frame?.values?.[tankFeedFields[0]]!=null],
       ['propulsion.thruster.authorization.set',frame?.values?.['propulsion.thruster_authorized_0']!=null],
     ]){
@@ -1828,9 +1846,11 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     if(command.state!=='ACKED')return '';
     if(command.operation===faultOperation){
       const first=command.firstFaultFrame;
-      if(!first)return '等待故障生效的原始帧';
+      const label=command.parameters.kind==='degradation'?'退化':'故障';
+      if(!first)return ['COMPLETED','FAILED'].includes(snapshot?.state)?
+        '本次未读到生效帧，请核对归档':'等待'+label+'生效的原始帧';
       const firstLabel=(first.exact?'首个生效原始帧':'已读到的生效原始帧')+' #'+first.sequence+' · '+first.t.toFixed(2)+' s';
-      return (command.clearedFaultFrame?'本次故障已结束 · ':'本次故障已生效 · ')+firstLabel+
+      return ('本次'+label+(command.clearedFaultFrame?'已解除 · ':'已生效 · '))+firstLabel+
         (command.clearedFaultFrame?' · 首个解除帧 #'+command.clearedFaultFrame.sequence+' · '+command.clearedFaultFrame.t.toFixed(2)+' s':'');
     }
     if(!frame||frame.t+1e-8<command.sim_time_s)return '等待执行后的原始遥测';
@@ -2099,6 +2119,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       if(authorized!==Number(p.enabled))return '等待点火授权遥测';
       return (p.thruster_index+1)+' 号推力器 · '+(authorized?'已授权点火':'已禁止点火');
     }
+    if(command.operation==='propulsion.transfer.set'){
+      const stage=values['transfer.phase'];
+      const status=['待命','出发调姿','出发点火阶段','入轨调姿','入轨点火阶段','两次点火结束','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][stage];
+      if(!status)return '等待变轨遥测';
+      if(![1,2,3,4,8,9].includes(stage))return status;
+      return status+' · 计划点火 '+values['transfer.first_start_s']+' / '+values['transfer.second_start_s']+' s · 预计消耗 '+Number(values['transfer.planned_fuel_kg']).toFixed(4)+' kg';
+    }
     if(command.operation==='propulsion.burn.set'){
       if(values['propulsion.enabled']!==1)return '推进分系统未装载';
       const status=values['propulsion.burn_request_status'];
@@ -2163,14 +2190,20 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
     write(effect,last.state==='FAILED'?(last.detail||last.reason_code||''):actual(last));
   }
   function openOperation(operation){
+    const injecting=operation===faultOperation;
     if(operation){
       const option=[...picker.options].find(item=>item.value===operation);
       if(!option||option.hidden||option.disabled)return;
       picker.value=operation;
+    }else if(picker.value===faultOperation&&picker.parentElement.hidden){
+      picker.selectedIndex=0;
     }
+    picker.parentElement.hidden=injecting;
+    dialog.querySelector('#liveCommandTitle').textContent=injecting?'故障与退化':'遥控指令';
+    submit.textContent=injecting?'提交注入':'发送指令';
     render();
     if(!dialog.open)dialog.showModal();
-    picker.focus();
+    (injecting?form.elements.kind:picker).focus();
   }
   openButton.onclick=()=>openOperation();
   dialog.querySelector('[data-close-command]').onclick=()=>dialog.close();
@@ -2200,6 +2233,7 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
       operation==='comm_data.downlink.set'?(parameters.enabled?'开始下传':'停止下传'):
       operation==='thermal.heater.control.set'?'热控加热器 · '+({auto:'自动温控',on:'强制开启',off:'强制关闭'}[parameters.mode]):
       operation==='thermal.heater.parameters.set'?'热控加热器 · 参数调整':
+      operation==='propulsion.transfer.set'?({plan:'规划变轨',execute:'执行变轨',pause:'暂停调姿',resume:'恢复调姿',cancel:'取消变轨'}[parameters.action]):
       operation==='propulsion.burn.set'?(parameters.action==='start'?'推力器 '+(parameters.thruster_index+1)+' · 点火 '+parameters.duration_s.toFixed(2)+' s':'停止推进点火'):
       operation==='adcs.strategy.set'?'姿控策略 · '+(parameters.strategy==='coast'?'自由漂浮':'惯性指向'):label;
     const command={command_id:'tc-'+randomWorkbenchId(),operation,title,parameters,angles,q,
@@ -2215,12 +2249,13 @@ function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=fals
   };
   signal.addEventListener('abort',()=>{if(dialog.open)dialog.close();dialog.remove()},{once:true});
   return {
-    openButton,openOperation,
+    openButton,openOperation,injectButton,
     observe(next){
       snapshot=next;
       const temporary=picker.querySelector('option[value="'+faultOperation+'"]');
       temporary.hidden=temporary.disabled=!['RUNNING','PAUSED'].includes(snapshot?.state)||
-        !snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes('event.active_fault_ids'));
+        !eventTemplates.length||!snapshot?.telemetry_catalog?.some(stream=>stream.fields.includes('event.active_fault_ids'));
+      injectButton.hidden=temporary.disabled;
       if(temporary.disabled&&picker.value===temporary.value){picker.selectedIndex=0;render()}
       if(independent){paint();return}
       const option=[...picker.options].find(item=>item.value==='adcs.actuator.set');
@@ -2323,7 +2358,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
   const whole=obj.object_id==='whole_spacecraft';
   const storageKey='studio.live.'+obj.object_id+'.'+continuous;
   let id=sessionStorage.getItem(storageKey),busy=false,timer,sceneId,sceneRequest,syncScene;
-  let snapshot,displayedTime=null,activeFault=false;
+  let snapshot,displayedTime=null,activeFault=false,degraded=false;
   const heading=node('h3',(monitorOnly?'':obj.name_zh+' · ')+(continuous?'持续实时':'限时实时'));
   const duration=node('input','');duration.type='number';duration.value='60';duration.min='1';duration.max='86400';
   const label=node('label','运行时长（s）');label.append(duration);label.hidden=continuous||monitorOnly;
@@ -2338,10 +2373,18 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
   if(plannedFaults)label.after(plannedFaults);
   const wheelOnly=obj.object_id==='component.reaction_wheel';
   const adcsOnly=obj.object_id==='subsystem.adcs';
-  const nativeFault=nativeSubsystemFaults[obj.object_id];
+  const nativeFault=['subsystem.eps','subsystem.comm_data','subsystem.propulsion'].includes(obj.object_id);
   const hasCommands=(monitorOnly&&whole)||wheelOnly||adcsOnly||nativeFault||sampledFaults;
+  let eventTemplates=[];
+  if(hasCommands){
+    try{
+      const catalog=await window.studioEventCatalogFor(obj.execution_capability_id??'whole_spacecraft.unified_native.v1');
+      eventTemplates=[...catalog.faults,...catalog.degradations].filter(t=>!t.persistent);
+    }catch{error.textContent='未能读取事件目录，请刷新页面后重试。'}
+    if(signal.aborted)return;
+  }
   const commands=hasCommands?mountLiveCommands(scene,signal,sendCommand,
-    commandId=>json(path()+'/commands?command_id='+encodeURIComponent(commandId)),storageKey+'.command.'+id,{wheelOnly,adcsOnly,nativeFault,sampledFaults}):null;
+    commandId=>json(path()+'/commands?command_id='+encodeURIComponent(commandId)),storageKey+'.command.'+id,{wheelOnly,independent:!whole,eventTemplates}):null;
   const noSession=()=>{status.textContent='当前浏览器未找到此模式的整星实时会话。';actions.replaceChildren()};
   const path=()=>'/interactive/sessions/'+encodeURIComponent(id);
   const telemetry=obj.object_id.startsWith('component.')?mountComponentTelemetry(signal,
@@ -2350,7 +2393,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
   async function sendCommand(command_id,operation,target,parameters,execute_at_sim_time_s,immediate=false){
     const s=await json(path());
     return json(path()+'/commands',{command_id,session_id:id,session_revision:s.revision,operation,target,parameters,
-      actor_id:'browser-operator',actor_role:operation.endsWith('.fault.inject')?'fault_operator':'operator',
+      actor_id:'browser-operator',actor_role:operation==='session.event.inject'?'fault_operator':'operator',
       execute_at_sim_time_s:immediate?s.sim_time_s:execute_at_sim_time_s});
   }
   function updateStatus(){
@@ -2358,7 +2401,7 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const time=whole?displayedTime:snapshot.sim_time_s;
     const heading=states[snapshot.state]||snapshot.state;
     const display=time==null?'等待遥测':whole?'画面时间 '+time.toFixed(2)+' s':time.toFixed(1)+' s';
-    const text=heading+'　'+display+(activeFault?'　·　故障生效':'');
+    const text=heading+'　'+display+(activeFault?'　·　故障生效':'')+(degraded?'　·　退化生效':'');
     if(status.textContent!==text)status.textContent=text;
   }
   function observe(next){
@@ -2391,7 +2434,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     if(signal.aborted)return;
     const {duration_s:t,sample_s:sample,step_s:step}=form.simulation;
     const otherFields=scenes.filter(scene=>scene.kind!=='observation').flatMap(scene=>scene.fields);
-    if(plannedFaults)otherFields.push('label.fault_active');
+    otherFields.push('label.fault_active','event.active_fault_ids','label.degradation_active','event.active_degradation_ids');
+    if(whole||wheelOnly)otherFields.push('label.constraint_active','event.active_constraint_ids');
     if(adcsOnly)otherFields.push('label.fault_active');
     if(nativeFault||sampledFaults)otherFields.push('label.fault_active','event.active_fault_ids');
     if(whole||adcsOnly)otherFields.push('event.active_fault_ids','adcs.star_tracker.valid',
@@ -2451,7 +2495,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         'propulsion.propellant_used_kg');
       if(whole){
         const {maneuverOrbitFields}=await import('./propulsion-maneuver-view.js');
-        installedCommandFields.push(...maneuverOrbitFields);
+        installedCommandFields.push(...maneuverOrbitFields,'transfer.phase','transfer.first_start_s',
+          'transfer.second_start_s','transfer.planned_fuel_kg','transfer.target_altitude_m');
       }
       for(let i=0;i<(form.parameters.values.propulsion_thruster_count??2);i++)
         installedCommandFields.push('propulsion.thruster_authorized_'+i,
@@ -2515,8 +2560,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
     const sid='studio-'+randomWorkbenchId();
     const streams=[{stream_id,fields,sample_s:sample}];
     // A missing storage counter must not invalidate the other views' frames.
-    if(whole)streams.push({stream_id:stream_id+'.observation',fields:[...new Set([...wholeObservationFields,...attitudeQuaternion,...commandMonitorFields,...installedCommandFields,...autoFields,'label.fault_active','event.active_fault_ids'])],sample_s:sample});
-    const reviewedTask=review?.spec.events?.faults?.length?review.spec:{};
+    if(whole)streams.push({stream_id:stream_id+'.observation',fields:[...new Set([...wholeObservationFields,...attitudeQuaternion,...commandMonitorFields,...installedCommandFields,...autoFields,'label.fault_active','event.active_fault_ids','label.degradation_active','event.active_degradation_ids','label.constraint_active','event.active_constraint_ids'])],sample_s:sample});
+    const reviewedTask=Object.values(review?.spec.events??{}).some(entries=>entries?.length)?review.spec:{};
     const task_spec={...reviewedTask,parameters:form.parameters,
       simulation:{...reviewedTask.simulation,duration_s:t,sample_s:sample,solver:{step_s:step}},
       outputs:{...reviewedTask.outputs,telemetry_streams:[...streams,...(form.outputs?.telemetry_streams ?? [])]}};
@@ -2578,7 +2623,8 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         if((whole||hasCommands)&&['READY','RUNNING','PAUSED'].includes(s.state)){
           if(commands){
             commands.openButton.disabled=false;
-            actions.append(commands.openButton);
+            if(whole||wheelOnly)actions.append(commands.openButton);
+            if(s.state!=='READY')actions.append(commands.injectButton);
           }
           else modeControls();
         }
@@ -2591,9 +2637,9 @@ async function mountSessionConsole(panel,obj,continuous,signal,buildForm,{openMo
         syncScene=mountLiveObject(scene,obj,sceneRequest.signal,id,s,time=>{
           if(whole){displayedTime=time;updateStatus()}
         },monitorOnly&&whole,frame=>{
-          activeFault=Boolean(frame.values?.['label.fault_active']);updateStatus();commands?.publishFrame(frame);
+          activeFault=Boolean(frame.values?.['label.fault_active']);degraded=Boolean(frame.values?.['label.degradation_active']);updateStatus();commands?.publishFrame(frame);
         },(t,sequence,ids,gap)=>commands?.publishFaultFrame(t,sequence,ids,gap),
-        commands?()=>commands.openOperation('propulsion.burn.set'):null);
+        commands?operation=>commands.openOperation(operation):null);
       }
       if(active||(archiveLink&&['NOT_READY','SEALING'].includes(s.archive_status)))timer=setTimeout(refresh,650);
     }catch(e){

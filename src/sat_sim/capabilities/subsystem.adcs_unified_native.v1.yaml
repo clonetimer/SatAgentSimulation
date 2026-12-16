@@ -38,13 +38,20 @@ modes:
     supported: true
     timed_events_supported: true
     effects:
+    - adcs_cmg_gimbal_stuck
+    - adcs_mtb_coil_open
+    - adcs_mtb_coil_short
     - adcs_rw_jamming
+    - adcs_imu_unit_loss
+    - adcs_star_unit_dropout
     - adcs_rw_motor_failure
     - gyro_bias_step
   degradation:
     supported: true
     timed_events_supported: true
     effects:
+    - adcs_cmg_rate_loss
+    - adcs_mtb_capacity_loss
     - gyro_noise_increase
     - rw_friction_degradation
     - adcs_rw_torque_authority_loss
@@ -854,12 +861,14 @@ outputs:
   - adcs.cmg.gimbal_angle_rad_*
   - adcs.cmg.gimbal_rate_rad_s_*
   - adcs.cmg.drive_limit_rad_s_*
+  - adcs.cmg.commanded_limit_rad_s_*
   - adcs.cmg.home_status_*
   - adcs.magnetic_bars.torque_nm_*
   - adcs.imu_2.gyro_rad_s_*
   - adcs.star_tracker_2.q*
   - adcs.magnetic_bars.dipole_am2_*
   - adcs.magnetic_bars.drive_limit_am2_*
+  - adcs.magnetic_bars.commanded_limit_am2_*
   - adcs.magnetic_unloading.enabled
   - adcs.sensor_route.imu.*
   - adcs.sensor_timing.*
@@ -943,6 +952,48 @@ operator:
     - adcs.sensor.imu_sample_valid
     - adcs.rw.speed_rad_s_0
     verification: candidate
+  - effect_id: adcs_cmg_gimbal_stuck
+    kind: fault
+    owner: cmg
+    implementation: basilisk_native
+    evidence_fields: ['adcs.cmg.gimbal_rate_rad_s_{unit_index}', 'adcs.cmg.drive_limit_rad_s_{unit_index}', 'adcs.cmg.commanded_limit_rad_s_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_cmg_rate_loss
+    kind: degradation
+    owner: cmg
+    implementation: basilisk_native
+    evidence_fields: ['adcs.cmg.gimbal_rate_rad_s_{unit_index}', 'adcs.cmg.drive_limit_rad_s_{unit_index}', 'adcs.cmg.commanded_limit_rad_s_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_coil_open
+    kind: fault
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_coil_short
+    kind: fault
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_mtb_capacity_loss
+    kind: degradation
+    owner: magnetic_bars
+    implementation: basilisk_native
+    evidence_fields: ['adcs.magnetic_bars.dipole_am2_{unit_axis}', 'adcs.magnetic_bars.drive_limit_am2_{unit_index}', 'adcs.magnetic_bars.commanded_limit_am2_{unit_index}', 'adcs.pointing_error_deg']
+    verification: declared
+  - effect_id: adcs_imu_unit_loss
+    kind: fault
+    owner: project_imu_fault_injector
+    implementation: basilisk_native
+    evidence_fields: [adcs.sensor_route.imu.fault_mask, adcs.sensor_route.imu.used_mask, adcs.sensor.imu_sample_valid]
+    verification: declared
+  - effect_id: adcs_star_unit_dropout
+    kind: fault
+    owner: project_star_tracker_fault_injector
+    implementation: basilisk_native
+    evidence_fields: [adcs.sensor_route.star.fault_mask, adcs.sensor_route.star.used_mask, adcs.star_tracker.valid]
+    verification: declared
   - effect_id: adcs_rw_jamming
     kind: fault
     owner: project_rw_command_fault_manager

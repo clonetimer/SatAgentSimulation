@@ -20,6 +20,7 @@ from sat_sim.nominal_schedule import schedule_rows
 from sat_sim.security import AuditLogger, AuthManager, AuthPrincipal
 
 from .manager import InteractiveSessionManager
+from .sealed_session import SealedSession
 from .command_catalog import CommandCatalog
 from .models import ActorRole, InteractiveSessionSpec, StreamGap, Telecommand
 from .runtime_factory import WHOLE_UNIFIED_CAPABILITY_ID, _simulation_number, _values, build_persistent_runtime
@@ -142,10 +143,15 @@ def create_interactive_router(
             window.append(now)
             return True
 
-    def get_session(session_id: str):
+    def get_session(session_id: str, *, allow_archive: bool = False):
         try:
             return manager.get(session_id)
         except KeyError as exc:
+            archive = manager.archive(session_id)
+            if archive is not None:
+                if allow_archive:
+                    return archive
+                raise HTTPException(409, detail={"reason_code": "ARCHIVE_READ_ONLY"}) from exc
             raise HTTPException(404, detail={"reason_code": "INTERACTIVE_SESSION_NOT_FOUND"}) from exc
 
     def orbit_visualization_metadata(session) -> dict[str, str | None]:
@@ -174,7 +180,17 @@ def create_interactive_router(
         }
 
     def session_metadata(session):
+        raw = session.spec.task_spec.get("parameters") or {}
+        values = raw.get("values", raw)
+        # A resumed monitor must use the original installation, not the latest draft.
+        installation = {k: values[k] for k in (
+            "num_wheels", "rw_configuration", "active_attitude_actuator", "adcs_actuator_installation",
+            "installed_imus", "installed_star_trackers", "magnetic_unloading_installed", "panel_count",
+            "propulsion_enabled", "propulsion_thruster_count", "thruster_count", "loads_w",
+            "adcs_power_w", "heater_power_w", "comm_power_w", "payload_power_w", "power_sink_branch",
+        ) if k in values}
         return {
+            "event_installation": installation,
             **session.snapshot().model_dump(mode="json"),
             **orbit_visualization_metadata(session),
             "propulsion_plan": _propulsion_plan(session.spec),
@@ -182,7 +198,8 @@ def create_interactive_router(
             "telemetry_streams": session.allowed_telemetry_streams,
             "telemetry_catalog": session.telemetry_catalog,
             "payload_telecommands_supported": session.spec.capability_id == "whole_spacecraft.unified_native.v1",
-            "runtime_mode": ("SUPERVISED_NATIVE_CHILD" if
+            "runtime_mode": ("ARCHIVE" if isinstance(session, SealedSession) else
+                             "SUPERVISED_NATIVE_CHILD" if
                              session.runtime.__class__.__name__ == "SupervisedContinuousNativeRuntime"
                              else "IN_PROCESS_NATIVE"),
         }
@@ -208,7 +225,7 @@ def create_interactive_router(
 
     @router.get("/sessions")
     def list_sessions():
-        return {"sessions": [session_metadata(manager.get(row.session_id)) for row in manager.snapshots()]}
+        return {"sessions": [session_metadata(session) for session in manager.readable_sessions()]}
 
     @router.get("/continuous/overview")
     def continuous_overview():
@@ -419,7 +436,7 @@ def create_interactive_router(
 
     @router.get("/continuous/sessions/{session_id}/configuration")
     def continuous_saved_initial_configuration(session_id: str):
-        session = get_session(session_id)
+        session = get_session(session_id, allow_archive=True)
         if not session.spec.continuous:
             raise HTTPException(404, detail={"reason_code": "NOT_A_CONTINUOUS_SESSION"})
         return {
@@ -550,7 +567,7 @@ def create_interactive_router(
 
     @router.get("/sessions/{session_id}")
     def read_session(session_id: str):
-        return session_metadata(get_session(session_id))
+        return session_metadata(get_session(session_id, allow_archive=True))
 
     @router.post("/sessions/{session_id}/control")
     def control_session(session_id: str, body: SessionControlBody, request: Request):
@@ -587,7 +604,7 @@ def create_interactive_router(
 
     @router.get("/sessions/{session_id}/runtime-result")
     def runtime_result(session_id: str):
-        session = get_session(session_id)
+        session = get_session(session_id, allow_archive=True)
         workspace = session._workspace
         if workspace is None:
             raise HTTPException(404, detail={"reason_code":"RUNTIME_RESULT_NOT_AVAILABLE"})
@@ -657,6 +674,8 @@ def create_interactive_router(
     @router.post("/sessions/{session_id}/commands", status_code=202)
     def submit_command(session_id: str, command: Telecommand, request: Request):
         session = get_session(session_id)
+        if session.snapshot().archive_status in {"SEALING", "SEALED"}:
+            raise HTTPException(409, detail={"reason_code": "ARCHIVE_READ_ONLY"})
         principal = request.state.principal
         if not admit_command(principal, session_id):
             _audit(
@@ -691,22 +710,23 @@ def create_interactive_router(
 
     @router.get("/sessions/{session_id}/commands")
     def read_commands(session_id: str, command_id: str | None = None):
-        return {"acks": get_session(session_id).command_acks(command_id)}
+        return {"acks": get_session(session_id, allow_archive=True).command_acks(command_id)}
 
     @router.get("/sessions/{session_id}/events")
     def read_session_events(session_id: str, after_sequence: int = -1):
-        return {"events": get_session(session_id).session_events(after_sequence)}
+        return {"events": get_session(session_id, allow_archive=True).session_events(after_sequence)}
 
     @router.get("/sessions/{session_id}/configuration-preview")
     def read_archived_configuration_preview(session_id: str):
-        session = get_session(session_id)
+        session = get_session(session_id, allow_archive=True)
         if session.snapshot().archive_status != "SEALED":
             raise HTTPException(409, detail={"reason_code": "ARCHIVE_NOT_SEALED"})
         from sat_sim.bsk_engine.event_manager import parse_bsk_events
         from sat_sim.form_schema import EFFECT_LABELS_ZH, capability_form_schema
         from .workspace import SessionWorkspace
-        templates = {row["effect"]: row for row in capability_form_schema(session.spec.capability_id)
-                     ["event_catalog"]["faults"]}
+        catalog = capability_form_schema(session.spec.capability_id)["event_catalog"]
+        templates = {row["effect"]: row for key in ("faults", "degradations", "constraints")
+                     for row in catalog[key]}
 
         def sampled_reading(field, value, owner):
             name = field["name"]
@@ -719,15 +739,19 @@ def create_interactive_router(
                          "comm": "数传", "heater": "加热器"}.get(value, value)
             if name == "position":
                 value = {"on": "接通", "off": "断开"}.get(value, value)
-            return f"{field['label']} {value}" + (f" {field['unit']}" if field.get("unit") else "")
+            unit = field.get("unit") or ""
+            unit = {"ratio": "", "none": "", "1": "", "deg": "°", "deg/s": "°/s"}.get(unit, unit)
+            unit = unit.replace("*", "·").replace("^2", "²").replace("m2", "m²")
+            return f"{field['label']} {value}" + (f" {unit}" if unit else "")
 
-        def fault_summary(effect, start_s, end_s, parameters, *, event_id, command_id=None):
+        def event_summary(effect, start_s, end_s, parameters, *, kind, event_id, command_id=None):
             wheel = parameters.get("wheel_index")
             template = templates.get(effect)
             fields = {field["name"]: field for field in template["parameter_fields"]} if template else {}
             fault_parameters = {**parameters, **parameters.get("fault_parameters", {})}
             return {
                 "effect": effect,
+                "kind": kind,
                 "label": template["label"] if template else EFFECT_LABELS_ZH.get(effect, (effect, ""))[0],
                 "start_s": start_s,
                 "end_s": end_s,
@@ -739,7 +763,7 @@ def create_interactive_router(
                         ("brake_torque_nm", f"制动力矩 {parameters.get('brake_torque_nm')} N·m"),
                         ("bias_step_deg_s", f"三轴偏置 {parameters.get('bias_step_deg_s')} °/s"),
                         ("remaining_capacity_ratio", f"剩余容量比例 {parameters.get('remaining_capacity_ratio')}"),
-                        ("magnitude", f"故障幅值 {parameters.get('magnitude')}"),
+                        ("magnitude", ("退化幅值" if kind == "degradation" else "故障幅值") + f" {parameters.get('magnitude')}"),
                     ) if key in parameters and key not in fields
                 ] + [
                     sampled_reading(field, fault_parameters[field["name"]], template["owner"])
@@ -748,19 +772,21 @@ def create_interactive_router(
                 ],
             }
 
-        magnitudes = {row["id"]: row["magnitude"] for row in session.spec.task_spec.get("events", {}).get("faults", ())
-                      if isinstance(row, Mapping) and "id" in row and row.get("magnitude") is not None}
-        faults = [
-            fault_summary(event.effect, event.start_s, event.end_s, {
+        groups = session.spec.task_spec.get("events", {})
+        magnitudes = {row["id"]: row["magnitude"] for group in ("faults", "degradations")
+                      for row in groups.get(group, ()) if isinstance(row, Mapping)
+                      and "id" in row and row.get("magnitude") is not None}
+        events = [
+            event_summary(event.effect, event.start_s, event.end_s, {
                 **event.parameters, **({"magnitude": magnitudes[event.event_id]} if event.event_id in magnitudes else {}),
-            }, event_id=event.event_id)
-            for event in parse_bsk_events(session.spec.task_spec) if event.category == "fault"
+            }, kind=event.category, event_id=event.event_id)
+            for event in parse_bsk_events(session.spec.task_spec)
         ]
         if session._workspace is not None:
             execution_times = {}
             for row in SessionWorkspace.iter_hash_chain(session._workspace.commands_path):
                 operation = row["operation"]
-                if operation not in {"session.fault.inject", "wheel.fault.inject"} and not operation.endswith(".temporary.fault.inject"):
+                if operation not in {"session.event.inject", "session.fault.inject", "wheel.fault.inject"} and not operation.endswith(".temporary.fault.inject"):
                     continue
                 if row["ack"]["state"] == "EXECUTING":
                     execution_times[row["command_id"]] = row["ack"]["sim_time_s"]
@@ -768,13 +794,25 @@ def create_interactive_router(
                     continue
                 parameters = row["command"]["parameters"]
                 start = row["ack"]["sim_time_s"]
-                if operation not in {"session.fault.inject", "adcs.temporary.fault.inject"}:
+                unified = session.spec.capability_id in {
+                    "whole_spacecraft.unified_native.v1", "subsystem.adcs_unified_native.v1"}
+                if not unified:
                     start = execution_times.get(row["command_id"], start)
-                faults.append(fault_summary(parameters["effect"], start, round(start + parameters["duration_s"], 9),
-                                            parameters, command_id=row["command_id"], event_id="interactive:" + row["command_id"]))
-        faults.sort(key=lambda fault: fault["start_s"])
+                effect = parameters["effect"]
+                kind = parameters.get("kind", "fault")
+                if operation == "session.event.inject":
+                    defaults = templates.get(effect, {}).get("default_event", {})
+                    parameters = {**defaults.get("parameters", {}), **parameters, **parameters.get("parameters", {})}
+                    if "magnitude" in defaults:
+                        parameters.setdefault("magnitude", defaults["magnitude"])
+                item = event_summary(effect, start, round(start + parameters["duration_s"], 9),
+                                     parameters, kind=kind, command_id=row["command_id"],
+                                     event_id="interactive:" + row["command_id"])
+                events.append({**item, "ack_state": row["ack"]["state"], "ack_time_s": row["ack"]["sim_time_s"]})
+        events.sort(key=lambda item: item["start_s"])
         return {"session_id": session_id, "rows": session.spec.configuration_preview,
-                "continuous": session.spec.continuous, "faults": faults,
+                "continuous": session.spec.continuous, "events": events,
+                "faults": [{k: v for k, v in item.items() if k != "kind"} for item in events if item["kind"] == "fault"],
                 "propulsion_plan": _propulsion_plan(session.spec)}
 
     @router.get("/sessions/{session_id}/telemetry-history/{stream}")
@@ -786,7 +824,7 @@ def create_interactive_router(
         from .telemetry_history import exact_telemetry_window
         from .models import SessionState
 
-        session = get_session(session_id)
+        session = get_session(session_id, allow_archive=True)
         if stream not in session.allowed_telemetry_streams:
             raise HTTPException(404, detail={"reason_code": "TELEMETRY_STREAM_NOT_ALLOWED"})
         if session.state not in {
@@ -808,6 +846,7 @@ def create_interactive_router(
                 workspace.path, session_id=session_id, stream=stream,
                 start_s=start_s, end_s=end_s, fields=names,
                 max_rows=max_rows,
+                expected_tail=workspace.telemetry_tail if isinstance(session, SealedSession) else None,
             )
         except ValueError as exc:
             code = str(exc).split(":", 1)[0]

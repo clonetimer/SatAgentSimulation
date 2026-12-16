@@ -73,7 +73,32 @@ export function mountLiveEarth(host, onUnavailable){
   bindLiveCameraInput(canvas,{rotate,zoom,reset,onUnavailable,signal});
 
   const resize=new ResizeObserver(draw);resize.observe(host);
+  const paths=[];
+  function clearPaths(){
+    for(const path of paths.splice(0)){
+      scene.remove(path);
+      path.geometry.dispose();
+      path.material.dispose();
+    }
+  }
   return {
+    setPaths(series){
+      clearPaths();
+      for(const {points,color,dashed} of series){
+        const geometry=new THREE.BufferGeometry().setFromPoints(points.map(p=>new THREE.Vector3(...toScene(p))));
+        const material=dashed?new THREE.LineDashedMaterial({color,dashSize:.035,gapSize:.023}):new THREE.LineBasicMaterial({color});
+        const path=new THREE.Line(geometry,material);
+        if(dashed)path.computeLineDistances();
+        paths.push(path);
+        scene.add(path);
+      }
+      elevation=1.24;azimuth=0;hasInitialView=true;
+      const radius=series.reduce((r,s)=>s.points.reduce((m,p)=>Math.max(m,Math.hypot(...p)/earthRadius),r),1);
+      distance=radius*3.75/Math.min(1,host.clientWidth/host.clientHeight||1);
+      camera.far=Math.max(100,3*distance);camera.updateProjectionMatrix();
+      draw();
+    },
+    showPath(index,visible){paths[index].visible=visible;draw()},
     update(position,track,ground){
       current=position;
       satellite.visible=Boolean(position);
@@ -99,6 +124,7 @@ export function mountLiveEarth(host, onUnavailable){
     dispose(){
       if(disposed)return;
       disposed=true;controller.abort();resize.disconnect();
+      clearPaths();
       for(const object of [earth,satellite,station,trailPoints,link]){object.geometry.dispose();object.material.dispose()}
       trail.material.dispose();texture.dispose();renderer.dispose();canvas.remove();
     },

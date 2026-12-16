@@ -1325,7 +1325,7 @@ def test_guided_native_adcs_wizard_runs_verified_torque_authority_degradation(tm
             page.locator("#effectKind").select_option("degradation")
             page.locator("#effectSelect").select_option("adcs_rw_torque_authority_loss")
             page.locator("#addEffectBtn").click()
-            event_card = page.locator("#eventList .event-card").filter(has_text="ADCS反作用轮力矩权限下降")
+            event_card = page.locator("#eventList .event-card").filter(has_text="反作用轮可用力矩下降")
             event_card.wait_for(state="visible", timeout=10000)
 
             def set_event_number(field: str, value: str) -> None:

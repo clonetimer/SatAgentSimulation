@@ -11,9 +11,11 @@ from random import Random
 from dataclasses import asdict, is_dataclass, replace
 from typing import Any, Callable, Mapping, Sequence
 
-from sat_sim.adapter_effects import sampled_fault_view
+from sat_sim.adapter_effects import applied_degradation_ids, applied_fault_ids, sampled_degradation_view, sampled_fault_view
 from sat_sim.adapter_base import SimulationResult
 from sat_sim.task_validator import ValidationIssue
+from sat_sim.adapters._thermal_clock import integration_step, output_times, ticks
+from sat_sim.adapters._sensor_samples import deliveries, fault_id, seed
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -66,8 +68,8 @@ def _time_grid(spec: Mapping[str, Any]) -> tuple[float, float, int, list[float]]
     sim = _mapping(spec.get("simulation"))
     duration_s = _float(sim.get("duration_s"), 300.0)
     sample_s = _float(sim.get("sample_s"), 10.0)
-    n_steps = max(1, int(math.ceil(duration_s / sample_s)))
-    return duration_s, sample_s, n_steps, [round(i * sample_s, 12) for i in range(n_steps + 1)]
+    times = output_times(duration_s, sample_s)
+    return duration_s, sample_s, len(times) - 1, times
 
 
 def _row_base(spec: Mapping[str, Any], target_name: str, idx: int, time_s: float, mode: str) -> dict[str, Any]:
@@ -108,7 +110,7 @@ def _normalized_events(spec: Mapping[str, Any], key: str, type_key: str) -> list
             if duration >= 0:
                 payload["end_s"] = _float(payload.get("start_s"), 0.0) + duration
         out.append(payload)
-    return out
+    return sampled_degradation_view(spec, out) if key == "degradations" else out
 
 
 def _event_window(event: Mapping[str, Any]) -> tuple[float, float | None]:
@@ -372,6 +374,7 @@ class GroundStationAdapter(_BaseComponentAdapter):
                 "ground_station.max_range_m": float(effective_cfg.max_range_m),
                 "label.access_state": "in_view" if has_access else "out_of_view",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
@@ -393,6 +396,7 @@ class GroundStationAdapter(_BaseComponentAdapter):
                 row[f"{prefix}.link_margin_db"] = margin
                 row[f"{prefix}.link_active"] = admitted
                 row[f"{prefix}.estimated_rate_bps"] = link.effective_rate_bps if admitted else 0.0
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -488,6 +492,7 @@ class AntennaAdapter(_BaseComponentAdapter):
                 "comm.antenna.rf_usable": bool(usable),
                 "label.antenna_state": "boresight_ok" if result.boresight_ok else "pointing_loss_high",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or result.limit_violation else "nominal"),
             })
@@ -495,6 +500,7 @@ class AntennaAdapter(_BaseComponentAdapter):
                 row["comm.antenna.polarization_loss_db"] = pol_loss
             if usable:
                 row["comm.antenna.matched_gain_dbi"] = result.antenna_gain_dbi - pol_loss
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -534,7 +540,9 @@ class TransmitterAdapter(_BaseComponentAdapter):
     def iter_samples(self, spec, n_steps, times):
         from components.link_budget.margin import LinkMargin
         from components.transmitter.builder import TransmitterConfig, compute_transmitter
-        from components.transmitter.modcod import ModcodController, modcod_settings
+        from components.transmitter.modcod import PROFILES, ModcodController, modcod_settings
+        from components.transmitter.baseband import observe_symbols
+        import numpy as np
         from components.transmitter.startup import STARTUP_QUANTITIES, TransmitterStartup, transmitter_startup_delay
 
         params = _mapping(spec.get("parameters"))
@@ -554,6 +562,8 @@ class TransmitterAdapter(_BaseComponentAdapter):
             max_input_power_w=_float(params.get("max_input_power_w"), 0.1),
         )
         commanded = _bool_profile(params, "commanded_on_profile", "commanded_on", True, n_steps)
+        simulation = _mapping(spec.get("simulation"))
+        seed = int(simulation.get("seed") or simulation.get("random_seed") or 0) % 2**32
         requested = _numeric_profile(params, "requested_rate_profile_bps", "requested_rate_bps", 500_000.0, n_steps)
         available = _numeric_profile(params, "available_power_profile_w", "available_power_w", 20.0, n_steps)
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
@@ -563,7 +573,7 @@ class TransmitterAdapter(_BaseComponentAdapter):
             idx = min(max(i - 1, 0), n_steps - 1)
             effective_command = commanded[idx]
             power_factor = 1.0
-            rate_factor = 1.0
+            offset_hz = 0.0
             fault_active = False
             degradation_active = False
             for event in faults:
@@ -576,8 +586,8 @@ class TransmitterAdapter(_BaseComponentAdapter):
                     effective_command = False
                 elif name == "power_amplifier_fault":
                     power_factor *= max(0.0, 1.0 - severity)
-                else:
-                    rate_factor *= max(0.0, 1.0 - 0.9 * severity)
+                elif name == "frequency_drift_fault":
+                    offset_hz += _float(_event_params(event).get("offset_hz"), 1000.0) * _event_severity(event, 1.0)
             for event in degradations:
                 fraction = _degradation_fraction(event, t)
                 if fraction <= 0.0:
@@ -586,11 +596,10 @@ class TransmitterAdapter(_BaseComponentAdapter):
                 if _event_name(event, "degradation") == "output_power_decay":
                     power_factor *= max(0.05, 1.0 - fraction)
                 else:
-                    rate_factor *= max(0.05, 1.0 - fraction)
+                    offset_hz += _float(_event_params(event).get("offset_scale_hz"), 10000.0) * fraction
             effective_cfg = replace(
                 cfg,
                 max_tx_power_w=cfg.max_tx_power_w * power_factor,
-                max_rate_bps=cfg.max_rate_bps * rate_factor,
                 input_power_w=cfg.input_power_w * power_factor,
             )
             result = compute_transmitter(effective_command, requested[idx], available[idx], effective_cfg)
@@ -609,6 +618,22 @@ class TransmitterAdapter(_BaseComponentAdapter):
                     "comm.transmitter.modcod_ebn0_db": decision.ebn0_db,
                     "comm.transmitter.modcod_margin_db": decision.margin_db,
                 })
+            # An independent test burst measures receiver decisions. It does
+            # not represent an ACK or change the transmitter's hardware limit.
+            row["comm.transmitter.residual_offset_hz"] = offset_hz
+            row["comm.transmitter.test_frame_present"] = rate > 0
+            if rate > 0:
+                profile = decision.profile if controller else 1
+                symbol_rate = rate / PROFILES[profile - 1][1]
+                observation = observe_symbols(
+                    profile, cn0[idx] - 10.0 * math.log10(rate),
+                    np.random.default_rng([seed, round(t * 1e9)]), capture_waveform=False,
+                    residual_offset_hz=offset_hz, symbol_rate_hz=symbol_rate,
+                )
+                row.update(observation)
+                row["comm.transmitter.test_profile"] = profile
+                row["comm.transmitter.test_symbol_rate_hz"] = symbol_rate
+                row["comm.transmitter.test_frame_decoded"] = observation["comm.waveform.post_fec_bit_errors"] == 0
             row.update({
                 "comm.transmitter.commanded_on": effective_command,
                 "comm.transmitter.enabled": ready,
@@ -622,9 +647,11 @@ class TransmitterAdapter(_BaseComponentAdapter):
                 "comm.transmitter.efficiency": float(result.efficiency) if ready else 0.0,
                 "label.transmitter_state": "enabled" if ready else "starting" if powered else "off_or_power_limited",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or result.limit_violation else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -714,11 +741,13 @@ class LinkBudgetAdapter(_BaseComponentAdapter):
                 "comm.link_budget.effective_noise_temp_k": noise_temp_k,
                 "label.link_state": "usable" if rate > 0 else "closed",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or result.ber > 0.1 else "nominal"),
             })
             if margin is not None:
                 row["comm.link_budget.margin_db"] = margin
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -729,6 +758,73 @@ class PowerSinkAdapter(_BaseComponentAdapter):
     supported_modes = ("nominal", "fault", "degradation")
     fault_effects = ("overload", "intermittent_load", "open_load")
     degradation_effects = ("load_drift", "efficiency_decay")
+
+    @staticmethod
+    def _intermittent_settings(event):
+        params = _event_params(event)
+        period = params.get("period_s", 2.)
+        duty = params.get("duty_cycle", .5)
+        phase = params.get("phase_s", 0.)
+        if (any(type(x) not in (int, float) or not math.isfinite(x) for x in (period, duty, phase))
+                or period < .001 or not 0 <= duty <= 1 or phase < 0):
+            raise ValueError("断续周期须至少为 0.001 s，断开比例须在 0 至 1 之间，初始相位时间须为非负数")
+        return period, duty, phase % period
+
+    def validate(self, spec, capability=None):
+        issues = list(super().validate(spec, capability))
+        for i, event in enumerate(_normalized_events(spec, "faults", "fault_type")):
+            if _event_name(event, "fault") == "intermittent_load":
+                try:
+                    self._intermittent_settings(event)
+                except ValueError as exc:
+                    issues.append(ValidationIssue("error", f"$.faults[{i}].parameters", str(exc), "range"))
+        return tuple(issues)
+
+    def _boundaries(self, faults, degradations, left, right):
+        yield from _event_boundaries([*faults, *degradations])
+        for event in faults:
+            if _event_name(event, "fault") != "intermittent_load":
+                continue
+            start, end = _event_window(event)
+            period, duty, phase = self._intermittent_settings(event)
+            if duty in (0., 1.):
+                continue
+            stop = min(end, right) if end is not None else right
+            for offset in (0., duty * period):
+                origin = start - phase + offset
+                first = math.ceil((max(left, start) - origin) / period)
+                last = math.floor((stop - origin) / period + 1e-12)
+                for k in range(first, last + 1):
+                    yield origin + k * period
+        for event in degradations:
+            params = _event_params(event)
+            rate = _float(params.get("rate_per_s"), .01)
+            if rate > 0 and "loss_fraction" not in params and "degradation_fraction" not in params:
+                maximum = min(1., max(0., _float(params.get("max_fraction"), _event_severity(event))))
+                yield _event_window(event)[0] + maximum / rate
+
+    def _effective_power(self, power, faults, degradations, t):
+        fault_active = degradation_active = False
+        for event in faults:
+            if not _event_active(event, t, include_end=False):
+                continue
+            fault_active = True
+            effect = _event_name(event, "fault")
+            if effect == "overload":
+                power *= 1.0 + 2.0 * _event_severity(event)
+            elif effect == "open_load":
+                power = 0.0
+            elif effect == "intermittent_load":
+                start, _ = _event_window(event)
+                period, duty, phase = self._intermittent_settings(event)
+                if round((t - start + phase) / period, 12) % 1 < duty:
+                    power = 0.0
+        for event in degradations:
+            fraction = _degradation_fraction(event, t)
+            if fraction > 0.0:
+                degradation_active = True
+                power *= 1.0 + (1.0 if _event_name(event, "degradation") == "load_drift" else 0.6) * fraction
+        return power, fault_active, degradation_active
 
     def _validate_parameters(self, params):
         for name, value in _mapping(params.get("mode_power_w")).items():
@@ -744,7 +840,10 @@ class PowerSinkAdapter(_BaseComponentAdapter):
     def run(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> SimulationResult:
         _, _, n_steps, times = _time_grid(spec)
         rows = list(self.iter_samples(spec, n_steps, times))
-        qoi = {"eps.power_sink.max_demand_w": max(float(r["eps.power_sink.demand_w"]) for r in rows), "eps.power_sink.mean_demand_w": sum(float(r["eps.power_sink.demand_w"]) for r in rows) / len(rows)}
+        energy_wh = rows[-1]["eps.power_sink.energy_wh"]
+        qoi = {"eps.power_sink.max_demand_w": max(float(r["eps.power_sink.demand_w"]) for r in rows),
+               "eps.power_sink.energy_wh": energy_wh,
+               "eps.power_sink.mean_demand_w": energy_wh * 3600. / times[-1]}
         return self._result(spec, rows, qoi)
 
     def iter_samples(self, spec, n_steps, times):
@@ -752,7 +851,6 @@ class PowerSinkAdapter(_BaseComponentAdapter):
         from components.power_sink.installed import startup_demand
 
         params = _mapping(spec.get("parameters"))
-        sample_s = _float(_mapping(spec.get("simulation")).get("sample_s"), 10.0)
         base_power = _float(params.get("base_w", params.get("nominal_power_w")), 10.0)
         startup_w = float(params.get("startup_power_w", 0.0))
         startup_s = float(params.get("startup_duration_s", 0.0))
@@ -772,6 +870,7 @@ class PowerSinkAdapter(_BaseComponentAdapter):
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         enabled_since = None
         previous_time = None
+        energy_j = 0.
         for i, t in enumerate(times):
             interval_start = t if previous_time is None else previous_time
             previous_time = t
@@ -786,39 +885,33 @@ class PowerSinkAdapter(_BaseComponentAdapter):
             if enabled_since is not None and startup_s > 0 and "startup_power_w" in params:
                 power = startup_demand(nominal_power, startup_w, startup_s,
                                        interval_start - enabled_since, t - interval_start)
-            fault_active = False
-            degradation_active = False
-            for event in faults:
-                if not _event_active(event, t, include_end=False):
-                    continue
-                fault_active = True
-                effect = _event_name(event, "fault")
-                severity = _event_severity(event)
-                if effect == "overload":
-                    power *= 1.0 + 2.0 * severity
-                elif effect == "open_load":
-                    power = 0.0
-                elif effect == "intermittent_load":
-                    start_s, _ = _event_window(event)
-                    if math.floor((t - start_s) / sample_s + 1e-9) % 2 == 0:
-                        power = 0.0
-            for event in degradations:
-                fraction = _degradation_fraction(event, t)
-                if fraction <= 0.0:
-                    continue
-                degradation_active = True
-                power *= 1.0 + (1.0 if _event_name(event, "degradation") == "load_drift" else 0.6) * fraction
+            # Integrate across switching edges even if no sample was requested there.
+            cuts = {interval_start, t}
+            startup_end = enabled_since + startup_s if enabled_since is not None else interval_start
+            if interval_start < startup_end < t:
+                cuts.add(startup_end)
+            cuts.update(b for b in self._boundaries(faults, degradations, interval_start, t)
+                        if interval_start < b < t)
+            ordered = sorted(cuts)
+            for left, right in zip(ordered, ordered[1:]):
+                mid = (left + right) / 2
+                watts = startup_w if mid < startup_end else nominal_power
+                energy_j += self._effective_power(watts, faults, degradations, mid)[0] * (right - left)
+            power, fault_active, degradation_active = self._effective_power(power, faults, degradations, t)
             mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
             row = _row_base(spec, self.target_name, i, t, mode)
             row.update({
                 "eps.power_sink.enabled": enabled[idx],
                 "eps.power_sink.nominal_demand_w": nominal_power,
                 "eps.power_sink.demand_w": power,
+                "eps.power_sink.energy_wh": energy_j / 3600.,
                 "label.power_sink_state": "enabled" if enabled[idx] else "disabled",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -846,8 +939,16 @@ class HeaterAdapter(_BaseComponentAdapter):
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         previous_on = params.get("initial_heater_on")
         efficiency = float(params.get("thermal_efficiency", 1.0))
-        for i, t in enumerate(times):
-            idx = min(max(i - 1, 0), n_steps - 1)
+        step = integration_step(_mapping(spec.get("simulation")))
+
+        def boundaries(left, right):
+            return _event_boundaries(faults)
+
+        def input_changes(i):
+            return 1 < i <= n_steps and temps[i - 1] != temps[i - 2]
+
+        for i, _, t, sample, commit in ticks(times, step, boundaries, input_changes):
+            idx = min(max(i - (1 if sample else 2), 0), n_steps - 1)
             effective_power = float(base_cfg.max_power_w)
             forced_state: bool | None = None
             fault_active = False
@@ -873,13 +974,15 @@ class HeaterAdapter(_BaseComponentAdapter):
             cfg = replace(base_cfg, max_power_w=max(0.0, effective_power))
             result = step_heater(temps[idx], cfg)
             requested_on = result.heater_on
-            if i == 0 and previous_on is not None:
+            if t == 0. and previous_on is not None:
                 requested_on = previous_on
             elif previous_on is True and result.temperature_error_k >= -cfg.hysteresis_k:
                 requested_on = True
             heater_on = bool(requested_on if forced_state is None else forced_state)
-            if previous_on is not None:
+            if commit and previous_on is not None:
                 previous_on = heater_on
+            if not sample:
+                continue
             power_w = cfg.max_power_w if heater_on else 0.0
             mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
             row = _row_base(spec, self.target_name, i, t, mode)
@@ -892,9 +995,11 @@ class HeaterAdapter(_BaseComponentAdapter):
                 "thermal.heater.temperature_error_k": float(result.temperature_error_k),
                 "label.heater_state": "on" if heater_on else "off",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1014,9 +1119,11 @@ class RadiatorAdapter(_BaseComponentAdapter):
                 **surface_row,
                 "label.radiator_state": "under_capacity" if result.limit_violation else "nominal",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or result.limit_violation else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _event_active)
             yield row
 
 
@@ -1071,7 +1178,7 @@ class ThermalNodeAdapter(_BaseComponentAdapter):
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
 
-        def conditions(power_w, fault_time, degradation_time):
+        def conditions(power_w, time_s, *, integrating=False):
             effective_power = power_w
             tau_s = float(base_cfg.tau_s)
             heat_gain = float(base_cfg.heat_gain_k_per_w)
@@ -1079,7 +1186,7 @@ class ThermalNodeAdapter(_BaseComponentAdapter):
             fault_active = False
             degradation_active = False
             for event in faults:
-                if not _event_active(event, fault_time, include_end=False):
+                if not _event_active(event, time_s, include_end=False):
                     continue
                 fault_active = True
                 effect = _event_name(event, "fault")
@@ -1092,7 +1199,9 @@ class ThermalNodeAdapter(_BaseComponentAdapter):
                     tau_s *= 1.0 + 8.0 * severity
                     heat_gain *= 1.0 + 2.0 * severity
             for event in degradations:
-                fraction = _degradation_fraction(event, degradation_time)
+                if integrating and not _event_active(event, time_s, include_end=False):
+                    continue
+                fraction = _degradation_fraction(event, time_s)
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
@@ -1104,17 +1213,21 @@ class ThermalNodeAdapter(_BaseComponentAdapter):
             cfg = replace(base_cfg, tau_s=tau_s, heat_gain_k_per_w=heat_gain)
             return cfg, effective_power, sensor_bias_k, fault_active, degradation_active
 
-        previous_time = None
-        for i, t in enumerate(times):
+        def boundaries(left, right):
+            return _event_boundaries([*(e for e in faults if _event_name(e, "fault") != "sensor_bias"), *degradations])
+
+        step = integration_step(_mapping(spec.get("simulation")))
+        committed = state
+        for i, left, t, sample, commit in ticks(times, step, boundaries, lambda i: 0 < i < n_steps and power[i] != power[i-1]):
             idx = min(max(i - 1, 0), n_steps - 1)
-            cfg, effective_power, sensor_bias_k, fault_active, degradation_active = conditions(power[idx], t, t)
-            if previous_time is not None:
-                boundaries = _event_boundaries([event for event in faults if _event_name(event, "fault") != "sensor_bias"])
-                cuts = [previous_time, *(b for b in boundaries if previous_time < b < t), t]
-                for left, right in zip(cuts, cuts[1:]):
-                    interval_cfg, interval_power, *_ = conditions(power[idx], left, t)
-                    state = step_thermal_node(state, interval_cfg, interval_power, right - left)
-            previous_time = t
+            if t > left:
+                interval_cfg, interval_power, *_ = conditions(power[idx], left, integrating=True)
+                state = step_thermal_node(committed, interval_cfg, interval_power, t - left)
+                if commit:
+                    committed = state
+            if not sample:
+                continue
+            cfg, effective_power, sensor_bias_k, fault_active, degradation_active = conditions(power[idx], t)
             measured_temp = state.temp_k + sensor_bias_k
             mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
             row = _row_base(spec, self.target_name, i, float(t), mode)
@@ -1127,9 +1240,11 @@ class ThermalNodeAdapter(_BaseComponentAdapter):
                 "thermal.node.effective_heat_gain_k_per_w": cfg.heat_gain_k_per_w,
                 "label.thermal_node_state": "hot" if state.temp_k >= cfg.max_temp_k else "nominal",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or state.temp_k >= cfg.max_temp_k else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1251,9 +1366,11 @@ class PayloadAdapter(_BaseComponentAdapter):
                 "payload.instrument.block_reasons": ";".join(block_reasons),
                 "label.payload_state": "enabled" if enabled else "blocked",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or not enabled else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1297,14 +1414,16 @@ class PayloadSensorAdapter(_BaseComponentAdapter):
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         cumulative = 0.0
+        previous = 0.0
         for i, t in enumerate(times):
+            dt = t - previous
+            previous = t
             idx = min(max(i - 1, 0), n_steps - 1)
             off_axis = sensor.off_axis_deg(pointing[idx]) if sensor else pointing[idx]
-            effective_pointing = off_axis
             effective_cloud = cloud[idx]
-            rate_factor = 1.0
-            fault_active = False
-            degradation_active = False
+            live_pixels = response = 1.0
+            blur_variance = noise_variance = 0.0
+            fault_active = degradation_active = False
             for event in faults:
                 if not _event_active(event, t, include_end=False):
                     continue
@@ -1312,49 +1431,62 @@ class PayloadSensorAdapter(_BaseComponentAdapter):
                 effect = _event_name(event, "fault")
                 severity = _event_severity(event)
                 if effect == "pixel_dropout":
-                    rate_factor *= 1.0 - 0.9 * severity
+                    live_pixels *= 1.0 - severity
                 elif effect == "blur":
-                    effective_pointing += base_cfg.max_pointing_error_deg * severity
+                    blur_variance += (_float(_event_params(event).get("sigma_px"), 1.) * severity) ** 2
                 else:
-                    effective_cloud = min(1.0, effective_cloud + severity)
+                    noise_variance += (3.0 * severity) ** 2
             for event in degradations:
                 fraction = _degradation_fraction(event, t)
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
                 if _event_name(event, "degradation") == "responsivity_decay":
-                    rate_factor *= 1.0 - 0.8 * fraction
+                    response *= 1.0 - fraction
                 else:
-                    effective_pointing += base_cfg.max_pointing_error_deg * fraction
-            cfg = replace(base_cfg, nominal_data_rate_bps=base_cfg.nominal_data_rate_bps * max(0.0, rate_factor))
-            result = compute_payload_sensor(sample_s, effective_pointing, effective_cloud, cfg)
+                    noise_variance += (3.0 * fraction) ** 2
+            # Relative optical transfer at 0.5 cycles/pixel for a Gaussian PSF.
+            # Independent noise powers add to unit reference variance. These
+            # normalized detector metrics do not alter the true pointing/cloud.
+            mtf = math.exp(-.5 * math.pi ** 2 * blur_variance)
+            relative_snr = response / math.sqrt(1.0 + noise_variance)
+            result = compute_payload_sensor(dt, off_axis, effective_cloud, base_cfg)
+            quality = result.quality_score * mtf * relative_snr * live_pixels
             in_view = sensor.in_view(pointing[idx]) if sensor else off_axis <= 180.
-            valid = in_view and result.valid_observation
-            generated_bits = float(result.generated_bits) if valid else 0.0
+            valid = in_view and quality > 0. and quality >= base_cfg.min_quality_score
+            useful_rate = base_cfg.nominal_data_rate_bps * live_pixels * relative_snr * mtf
+            generated_bits = base_cfg.nominal_data_rate_bps * dt * quality if valid else 0.0
             if exposures is not None:
-                new_frames = exposures.advance(sample_s if valid and i else 0.)
+                new_frames = exposures.advance(dt if valid else 0.)
                 cumulative_frames += new_frames
-                generated_bits = new_frames * sensor.bits_per_frame * max(0.0, rate_factor)
-            if i > 0:
-                cumulative += generated_bits
+                # The clock records full frames, not fractional frame sizes.
+                generated_bits = new_frames * sensor.bits_per_frame
+            cumulative += generated_bits
             mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
             row = _row_base(spec, self.target_name, i, t, mode)
             row.update({
-                "payload.sensor.pointing_error_deg": effective_pointing,
+                "payload.sensor.pointing_error_deg": off_axis,
+                "payload.sensor.live_pixel_fraction": live_pixels,
+                "payload.sensor.relative_response": response,
+                "payload.sensor.noise_rms_ratio": math.sqrt(1.0 + noise_variance),
+                "payload.sensor.relative_snr": relative_snr,
+                "payload.sensor.mtf_nyquist": mtf,
                 "payload.sensor.off_axis_deg": off_axis,
                 "payload.sensor.cumulative_frames": cumulative_frames,
                 "payload.sensor.cloud_fraction": effective_cloud,
                 "payload.sensor.target_in_fov": bool(in_view),
                 "payload.sensor.valid_observation": bool(valid),
                 "payload.sensor.generated_bits": generated_bits,
-                "payload.sensor.quality_score": float(result.quality_score),
-                "payload.sensor.effective_data_rate_bps": float(cfg.nominal_data_rate_bps),
+                "payload.sensor.quality_score": quality,
+                "payload.sensor.effective_data_rate_bps": useful_rate,
                 "payload.sensor.cumulative_generated_bits": cumulative,
                 "label.payload_sensor_state": "valid" if valid else "invalid",
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, t, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active or not valid else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1447,9 +1579,11 @@ class CmgAdapter(_BaseComponentAdapter):
                 "adcs.cmg.commanded_gimbal_rate_rad_s": effective_rate,
                 "adcs.cmg.commanded_wheel_torque_nm": effective_torque,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1519,11 +1653,13 @@ class FuelTankAdapter(_BaseComponentAdapter):
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         state = initialize_fuel_tank(config)
+        supplied_kg = leaked_kg = 0.0
 
         def effective_inputs(time_s, requested):
-            effective_flow = requested
+            effective_flow = max(0.0, requested)
             leak_rate = config.leak_rate_kg_s
             pressure_factor = 1.0
+            reading_factor = 1.0
             fault_active = False
             degradation_active = False
             for event in faults:
@@ -1537,44 +1673,82 @@ class FuelTankAdapter(_BaseComponentAdapter):
                     leak_rate += max(0.0, _float(options.get("leak_rate_kg_s"), max(0.001, requested) * (1.0 + 4.0 * severity)))
                 elif name == "outlet_blockage":
                     effective_flow *= min(1.0, max(0.0, _float(options.get("remaining_flow_ratio"), 1.0 - severity)))
-                else:
-                    pressure_factor *= max(0.0, _float(options.get("reading_ratio"), 1.0 - severity))
+                elif name == "pressure_sensor_fault":
+                    reading_factor *= max(0.0, _float(options.get("reading_ratio"), 1.0 - severity))
             for event in degradations:
                 fraction = _degradation_fraction(event, time_s)
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
                 if _event_name(event, "degradation") == "pressure_decay":
-                    pressure_factor *= max(0.05, 1.0 - fraction)
+                    pressure_factor *= 1.0 - fraction
                 else:
                     effective_flow *= max(0.05, 1.0 - fraction)
-            return effective_flow, leak_rate, pressure_factor, fault_active, degradation_active
+            # Fixed orifice, negligible downstream pressure. The requested flow
+            # is calibrated at the nominal pressure for the current fill level.
+            supply = effective_flow * math.sqrt(pressure_factor) if state.pressure_pa > 0.0 else 0.0
+            return effective_flow, supply, leak_rate, pressure_factor, reading_factor, fault_active, degradation_active
+
+        def average_supply(start, stop, requested):
+            # Integrate a changing pressure ratio inside a single window. Stay
+            # inside both ends so a visible final sample adds no extra mass.
+            def flow_at(t):
+                return effective_inputs(t, requested)[1]
+
+            def integrate(a, b, left, center, right, depth):
+                mid = (a + b) / 2
+                first, last = flow_at((a + mid) / 2), flow_at((mid + b) / 2)
+                coarse = (left + 4 * center + right) / 6
+                fine = (left + 4 * first + 2 * center + 4 * last + right) / 12
+                if depth == 0 or abs(fine - coarse) <= 1e-10 * requested:
+                    return fine
+                return (integrate(a, mid, left, first, center, depth - 1)
+                        + integrate(mid, b, center, last, right, depth - 1)) / 2
+
+            left = flow_at(math.nextafter(start, stop))
+            right = flow_at(math.nextafter(stop, start))
+            if left == right:
+                return left
+            return integrate(start, stop, left, flow_at((start + stop) / 2), right, 18)
 
         previous_time = None
         for index, time_s in enumerate(times):
             requested = flow[min(max(index - 1, 0), n_steps - 1)]
             if previous_time is not None:
                 previous = previous_time
-                boundaries = _event_boundaries(faults)
+                boundaries = _event_boundaries((*faults, *degradations))
                 for stop in (*[t for t in boundaries if previous_time < t < time_s], time_s):
-                    outlet, leak, _, _, _ = effective_inputs(previous, requested)
-                    state = step_fuel_tank(state, replace(config, leak_rate_kg_s=leak), outlet, stop - previous)
+                    _, outlet, leak, *_ = effective_inputs((previous + stop) / 2, requested)
+                    if degradations:
+                        outlet = average_supply(previous, stop, requested)
+                    dt = stop - previous
+                    initial = state.propellant_mass_kg
+                    withdrawn = min(max(0.0, initial - residual_kg), outlet * dt)
+                    state = step_fuel_tank(state, replace(config, leak_rate_kg_s=leak), outlet, dt)
+                    supplied_kg += withdrawn
+                    leaked_kg += min(initial - withdrawn, max(0.0, leak) * dt)
                     previous = stop
             previous_time = time_s
-            effective_flow, leak_rate, pressure_factor, fault_active, degradation_active = effective_inputs(time_s, requested)
-            measured_pressure = state.pressure_pa * pressure_factor
+            command, supply, leak_rate, pressure_factor, reading_factor, fault_active, degradation_active = effective_inputs(time_s, requested)
+            true_pressure = state.pressure_pa * pressure_factor
+            measured_pressure = true_pressure * reading_factor
             row = _row_base(spec, self.target_name, index, float(time_s), mode)
             row.update({
                 "propulsion.fuel_tank.propellant_mass_kg": float(state.propellant_mass_kg),
                 "propulsion.fuel_tank.usable_mass_kg": max(0., state.propellant_mass_kg - residual_kg),
                 "propulsion.fuel_tank.pressure_pa": float(measured_pressure),
-                "propulsion.fuel_tank.true_pressure_pa": float(state.pressure_pa),
+                "propulsion.fuel_tank.true_pressure_pa": float(true_pressure),
                 "propulsion.fuel_tank.leak_rate_kg_s": leak_rate,
-                "propulsion.fuel_tank.commanded_mass_flow_kg_s": effective_flow,
+                "propulsion.fuel_tank.commanded_mass_flow_kg_s": command,
+                "propulsion.fuel_tank.supplied_mass_flow_kg_s": supply if state.propellant_mass_kg > residual_kg else 0.0,
+                "propulsion.fuel_tank.cumulative_supplied_mass_kg": supplied_kg,
+                "propulsion.fuel_tank.cumulative_leaked_mass_kg": leaked_kg,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1620,7 +1794,8 @@ class ImuAdapter(_BaseComponentAdapter):
                 accel_scale=config.accel_scale,
             )
             native_rows = []
-            record_times = (t for t in times[1:] if t <= duration_s + 1e-10) if schedule else native.times_s
+            # Native probes only publish completed recording periods.
+            record_times = (t for i, t in enumerate(times) if i and i * sample_s <= duration_s + 1e-10) if schedule else native.times_s
             native_ns = tuple(round(t * 1e9) for t in native.times_s)
             source_index = 0
             measurement_index = None
@@ -1681,7 +1856,7 @@ class ImuAdapter(_BaseComponentAdapter):
         rows = list(self.iter_samples(spec, n_steps, times))
         delivered = rows[-1]["adcs.imu.measurement_valid"]
         gyro_error = math.sqrt(sum((float(rows[-1][f"adcs.imu.gyro_{axis}_rad_s"]) - gyro[i]) ** 2 for i, axis in enumerate("xyz"))) if delivered else None
-        accel_error = math.sqrt(sum((float(rows[-1][f"adcs.imu.accel_{axis}_m_s2"]) - accel[i]) ** 2 for i, axis in enumerate("xyz"))) if delivered else None
+        accel_error = math.sqrt(sum((float(rows[-1][f"adcs.imu.accel_{axis}_m_s2"]) - accel[i]) ** 2 for i, axis in enumerate("xyz"))) if rows[-1]["adcs.imu.measurement_time_s"] is not None else None
         return self._result(spec, rows, {"adcs.imu.gyro_error_norm_rad_s": gyro_error, "adcs.imu.accel_error_norm_m_s2": accel_error})
 
     @staticmethod
@@ -1707,33 +1882,26 @@ class ImuAdapter(_BaseComponentAdapter):
         return gyro, accel, config
 
     def iter_samples(self, spec, n_steps, times):
-        from itertools import count
-
         params = _mapping(spec.get("parameters"))
         period, delay = self._measurement_timing(params)
         if period is None and not delay:
             for row in self._iter_measurements(spec, times):
-                row["adcs.imu.measurement_valid"] = True
                 row["adcs.imu.measurement_time_s"] = row["time_s"]
                 row["adcs.imu.measurement_age_s"] = 0.0
                 yield row
             return
         if period is None:
             period = _mapping(spec.get("simulation")).get("sample_s", 10.0)
-        measurements = self._iter_measurements(spec, (i * period for i in count()))
-        next_measurement = next(measurements)
-        delivered = None
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
-        for index, time_s in enumerate(times):
-            while next_measurement["time_s"] + delay <= time_s + 1e-10:
-                delivered = next_measurement
-                next_measurement = next(measurements)
+        for index, time_s, delivered in deliveries(times, period, delay, lambda ts: self._iter_measurements(spec, ts)):
             if delivered is None:
                 row = _row_base(spec, self.target_name, index, time_s, mode)
-                row.update({"adcs.imu.measurement_valid": False, "label.health_state": "waiting_measurement"})
+                row.update({"adcs.imu.measurement_valid": False, "label.health_state": "waiting_measurement",
+                            "adcs.imu.measurement_time_s": None, "adcs.imu.measurement_age_s": None,
+                            "label.fault_active": False, "label.degradation_active": False,
+                            "event.active_fault_ids": [], "event.active_degradation_ids": []})
             else:
                 row = dict(delivered, time_s=time_s, sample_index=index)
-                row["adcs.imu.measurement_valid"] = True
                 row["adcs.imu.measurement_time_s"] = delivered["time_s"]
                 row["adcs.imu.measurement_age_s"] = max(0.0, time_s - delivered["time_s"])
             yield row
@@ -1745,22 +1913,25 @@ class ImuAdapter(_BaseComponentAdapter):
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
-        import random
-        white_noise = [random.Random(0), random.Random(1)]
-        fault_noise = random.Random(0xB97F4A7C)
-        bias_walk = [random.Random(0x9E3779B9), random.Random(0x85EBCA6B)]
+        period = self._measurement_timing(params)[0] or _mapping(spec.get("simulation")).get("sample_s", 10.)
+        run_seed = seed(spec)
+        white_noise = [Random(run_seed), Random(run_seed ^ 1)]
+        fault_noise = Random(run_seed ^ 0xB97F4A7C)
+        density_noise = Random(run_seed ^ 0xAB25AF37)
+        bias_walk = [Random(run_seed ^ 0x9E3779B9), Random(run_seed ^ 0x85EBCA6B)]
         drift = [[0.0] * 3 for _ in range(2)]
         previous_time = 0.0
         for index, time_s in enumerate(times):
             bias = list(config.gyro_bias_rad_s)
             dropped = set()
             burst = [0.0] * 3
-            fault_active = False
+            fault_ids = []
+            added_density = [0.] * 3
             degradation_active = False
             for event in faults:
                 if not _event_active(event, time_s, include_end=False):
                     continue
-                fault_active = True
+                fault_ids.append(fault_id(event))
                 name = _event_name(event, "fault")
                 severity = _event_severity(event)
                 options = _event_params(event)
@@ -1776,7 +1947,13 @@ class ImuAdapter(_BaseComponentAdapter):
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
-                bias[0] += (0.1 if _event_name(event, "degradation") == "bias_drift" else 0.2) * fraction
+                axis = _sensor_fault_axis(_event_params(event))
+                if _event_name(event, "degradation") == "bias_drift":
+                    bias[axis] += .1 * fraction
+                else:
+                    # One-sided white rate-noise density, averaged over a
+                    # rectangular acquisition window with bandwidth 1/(2T).
+                    added_density[axis] = max(added_density[axis], .2 * fraction)
             effective_config = replace(config, gyro_bias_rad_s=tuple(bias))
             measurement = measure_imu(gyro, accel, effective_config, ImuBiasState())
             row = _row_base(spec, self.target_name, index, time_s, mode)
@@ -1798,16 +1975,24 @@ class ImuAdapter(_BaseComponentAdapter):
                     if noise:
                         value += white_noise[channel].gauss(0, noise)
                     if channel == 0:
-                        value = 0.0 if n in dropped else value + burst[n]
+                        extra_std = added_density[n] / math.sqrt(2. * period)
+                        value += burst[n] + density_noise.gauss(0., extra_std)
+                        row[f"adcs.imu.gyro_{axis}_valid"] = n not in dropped
+                        row[f"adcs.imu.gyro_{axis}_noise_std_rad_s"] = math.hypot(noise, extra_std)
+                        if n in dropped:
+                            value = 0.0
                     if lsb:
                         value = math.trunc(value / lsb) * lsb  # ImuSensor discretizes toward zero.
                     if limit:
                         value = max(-limit, min(limit, value))
                     row[f"adcs.imu.{sensor}_{axis}_{unit}"] = float(value)
-            row["adcs.imu.effective_gyro_bias_x_rad_s"] = 0.0 if 0 in dropped else bias[0] + drift[0][0]
-            row["label.fault_active"] = fault_active
+            row["adcs.imu.effective_gyro_bias_x_rad_s"] = bias[0] + drift[0][0]
+            row["adcs.imu.measurement_valid"] = not dropped
+            row["event.active_fault_ids"] = fault_ids
+            row["label.fault_active"] = bool(fault_ids)
             row["label.degradation_active"] = degradation_active
-            row["label.health_state"] = "fault" if fault_active else ("degraded" if degradation_active else "nominal")
+            row["label.health_state"] = "fault" if fault_ids else ("degraded" if degradation_active else "nominal")
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -1879,7 +2064,7 @@ class MagnetometerAdapter(_BaseComponentAdapter):
                 },
             )
         rows = list(self.iter_samples(spec, n_steps, times))
-        error = math.sqrt(sum((float(rows[-1][f"adcs.magnetometer.field_{axis}_t"]) - field[i]) ** 2 for i, axis in enumerate("xyz")))
+        error = math.sqrt(sum((float(rows[-1][f"adcs.magnetometer.field_{axis}_t"]) - field[i]) ** 2 for i, axis in enumerate("xyz"))) if rows[-1]["adcs.magnetometer.valid"] else None
         return self._result(spec, rows, {"adcs.magnetometer.field_norm_t": rows[-1]["adcs.magnetometer.field_norm_t"], "adcs.magnetometer.error_norm_t": error})
 
     @staticmethod
@@ -1903,21 +2088,21 @@ class MagnetometerAdapter(_BaseComponentAdapter):
         from components.magnetometer.readout import condition_magnetic_field
         params = _mapping(spec.get("parameters"))
         field, config = self._sensor_settings(params)
-        range_t, resolution_t, noise_std_t, generator = self._readout_settings(params)
+        range_t, resolution_t, noise_std_t, generator = self._readout_settings({"noise_seed": seed(spec), **params})
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         for index, time_s in enumerate(times):
             bias = list(config.bias_t)
             scale = list(config.axis_scale)
-            fault_active = False
+            fault_ids = []
             degradation_active = False
             saturation = False
             dropped = set()
             for event in faults:
                 if not _event_active(event, time_s, include_end=False):
                     continue
-                fault_active = True
+                fault_ids.append(fault_id(event))
                 name = _event_name(event, "fault")
                 severity = _event_severity(event)
                 options = _event_params(event)
@@ -1933,10 +2118,11 @@ class MagnetometerAdapter(_BaseComponentAdapter):
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
+                axis = _sensor_fault_axis(_event_params(event))
                 if _event_name(event, "degradation") == "bias_drift":
-                    bias[0] += 2.0e-5 * fraction
+                    bias[axis] += 2.0e-5 * fraction
                 else:
-                    scale[0] *= max(0.0, 1.0 - fraction)
+                    scale[axis] *= max(0.0, 1.0 - fraction)
             effective_config = replace(config, axis_scale=tuple(scale), bias_t=tuple(bias))
             limit = min(range_t, 1.0e-6) if saturation else range_t
             measured = condition_magnetic_field(
@@ -1946,13 +2132,18 @@ class MagnetometerAdapter(_BaseComponentAdapter):
             row = _row_base(spec, self.target_name, index, time_s, mode)
             for axis in dropped:
                 measured[axis] = 0.0
-            for axis, value in zip("xyz", measured):
+            for n, (axis, value) in enumerate(zip("xyz", measured)):
                 row[f"adcs.magnetometer.field_{axis}_t"] = float(value)
+                row[f"adcs.magnetometer.field_{axis}_valid"] = n not in dropped
+                row[f"adcs.magnetometer.field_{axis}_at_limit"] = n not in dropped and abs(value) >= limit
+            row["adcs.magnetometer.valid"] = not dropped
             row["adcs.magnetometer.field_norm_t"] = math.sqrt(sum(float(value) ** 2 for value in measured))
-            row["adcs.magnetometer.effective_bias_x_t"] = 0.0 if 0 in dropped else bias[0]
-            row["label.fault_active"] = fault_active
+            row["adcs.magnetometer.effective_bias_x_t"] = bias[0]
+            row["event.active_fault_ids"] = fault_ids
+            row["label.fault_active"] = bool(fault_ids)
             row["label.degradation_active"] = degradation_active
-            row["label.health_state"] = "fault" if fault_active else ("degraded" if degradation_active else "nominal")
+            row["label.health_state"] = "fault" if fault_ids else ("degraded" if degradation_active else "nominal")
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -2017,7 +2208,26 @@ class PduAdapter(_BaseComponentAdapter):
         faults = sampled_fault_view(spec, _normalized_events(spec, "faults", "fault_type"))
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
-        for index, time_s in enumerate(times):
+        step = integration_step(_mapping(spec.get("simulation")))
+        def boundaries(left, right):
+            return _event_boundaries([*faults, *degradations])
+
+        def recovery_ticks():
+            if recovery is None:
+                for index, t in enumerate(times):
+                    yield index, t, True, False
+                return
+            for index, _, t, sample, commit in ticks(times, step, boundaries):
+                # A branch coming back online can make the next branch eligible.
+                while recovery.ready_since is not None and policy.delay_s > 0:
+                    deadline = recovery.ready_since + policy.delay_s
+                    if deadline >= t - 1e-12:
+                        commit = commit or deadline <= t + 1e-12
+                        break
+                    yield index, deadline, False, True
+                yield index, t, sample, commit
+
+        for index, time_s, sample, commit in recovery_ticks():
             effective_loads = dict(loads)
             disconnected = set()
             stuck_on = set()
@@ -2073,7 +2283,10 @@ class PduAdapter(_BaseComponentAdapter):
                             sum(power for name, power in connected_loads.items() if name != branch and
                                 (name not in recovery.off or name in stuck_on) and name not in result.shed)
                             + connected_loads[branch] <= effective_config.bus_max_w + 1e-9)
-                recovery.update(time_s, tripped, can_restore)
+                if commit:
+                    recovery.update(time_s, tripped, can_restore)
+                if not sample:
+                    continue
                 delivered_power = sum(power for name, power in connected_loads.items()
                                       if (name not in recovery.off or name in stuck_on) and name not in result.shed)
             delivered = float(delivered_power) * delivery_factor
@@ -2088,6 +2301,7 @@ class PduAdapter(_BaseComponentAdapter):
                 **{f"eps.pdu.{branch}_enabled": int(branch in connected_loads and branch not in result.shed and
                                                     (recovery is None or branch not in recovery.off or branch in stuck_on)) for branch in BRANCHES},
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
@@ -2099,6 +2313,7 @@ class PduAdapter(_BaseComponentAdapter):
                 row[f"eps.pdu.{branch}_requested_power_w"] = requested
                 row[f"eps.pdu.{branch}_delivered_power_w"] = admitted * delivery_factor if available else 0.
                 row[f"eps.pdu.{branch}_limited_power_w"] = requested - admitted
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -2111,6 +2326,9 @@ class StarTrackerAdapter(_BaseComponentAdapter):
     modifiers_applied_by_adapter = True
 
     def _validate_parameters(self, params):
+        noise = params.get("star_tracker_noise_std_arcsec", 0.)
+        if type(noise) not in (float, int) or not 0. <= noise <= 3600.:
+            return (ValidationIssue("error", "$.parameters.star_tracker_noise_std_arcsec", "星敏姿态噪声须在 0 至 3600 角秒之间", "range"),)
         exposure = params.get("exposure_time_s")
         period = params.get("frame_period_s")
         if isinstance(exposure, (int, float)) and isinstance(period, (int, float)) and exposure > period:
@@ -2170,7 +2388,7 @@ class StarTrackerAdapter(_BaseComponentAdapter):
                 row["label.health_state"] = "nominal"
                 frames.append(row)
             if timing:
-                record_times = (time_s for time_s in times if time_s <= duration_s + 1e-10)
+                record_times = (t for i, t in enumerate(times) if i * sample_s <= duration_s + 1e-10)
                 native_rows = list(self._record_frames(spec, record_times, iter(frames), timing[2], excluded))
             else:
                 native_rows = frames
@@ -2231,36 +2449,60 @@ class StarTrackerAdapter(_BaseComponentAdapter):
         return limit is not None and separation is not None and separation <= limit
 
     def iter_samples(self, spec, n_steps, times):
-        from itertools import count
-
         params = _mapping(spec.get("parameters"))
         sample_s = _float(_mapping(spec.get("simulation")).get("sample_s"), 10.0)
         timing = self._exposure_timing(params, sample_s)
         if timing is None:
             for row in self._iter_measurements(spec, times):
                 row["adcs.star_tracker.measurement_age_s"] = 0.0
+                row["adcs.star_tracker.measurement_time_s"] = row["time_s"]
                 yield row
             return
         period, exposure, delay = timing
-        frames = self._iter_measurements(spec, (exposure + i * period for i in count()), exposure)
-        yield from self._record_frames(spec, times, frames, delay, self._sun_excluded(params))
+        excluded = self._sun_excluded(params)
+        frames = deliveries(times, period, delay, lambda ts: self._iter_measurements(spec, ts, exposure), exposure)
+        for index, time_s, delivered in frames:
+            yield self._published_frame(spec, index, time_s, delivered, excluded)
 
     def _record_frames(self, spec, times, frames, delay, excluded):
         next_frame = next(frames, None)
         delivered = None
-        mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         for index, time_s in enumerate(times):
             while next_frame is not None and next_frame["time_s"] + delay <= time_s + 1e-10:
                 delivered = next_frame
                 next_frame = next(frames, None)
-            if delivered is None:
-                row = _row_base(spec, self.target_name, index, time_s, mode)
-                row.update({"adcs.star_tracker.valid": False, "adcs.star_tracker.sun_excluded": excluded,
-                            "label.health_state": "waiting_measurement"})
-            else:
-                row = dict(delivered, time_s=time_s, sample_index=index)
-                row["adcs.star_tracker.measurement_age_s"] = None if excluded else max(0.0, time_s - delivered["time_s"])
-            yield row
+            yield self._published_frame(spec, index, time_s, delivered, excluded)
+
+    def _published_frame(self, spec, index, time_s, delivered, excluded):
+        if delivered is None:
+            mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
+            row = _row_base(spec, self.target_name, index, time_s, mode)
+            row.update({"adcs.star_tracker.valid": False, "adcs.star_tracker.sun_excluded": excluded,
+                        "adcs.star_tracker.measurement_time_s": None, "adcs.star_tracker.measurement_age_s": None,
+                        "label.fault_active": False, "label.degradation_active": False,
+                        "event.active_fault_ids": [],
+                        "event.active_degradation_ids": [],
+                        "label.health_state": "waiting_measurement"})
+        else:
+            row = dict(delivered, time_s=time_s, sample_index=index)
+            row["adcs.star_tracker.measurement_time_s"] = delivered["time_s"]
+            row["adcs.star_tracker.measurement_age_s"] = None if excluded else max(0.0, time_s - delivered["time_s"])
+        return row
+
+    @staticmethod
+    def _drift_integral(event, previous, now):
+        """Integrate the clipped linear degradation only over elapsed exposure time."""
+        start, end = _event_window(event)
+        left, right = max(start, previous), min(now, end) if end is not None else now
+        if right <= left:
+            return 0.
+        params = _event_params(event)
+        rate = _float(params.get("rate_per_s"), .01)
+        if rate <= 0 or "loss_fraction" in params or "degradation_fraction" in params:
+            return _degradation_fraction(event, left) * (right - left)
+        maximum = min(1., max(0., _float(params.get("max_fraction"), _event_severity(event))))
+        cap = max(left, min(right, start + maximum / rate))
+        return (cap - left) * _degradation_fraction(event, (left + cap) / 2.) + (right - cap) * maximum
 
     def _iter_measurements(self, spec, times, exposure=0.0):
         from components.star_tracker.builder import StarTrackerState, measure_star_tracker
@@ -2271,47 +2513,68 @@ class StarTrackerAdapter(_BaseComponentAdapter):
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         state = StarTrackerState()
         excluded = self._sun_excluded(params)
+        noise_arcsec = float(params.get("star_tracker_noise_std_arcsec", 0.))
+        generator = Random(seed(spec))
         previous_time = 0.0
         for index, time_s in enumerate(times):
             effective_sigma = list(sigma)
             drift_rate = list(config.drift_rate_mrp_s)
-            forced_invalid = excluded
-            fault_active = False
+            dt = time_s - previous_time
+            blinded = dropped = False
+            fault_ids = []
+            centroid_growth = 0.
             degradation_active = False
             for event in faults:
                 name = _event_name(event, "fault")
-                exposure_start = time_s - exposure if name in {"blinding", "dropout"} and exposure else None
+                # Blinding invalidates an optical exposure. A dropped output
+                # only discards a frame when its acquisition completes.
+                exposure_start = round(time_s - exposure, 12) if name == "blinding" and exposure else None
+                if exposure_start is not None and _event_window(event)[0] >= time_s:
+                    continue
                 if not _event_active(event, time_s, exposure_start, include_end=False):
                     continue
-                fault_active = True
+                fault_ids.append(fault_id(event))
                 severity = _event_severity(event)
-                if name in {"blinding", "dropout"}:
-                    forced_invalid = True
+                if name == "blinding":
+                    blinded = True
+                elif name == "dropout":
+                    dropped = True
                 else:
                     effective_sigma[0] += _float(_event_params(event).get("mrp_offset"), 0.2 * severity)
             for event in degradations:
+                if dt and _event_name(event, "degradation") == "boresight_drift":
+                    drift_rate[0] += .01 * self._drift_integral(event, previous_time, time_s) / dt
                 fraction = _degradation_fraction(event, time_s)
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
                 if _event_name(event, "degradation") == "centroid_noise_growth":
-                    effective_sigma[0] += 0.1 * fraction
-                else:
-                    drift_rate[0] += 0.01 * fraction
+                    centroid_growth = max(centroid_growth, fraction)
             effective_config = replace(config, drift_rate_mrp_s=tuple(drift_rate))
-            measurement = measure_star_tracker(tuple(effective_sigma), effective_config, time_s - previous_time, state)
+            measurement = measure_star_tracker(tuple(effective_sigma), effective_config, dt, state)
             previous_time = time_s
             state = StarTrackerState(measurement.drift_bias_mrp)
-            valid = bool(measurement.valid and not forced_invalid)
+            valid = bool(measurement.valid and not (excluded or blinded or dropped))
+            # For isotropic small-angle noise the MRP Jacobian is a scaled
+            # orthogonal matrix. Use 1 arcsec as reference when the nominal
+            # fixture is noiseless, so an explicit degradation is observable.
+            std_arcsec = noise_arcsec + (noise_arcsec or 1.) * centroid_growth
+            mrp_std = math.radians(std_arcsec / 3600.) * (1. + sum(x*x for x in measurement.sigma_bn)) / 4.
             row = _row_base(spec, self.target_name, index, time_s, mode)
             row["adcs.star_tracker.valid"] = valid
             row["adcs.star_tracker.sun_excluded"] = excluded
+            row["adcs.star_tracker.blinded"] = blinded
+            row["adcs.star_tracker.dropped"] = dropped
+            row["adcs.star_tracker.noise_std_arcsec"] = std_arcsec
             for axis, value in zip("xyz", measurement.sigma_bn):
-                row[f"adcs.star_tracker.sigma_{axis}"] = float(value) if valid else 0.0
+                reading = float(value) + generator.gauss(0., mrp_std)
+                row[f"adcs.star_tracker.sigma_{axis}"] = reading if valid else None
             row["adcs.star_tracker.drift_norm"] = math.sqrt(sum(float(value) ** 2 for value in measurement.drift_bias_mrp))
-            row["label.fault_active"] = fault_active
+            row["event.active_fault_ids"] = fault_ids
+            row["label.fault_active"] = bool(fault_ids)
             row["label.degradation_active"] = degradation_active
-            row["label.health_state"] = "fault" if fault_active else ("degraded" if degradation_active else "nominal")
+            row["label.health_state"] = "fault" if fault_ids else ("degraded" if degradation_active else "nominal")
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -2353,42 +2616,56 @@ class SunSensorAdapter(_BaseComponentAdapter):
         degradations = _normalized_events(spec, "degradations", "degradation_type")
         mode = str(_mapping(spec.get("target")).get("mode") or "nominal")
         for index, time_s in enumerate(times):
-            effective_shadow = shadow
-            effective_sun = list(sun)
-            fault_active = False
+            cell_response = transmission = sensitivity = 1.
+            bias_rad = 0.
+            false_eclipse = False
+            fault_ids = []
             degradation_active = False
             for event in faults:
                 if not _event_active(event, time_s, include_end=False):
                     continue
-                fault_active = True
+                fault_ids.append(fault_id(event))
                 name = _event_name(event, "fault")
                 severity = _event_severity(event)
                 options = _event_params(event)
                 if name == "false_eclipse":
-                    effective_shadow = 0.0
+                    false_eclipse = True
                 elif name == "cell_failure":
-                    effective_shadow *= 1.0 - min(1.0, max(0.0, _float(options.get("loss_fraction"), severity)))
+                    cell_response *= 1.0 - min(1.0, max(0.0, _float(options.get("loss_fraction"), severity)))
                 else:
-                    effective_shadow *= min(1.0, max(0.0, _float(options.get("transmission_ratio"), 1.0 - 0.8 * severity)))
+                    transmission *= min(1.0, max(0.0, _float(options.get("transmission_ratio"), 1.0 - 0.8 * severity)))
             for event in degradations:
                 fraction = _degradation_fraction(event, time_s)
                 if fraction <= 0.0:
                     continue
                 degradation_active = True
                 if _event_name(event, "degradation") == "sensitivity_decay":
-                    effective_shadow *= max(0.0, 1.0 - fraction)
+                    sensitivity *= max(0.0, 1.0 - fraction)
                 else:
-                    effective_sun[1] += 0.5 * fraction
-            measurement = measure_sun_sensor(tuple(effective_sun), effective_shadow, config)
+                    bias_rad += .5 * fraction
+            effective_shadow = 0. if false_eclipse else shadow * cell_response * transmission * sensitivity
+            measurement = measure_sun_sensor(sun, effective_shadow, config)
+            # Readout bias rotates the reported direction about the sensor Z
+            # axis. It cannot illuminate a dark sensor or affect the true FOV.
+            x, y, z = measurement.sun_direction_b
+            c, s = math.cos(bias_rad), math.sin(bias_rad)
+            direction = (c*x - s*y, s*x + c*y, z)
             row = _row_base(spec, self.target_name, index, time_s, mode)
             row["adcs.sun_sensor.valid"] = bool(measurement.valid)
             row["adcs.sun_sensor.intensity"] = float(measurement.intensity)
             row["adcs.sun_sensor.effective_shadow_factor"] = float(effective_shadow)
-            for axis, value in zip("xyz", measurement.sun_direction_b):
+            row["adcs.sun_sensor.false_eclipse"] = false_eclipse
+            row["adcs.sun_sensor.cell_response"] = cell_response
+            row["adcs.sun_sensor.transmission_ratio"] = transmission
+            row["adcs.sun_sensor.sensitivity"] = sensitivity
+            row["adcs.sun_sensor.bias_rad"] = bias_rad
+            for axis, value in zip("xyz", direction):
                 row[f"adcs.sun_sensor.direction_{axis}"] = float(value)
-            row["label.fault_active"] = fault_active
+            row["event.active_fault_ids"] = fault_ids
+            row["label.fault_active"] = bool(fault_ids)
             row["label.degradation_active"] = degradation_active
-            row["label.health_state"] = "fault" if fault_active else ("degraded" if degradation_active else "nominal")
+            row["label.health_state"] = "fault" if fault_ids else ("degraded" if degradation_active else "nominal")
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 
@@ -2574,12 +2851,14 @@ class ThrusterAdapter(_BaseComponentAdapter):
                 "propulsion.thruster.cumulative_impulse_ns": cumulative_impulse,
                 "propulsion.thruster.cumulative_propellant_kg": cumulative_propellant,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": applied_fault_ids(faults, time_s, _event_active),
                 "label.degradation_active": degradation_active,
                 "label.health_state": "fault" if fault_active else ("degraded" if degradation_active else "nominal"),
             })
             if transient is not None or faults:
                 row["propulsion.thruster.actual_thrust_n"] = actual_thrust
                 row["propulsion.thruster.interval_mean_thrust_n"] = average_thrust
+            row["event.active_degradation_ids"] = applied_degradation_ids(degradations, row["time_s"], _degradation_fraction)
             yield row
 
 

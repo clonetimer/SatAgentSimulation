@@ -194,12 +194,12 @@ def apply_solar_panel_faults(solar_config, fault_specs: list[FaultSpec]) -> obje
         name = _fault_name(spec)
         mag = min(1.0, _mag(spec))
         updates = {}
-        if name in {"Failure", "DeploymentFailure"} and hasattr(cfg, "max_power_w"):
-            updates["max_power_w"] = 0.0
-        if name in {"Degradation", "CellDegradation", "CellFailure", "Shadowing"} and hasattr(cfg, "max_power_w"):
-            updates["max_power_w"] = _loss_scalar(cfg.max_power_w, mag)
         if hasattr(cfg, "efficiency") and name in {"Degradation", "CellDegradation"}:
             updates["efficiency"] = _loss_scalar(cfg.efficiency, mag)
+        elif hasattr(cfg, "max_power_w") and name in {
+            "Failure", "DeploymentFailure", "CellFailure", "Shadowing", "Degradation", "CellDegradation",
+        }:
+            updates["max_power_w"] = _loss_scalar(cfg.max_power_w, mag)
         cfg = _safe_replace_fault(cfg, **updates)
     return cfg
 

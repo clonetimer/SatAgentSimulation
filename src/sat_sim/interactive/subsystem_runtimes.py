@@ -1,24 +1,65 @@
-"""Persistent runtimes for the focused EPS and Comm/Data main capabilities."""
+"""Persistent runtimes for native EPS, Comm/Data and propulsion models."""
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import replace
+from math import isfinite
 from typing import Any
+
+from subsystems.native_degradation import degradation_fields_at
+from subsystems.runtime_injection import AppliedFaultHistory
 
 from .models import Telecommand
 
 
-class NativeFaultSchedule:
-    def __init__(self, specs=()):
+class NativeFaultSchedule(AppliedFaultHistory):
+    def __init__(self, specs=(), degradation_specs=()):
+        super().__init__(specs)
         self.specs = specs
-        self.active = {}
-        self.records = deque()
+        self.degradation_specs = degradation_specs
         self.temporary = None
-        self.event_ids = {row["event_name"]: row.get("fault_event_id") for row in specs}
 
     def attach(self, context):
+        from subsystems.runtime_injection import attach_degradation_runtime_events, prepare_frame_degradations
+
         if self.specs:
             self._register(context, self.specs)
+        if self.degradation_specs:
+            names = attach_degradation_runtime_events(context, self.degradation_specs)
+            if not names or context.base_parameters["unsupported_degradation_update_specs"]:
+                raise ValueError("当前分系统配置不支持所选退化")
+        # The task graph must be fixed before Basilisk initializes the runtime.
+        prepare_frame_degradations(context)
+
+    def inject_event(self, context, runtime, event, kind, effect, compile_degradation):
+        from subsystems.runtime_injection import partition_direct_runtime_specs_with_scope
+
+        if context is None:
+            raise ValueError("分系统尚未启动")
+        event_id = event.get("id")
+        start, end = event.get("start_s"), event.get("end_s")
+        config = runtime.config
+        if (not isinstance(event_id, str) or not event_id or kind not in ("fault", "degradation")
+                or any(type(t) not in (float, int) or not isfinite(t) for t in (start, end))
+                or start < runtime.current_time_s - 1e-9 or end <= start
+                or (not runtime.continuous and end > config.duration_s + 1e-9)):
+            raise ValueError("请检查临时事件的编号、类型和起止时刻")
+        units = context.modules.get("thruster_effects")
+        if (any(s["degradation_event_id"] == event_id for s in self.degradation_specs)
+                or (units and any(e.event_id == event_id for e in units.events))):
+            raise ValueError("临时事件编号已存在")
+        if units is not None and event.get("effect") != effect:
+            return units.inject(event, kind)
+        if kind != "degradation" or event.get("effect") != effect:
+            raise ValueError("当前分系统不支持所选退化")
+        if getattr(runtime, "_fault_active", False):
+            raise ValueError("当前有持续故障")
+        specs = tuple({**spec, "event_name": event_id + "." + spec["event_name"]}
+                      for spec in compile_degradation([event], config.step_s))
+        supported, unsupported, _ = partition_direct_runtime_specs_with_scope(context, specs)
+        if unsupported or not supported:
+            raise ValueError("当前分系统配置不支持所选退化")
+        context.base_parameters["degradation_model"].add(supported)
+        self.degradation_specs = (*self.degradation_specs, *supported)
 
     @staticmethod
     def _register(context, specs):
@@ -55,30 +96,35 @@ class NativeFaultSchedule:
         self.temporary = (prefix, end_s, names)
 
     def start_batch(self, context):
-        if self.specs or self.temporary:
+        if context.base_parameters.get("runtime_injection_records"):
             records = context.base_parameters.get("runtime_injection_records", [])
-            self.records.extend(records)
+            for record in records:
+                if record.event_name in self.event_ids:
+                    self.records.append(record)
+                elif not record.applied_to_basilisk:
+                    raise RuntimeError(f"分系统退化未生效: {record.event_name}")
             records.clear()
 
     def fields_at(self, time_s, legacy_active=False):
-        # Basilisk checks timed events after recording the frame at the same time.
-        while self.records and self.records[0].time_s < time_s - 1e-9:
-            event = self.records.popleft()
-            key = (event.scenario, event.component, event.target_id)
-            if not event.applied_to_basilisk:
-                raise RuntimeError(f"分系统故障未生效: {event.event_name}")
-            if event.phase == "start":
-                self.active[key] = event.event_name
-            else:
-                self.active.pop(key, None)
+        fault_ids = self.ids_at(time_s)
+        fault_active = bool(fault_ids) or legacy_active
+        degradation = degradation_fields_at(self.degradation_specs, time_s)
         return {
-            "label.fault_active": bool(self.active) or legacy_active,
-            "event.active_fault_ids": list(dict.fromkeys(
-                event_id for name in self.active.values() if (event_id := self.event_ids.get(name))
-            )),
+            "label.fault_active": fault_active,
+            **degradation,
+            "event.active_fault_ids": fault_ids,
+            "label.health_state": "fault" if fault_active else ("degraded" if degradation["label.degradation_active"] else "nominal"),
         }
 
     def retire(self, context, stop_time_s):
+        if self.degradation_specs:
+            self.degradation_specs = tuple(
+                s for s in self.degradation_specs if s["end_s"] is None or stop_time_s <= s["end_s"] + 1e-9
+            )
+        units = context.modules.get("thruster_effects")
+        if units is not None and units.events:
+            units.events = tuple(e for e in units.events if e.end_s is None or stop_time_s <= e.end_s + 1e-9)
+            units.seen.intersection_update(e.event_id for e in units.events)
         if self.temporary is None or stop_time_s <= self.temporary[1] + 1e-9:
             return
         prefix, _, names = self.temporary
@@ -102,10 +148,10 @@ class NativeFaultSchedule:
 class EpsPersistentRuntime:
     capability_id = "subsystem.eps.unified_native.v1"
 
-    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=()) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=(), degradation_specs=()) -> None:
         self.config = config
         self.continuous = continuous
-        self._faults = NativeFaultSchedule(fault_specs)
+        self._faults = NativeFaultSchedule(fault_specs, degradation_specs)
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -131,21 +177,9 @@ class EpsPersistentRuntime:
 
     @staticmethod
     def _public(row: Any) -> dict[str, Any]:
-        return {
-            "time_s": row.time_s,
-            "eps.battery_storage_j": row.battery_storage_j,
-            "eps.battery_capacity_j": row.battery_capacity_j,
-            "eps.battery_soc": row.battery_soc,
-            "eps.solar_power_w": row.solar_power_w,
-            "eps.bus_load_w": row.bus_load_w,
-            "eps.payload_load_enabled_w": row.payload_load_enabled_w,
-            "eps.adcs_load_enabled_w": row.adcs_load_enabled_w,
-            "eps.comm_load_enabled_w": row.comm_load_enabled_w,
-            "eps.heater_load_enabled_w": row.heater_load_enabled_w,
-            "eps.net_power_w": row.net_power_w,
-            "eps.load_shed_active": row.load_shed_active,
-            "eps.shed_reason": row.shed_reason,
-        }
+        from subsystems.eps.runner import _eps_public_row
+
+        return _eps_public_row(row)
 
     def advance_to(self, stop_time_s: float) -> tuple[dict[str, Any], ...]:
         if self._ctx is None or self._closed:
@@ -171,7 +205,16 @@ class EpsPersistentRuntime:
         self._time_s = stop_time_s
         return self._pending_delta
 
+    def inject_event(self, event, kind):
+        from sat_sim.adapters.subsystem_eps_unified_native import eps_degradation_specs
+
+        self._faults.inject_event(self._ctx, self, event, kind, "energy_margin_degradation", eps_degradation_specs)
+
     def apply_command(self, command: Telecommand) -> None:
+        if command.operation == "session.event.inject":
+            from .event_commands import apply_runtime_event
+
+            return apply_runtime_event(self, command)
         if self._ctx is None or self._closed:
             raise RuntimeError("EPS runtime is not active")
         params = command.parameters
@@ -191,10 +234,12 @@ class EpsPersistentRuntime:
             else:
                 pdu.config = replace(pdu.config, payload_min_soc=0.0, comm_min_soc=0.0, heater_min_soc=0.0, adcs_min_soc=0.0)
         elif command.operation == "eps.temporary.fault.inject":
-            from sat_sim.adapters.subsystem_eps_unified_native import eps_fault_specs
+            from sat_sim.adapters.subsystem_eps_unified_native import eps_fault_specs, validate_eps_branch_trip
 
             if self._fault_active:
                 raise ValueError("当前有持续故障")
+            if params.get("effect") == "eps_branch_trip":
+                validate_eps_branch_trip(params, self.config)
             self._faults.inject(self._ctx, command, self._time_s, self.config, self.continuous, eps_fault_specs)
         elif command.operation == "eps.fault.inject":
             if self._faults.temporary:
@@ -204,9 +249,13 @@ class EpsPersistentRuntime:
                 self._ctx.modules["battery"].storageCapacity = float(self.config.battery_capacity_wh) * 3600.0 * (1.0 - severity)
             elif params["fault_id"] == "solar_array_degradation":
                 solar = self._ctx.modules["solar_power_node"]
-                if not hasattr(solar, "nodePowerOut"):
-                    raise ValueError("dynamic solar degradation requires the focused deterministic solar node")
-                solar.nodePowerOut = float(self.config.solar_power_w) * (1.0 - severity)
+                # SimpleSolarPanel recomputes nodePowerOut at each step.
+                if hasattr(solar, "panelEfficiency"):
+                    solar.panelEfficiency = float(self.config.solar_efficiency) * (1.0 - severity)
+                elif hasattr(solar, "nodePowerOut"):
+                    solar.nodePowerOut = abs(float(self.config.solar_power_w)) * (1.0 - severity) if self.config.solar_panel_enabled else 0.0
+                else:
+                    raise ValueError("当前太阳电池阵模型不支持功率退化")
             self._fault_active = True
         else:
             raise ValueError(f"operation has no EPS runtime adapter: {command.operation}")
@@ -230,10 +279,10 @@ class EpsPersistentRuntime:
 class CommDataPersistentRuntime:
     capability_id = "subsystem.comm_data.unified_native.v1"
 
-    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=()) -> None:
+    def __init__(self, config: Any, *, continuous: bool = False, fault_specs=(), degradation_specs=()) -> None:
         self.config = config
         self.continuous = continuous
-        self._faults = NativeFaultSchedule(fault_specs)
+        self._faults = NativeFaultSchedule(fault_specs, degradation_specs)
         self._ctx: Any = None
         self._macros: Any = None
         self._time_s = 0.0
@@ -301,7 +350,16 @@ class CommDataPersistentRuntime:
         self._time_s = stop_time_s
         return self._pending_delta
 
+    def inject_event(self, event, kind):
+        from sat_sim.adapters.subsystem_comm_data_unified_native import comm_data_degradation_specs
+
+        self._faults.inject_event(self._ctx, self, event, kind, "transmitter_rate_degradation", comm_data_degradation_specs)
+
     def apply_command(self, command: Telecommand) -> None:
+        if command.operation == "session.event.inject":
+            from .event_commands import apply_runtime_event
+
+            return apply_runtime_event(self, command)
         if self._ctx is None or self._closed:
             raise RuntimeError("Comm/Data runtime is not active")
         params = command.parameters
@@ -368,28 +426,34 @@ class CommDataPersistentRuntime:
 class PropulsionPersistentRuntime:
     capability_id = "subsystem.propulsion.unified_native.v1"
 
-    def __init__(self, spec, continuous, fault_specs=()):
-        from sat_sim.adapters.subsystem_propulsion_unified_native import PropulsionUnifiedNativeAdapter, propulsion_config
+    def __init__(self, spec, continuous, fault_specs=(), degradation_specs=()):
+        from sat_sim.adapters.subsystem_propulsion_unified_native import (
+            PropulsionUnifiedNativeAdapter, propulsion_config, propulsion_unit_events,
+        )
 
         issues = PropulsionUnifiedNativeAdapter().validate(spec)
         if issues:
             raise ValueError(", ".join(issue.message for issue in issues))
         self.config = propulsion_config(spec)
+        self.unit_events = propulsion_unit_events(spec)
         self.continuous = continuous
         self.current_time_s = 0.
         self.ctx = None
         self.pending = ()
-        self._faults = NativeFaultSchedule(fault_specs)
+        self._faults = NativeFaultSchedule(fault_specs, degradation_specs)
 
     def prepare(self):
+        from sat_sim.bsk_engine.installed_thrusters import attach_thruster_effects
         from subsystems.propulsion.builder import build_propulsion_basilisk_sim
 
         self.ctx = build_propulsion_basilisk_sim(native_config=self.config)
+        attach_thruster_effects(self.ctx, self.unit_events)
         self._faults.attach(self.ctx)
         self.ctx.simulation.InitializeSimulation()
 
     def advance_to(self, stop_time_s):
         from Basilisk.utilities import macros
+        from sat_sim.bsk_engine.installed_thrusters import thruster_event_fields
         from subsystems.propulsion.runner import propulsion_recorder_rows
 
         if self.ctx is None or stop_time_s <= self.current_time_s or (not self.continuous and stop_time_s > self.config.duration_s):
@@ -397,11 +461,18 @@ class PropulsionPersistentRuntime:
         self.ctx.simulation.ConfigureStopTime(macros.sec2nano(stop_time_s))
         self.ctx.simulation.ExecuteSimulation()
         self._faults.start_batch(self.ctx)
+        events = self.ctx.modules["thruster_effects"].events
+        forces = [self.ctx.recorders[f"thruster_{i}"].thrustForce for i in range(self.config.thruster_count)]
+        ratings = [self.ctx.recorders[f"thruster_{i}"].maxThrust for i in range(self.config.thruster_count)]
+        nominal = self.config.installed_geometry.thrust_n
         self.pending = tuple({
             "time_s": row.time_s,
             **{"propulsion." + key: value for key, value in vars(row).items() if key != "time_s"},
-            **self._faults.fields_at(row.time_s),
-        } for row in propulsion_recorder_rows(self.ctx))
+            **{f"propulsion.thrust_force_n_{i}": float(series[index]) for i, series in enumerate(forces)},
+            **{f"propulsion.thruster_available_ratio_{i}": float(series[index]) / nominal[i]
+               if nominal[i] else 0.0 for i, series in enumerate(ratings)},
+            **thruster_event_fields(events, row.time_s, self._faults.fields_at(row.time_s)),
+        } for index, row in enumerate(propulsion_recorder_rows(self.ctx)))
         self._faults.retire(self.ctx, stop_time_s)
         for rec in self.ctx.recorders.values():
             rec.clear()
@@ -412,7 +483,16 @@ class PropulsionPersistentRuntime:
         rows, self.pending = self.pending, ()
         return rows
 
+    def inject_event(self, event, kind):
+        from sat_sim.adapters.subsystem_propulsion_unified_native import propulsion_degradation_specs
+
+        self._faults.inject_event(self.ctx, self, event, kind, "performance_degradation", propulsion_degradation_specs)
+
     def apply_command(self, command):
+        if command.operation == "session.event.inject":
+            from .event_commands import apply_runtime_event
+
+            return apply_runtime_event(self, command)
         if command.operation != "propulsion.temporary.fault.inject":
             raise ValueError("推进分系统仅支持临时故障指令")
         from sat_sim.adapters.subsystem_propulsion_unified_native import propulsion_fault_specs

@@ -142,6 +142,12 @@ if basilisk_available():
             self.shed_order_override = False
             # Runtime event target: a protected payload PDU channel is enabled by default.
             self.channel_enabled = 1.0
+            # The original gate is the payload channel. Other channels have
+            # independent gates so a trip never changes the commanded request.
+            self.adcs_channel_enabled = 1.0
+            self.comm_channel_enabled = 1.0
+            self.heater_channel_enabled = 1.0
+            self.events = ()
             self.batteryStatusInMsg = _messaging.PowerStorageStatusMsgReader()
             self.payloadRequestInMsg = _messaging.DeviceCmdMsgReader()
             self.adcsRequestInMsg = _messaging.DeviceCmdMsgReader()
@@ -259,31 +265,29 @@ if basilisk_available():
             comm_req = self._requested(self.commRequestInMsg)
             heater_req = self._requested(self.heaterRequestInMsg)
 
-            payload_channel_enabled = float(getattr(self, "channel_enabled", 1.0)) >= 0.5
-            payload_enabled = payload_req and soc >= self.payload_min_soc and payload_channel_enabled
-            comm_enabled = comm_req and soc >= self.comm_min_soc
-            heater_enabled = heater_req and soc >= self.heater_min_soc
-            adcs_enabled = adcs_req and soc >= self.adcs_min_soc
-
+            requested = dict(payload=payload_req, comm=comm_req, heater=heater_req, adcs=adcs_req)
+            channels = dict(payload=self.channel_enabled, comm=self.comm_channel_enabled,
+                            heater=self.heater_channel_enabled, adcs=self.adcs_channel_enabled)
+            now_s = float(CurrentSimNanos) * macros.NANO2SEC
+            for event in self.events:
+                if event.effect == "eps_branch_trip" and event.active_at(now_s):
+                    channels[event.parameters["branch"]] = 0.0
+            permitted = {}
             shed_reasons = []
-            if payload_req and not payload_channel_enabled:
-                shed_reasons.append("payload_channel_trip")
-            elif payload_req and not payload_enabled:
-                shed_reasons.append("payload_low_soc")
-            if comm_req and not comm_enabled:
-                shed_reasons.append("comm_low_soc")
-            if heater_req and not heater_enabled:
-                shed_reasons.append("heater_low_soc")
-            if adcs_req and not adcs_enabled:
-                shed_reasons.append("adcs_low_soc")
+            for branch, active in requested.items():
+                connected = float(channels[branch]) >= 0.5
+                permitted[branch] = active and connected and soc >= getattr(self, branch + "_min_soc")
+                if not connected:
+                    shed_reasons.append(branch + "_channel_trip")
+                elif active and not permitted[branch]:
+                    shed_reasons.append(branch + "_low_soc")
             if soc < self.config.recovery_soc and shed_reasons:
                 shed_reasons.append("charge_recovery_required")
             if self.recovery is not None:
-                requested = dict(payload=payload_req, comm=comm_req, heater=heater_req, adcs=adcs_req)
-                permitted = dict(payload=payload_enabled, comm=comm_enabled, heater=heater_enabled, adcs=adcs_enabled)
-                tripped = [branch for branch, active in requested.items() if active and not permitted[branch]]
+                tripped = [branch for branch, active in requested.items()
+                           if not permitted[branch] and (active or channels[branch] < 0.5)]
                 self.recovery.update(
-                    float(CurrentSimNanos) * macros.NANO2SEC, tripped,
+                    now_s, tripped,
                     lambda branch: soc >= self.config.recovery_soc and permitted[branch],
                 )
                 for branch in self.recovery.policy.order:
@@ -292,9 +296,9 @@ if basilisk_available():
                     if permitted[branch]:
                         shed_reasons.append(branch + "_waiting_recovery")
                     permitted[branch] = False
-                payload_enabled, comm_enabled, heater_enabled, adcs_enabled = (
-                    permitted[branch] for branch in ("payload", "comm", "heater", "adcs")
-                )
+            payload_enabled, comm_enabled, heater_enabled, adcs_enabled = (
+                permitted[branch] for branch in ("payload", "comm", "heater", "adcs")
+            )
             reason = "none" if not shed_reasons else "|".join(shed_reasons)
 
             self._write_status(self.payloadStatusOutMsg, payload_enabled, CurrentSimNanos, self.moduleID)
@@ -305,7 +309,7 @@ if basilisk_available():
                 time_s=float(CurrentSimNanos) * macros.NANO2SEC,
                 soc=soc,
                 payload_requested=payload_req,
-                payload_channel_enabled=payload_channel_enabled,
+                payload_channel_enabled=float(channels["payload"]) >= 0.5,
                 adcs_requested=adcs_req,
                 comm_requested=comm_req,
                 heater_requested=heater_req,

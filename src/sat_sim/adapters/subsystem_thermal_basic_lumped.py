@@ -12,7 +12,8 @@ import math
 from typing import Any, Mapping, Sequence
 
 from sat_sim.adapter_base import SimulationResult
-from sat_sim.adapter_effects import sampled_fault_view, effect_parameter, runtime_effects
+from sat_sim.adapter_effects import sampled_degradation_view, sampled_fault_view, effect_parameter, runtime_effects
+from sat_sim.adapters._thermal_clock import integration_step, output_times, ticks
 from sat_sim.task_validator import ValidationIssue
 
 
@@ -43,7 +44,11 @@ class ThermalBasicLumpedAdapter:
                 issues.append(ValidationIssue("error", f"$.simulation.{key}", "must be a positive number", "range"))
         if isinstance(sim.get("duration_s"), (int, float)) and isinstance(sim.get("sample_s"), (int, float)):
             if float(sim["sample_s"]) > float(sim["duration_s"]):
-                issues.append(ValidationIssue("warning", "$.simulation.sample_s", "sample_s is larger than duration_s; trace will contain one sample", "range"))
+                issues.append(ValidationIssue("warning", "$.simulation.sample_s", "记录间隔超过仿真时长，将仅记录初始帧和结束帧", "range"))
+        try:
+            integration_step(sim)
+        except ValueError as exc:
+            issues.append(ValidationIssue("error", "$.simulation.solver.step_s", str(exc), "range"))
 
         params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
         from components.radiator.surface import installed_surface
@@ -94,13 +99,10 @@ class ThermalBasicLumpedAdapter:
         for i, effect in enumerate(runtime_effects(spec, "degradation")):
             if effect.effect_id != "radiator_degradation_factor":
                 issues.append(ValidationIssue("error", f"$.modifiers.degradations[{i}]", f"unsupported thermal degradation effect {effect.effect_id!r}", "capability_degradation"))
-            if effect.onset_time_s > 0.0:
-                issues.append(ValidationIssue(
-                    "error",
-                    f"$.modifiers.degradations[{i}].onset_time_s",
-                    "subsystem.thermal.basic_lumped.v1 degradation is a build-time effect and must start at 0 s",
-                    "capability_degradation_timing",
-                ))
+            factor = effect_parameter(effect, "factor", "degradation_factor", default=0.8)
+            if not 0 <= factor <= 1:
+                issues.append(ValidationIssue("error", f"$.modifiers.degradations[{i}].parameters.factor",
+                                              "散热性能系数须在 0 至 1 之间", "range"))
         for i, effect in enumerate(runtime_effects(spec, "fault")):
             if effect.effect_id != "heating_or_rejection_failure":
                 issues.append(ValidationIssue("error", f"$.modifiers.faults[{i}]", f"unsupported thermal fault effect {effect.effect_id!r}", "capability_fault"))
@@ -118,14 +120,14 @@ class ThermalBasicLumpedAdapter:
         task_id = str(spec.get("task_id", "thermal_basic_lumped_task"))
         case_id = str(metadata.get("case_id", "case_000"))
 
-        count = max(1, int(math.floor(duration_s / sample_s)) + 1)
-        rows = list(self.iter_samples(spec, count, (i * sample_s for i in range(count))))
+        times = output_times(duration_s, sample_s)
+        rows = list(self.iter_samples(spec, len(times) - 1, times))
         bus = [r["thermal.node.bus_temp_c"] for r in rows]
         battery = [r["thermal.node.battery_temp_c"] for r in rows]
         bus_min_seen, bus_max_seen = min(bus), max(bus)
         batt_min_seen, batt_max_seen = min(battery), max(battery)
-        heater_energy_wh = sum(r["thermal.heater.power_w"] * sample_s / 3600 for r in rows[:-1])
-        radiator_energy_wh = sum(r["thermal.radiator.heat_reject_w"] * sample_s / 3600 for r in rows[:-1])
+        heater_energy_wh = rows[-1]["thermal.heater.energy_wh"]
+        radiator_energy_wh = rows[-1]["thermal.radiator.energy_wh"]
         max_radiator_w = max(r["thermal.radiator.heat_reject_w"] for r in rows)
         hot_count = sum(r["label.thermal_hot_flag"] for r in rows)
         cold_count = sum(r["label.thermal_cold_flag"] for r in rows)
@@ -189,12 +191,12 @@ class ThermalBasicLumpedAdapter:
         params = spec.get("parameters") if isinstance(spec.get("parameters"), Mapping) else {}
         metadata = spec.get("metadata") if isinstance(spec.get("metadata"), Mapping) else {}
 
-        sample_s = float(sim.get("sample_s", 60.0))
+        step = integration_step(sim)
         task_id = str(spec.get("task_id", "thermal_basic_lumped_task"))
         case_id = str(metadata.get("case_id", "case_000"))
 
-        bus_temp_c = float(params.get("initial_bus_temp_c", 20.0))
-        battery_temp_c = float(params.get("initial_battery_temp_c", 18.0))
+        bus_at_start = float(params.get("initial_bus_temp_c", 20.0))
+        battery_at_start = float(params.get("initial_battery_temp_c", 18.0))
         bus_capacity = float(params.get("bus_thermal_capacity_j_k", 18000.0))
         battery_capacity = float(params.get("battery_thermal_capacity_j_k", 9000.0))
         internal_power_default = float(params.get("internal_power_w", 28.0))
@@ -207,11 +209,8 @@ class ThermalBasicLumpedAdapter:
 
         radiator_surface = installed_surface(params)
         emissivity = float(params.get("radiator_emissivity", 0.82))
-        radiator_deg = float(params.get("radiator_degradation_factor", 1.0))
-        for effect in runtime_effects(spec, "degradation"):
-            if effect.effect_id == "radiator_degradation_factor":
-                radiator_deg = effect_parameter(effect, "factor", "degradation_factor", default=0.8)
-        radiator_deg = max(0.0, min(1.0, radiator_deg))
+        base_radiator_deg = float(params.get("radiator_degradation_factor", 1.0))
+        degradations = sampled_degradation_view(spec, runtime_effects(spec, "degradation"), parsed=True)
         faults = sampled_fault_view(spec, runtime_effects(spec, "fault"), parsed=True)
         conductance = float(params.get("thermal_conductance_bus_battery_w_k", 0.45))
         from subsystems.thermal.installed_routing import heat_destinations
@@ -224,7 +223,7 @@ class ThermalBasicLumpedAdapter:
         heater_initial = params.get("heater_initial_on")
         heater_sensor = params.get("heater_sensor_node", "bus")
         heater_target = params.get("heater_target_node", "bus")
-        thermostat_on = False
+        thermostat_at_start = False
         use_hysteresis = heater_initial is not None or "heater_deadband_k" in params or "heater_sensor_node" in params
         bus_min = float(params.get("bus_min_temp_c", -10.0))
         bus_max = float(params.get("bus_max_temp_c", 45.0))
@@ -237,23 +236,50 @@ class ThermalBasicLumpedAdapter:
         eclipse_duration = max(0.0, float(params.get("eclipse_duration_s", 0.0)))
         eclipse_period = max(1.0, float(params.get("eclipse_period_s", 5400.0)))
 
-        for i, time_s in enumerate(times):
+        def boundaries(left, right):
+            for effect in (*faults, *degradations):
+                yield effect.onset_time_s
+                if effect.end_time_s is not None:
+                    yield effect.end_time_s
+            if not shadow_profile and 0. < eclipse_duration < eclipse_period:
+                for origin in (eclipse_start, eclipse_start + eclipse_duration):
+                    first = math.ceil((left - origin) / eclipse_period)
+                    last = math.floor((right - origin) / eclipse_period + 1e-12)
+                    for k in range(first, last + 1):
+                        yield origin + k * eclipse_period
+
+        def input_changes(i):
+            return any(0 < i < len(p) and p[i] != p[i-1] for p in (shadow_profile, internal_power_profile))
+
+        def heat_flow(time_s, i, bus_temp_c, battery_temp_c, thermostat_on, *, integrating=False):
             shadow_factor = self._profile_value(shadow_profile, i, shadow_factor_default)
             if not shadow_profile and eclipse_duration > 0.0:
-                phase = (time_s - eclipse_start) % eclipse_period
+                phase = round((time_s - eclipse_start) % eclipse_period, 12) % eclipse_period
                 if 0.0 <= phase < eclipse_duration:
                     shadow_factor = 0.0
             shadow_factor = max(0.0, min(1.0, float(shadow_factor)))
             internal_power = max(0.0, self._profile_value(internal_power_profile, i, internal_power_default))
             solar_input = max(0.0, solar_heat_w * shadow_factor)
-            fault_active = any(
-                effect.onset_time_s <= time_s
-                and (effect.end_time_s is None or time_s < effect.end_time_s)
-                for effect in faults
-            )
+            fault_ids = [
+                effect.event_id or effect.effect_id for effect in faults
+                if effect.onset_time_s <= time_s
+                and (effect.end_time_s is None or time_s < round(effect.end_time_s, 12))
+            ]
+            fault_active = bool(fault_ids)
+            # An end frame still reports the event. Its right-hand derivative
+            # must already use the restored coefficient.
+            radiator_deg = base_radiator_deg
+            active_degradation_ids = []
+            for effect in degradations:
+                if effect.effect_id != "radiator_degradation_factor" or not effect.active_at(time_s):
+                    continue
+                if integrating and effect.end_time_s is not None and time_s >= round(effect.end_time_s, 12):
+                    continue
+                active_degradation_ids.append(effect.event_id or effect.effect_id)
+                radiator_deg = min(radiator_deg, effect_parameter(effect, "factor", "degradation_factor", default=0.8))
             effective_radiator_deg = 0.0 if fault_active else radiator_deg
             sensor_temp_c = bus_temp_c if heater_sensor == "bus" else battery_temp_c
-            if i == 0 and heater_initial is not None:
+            if time_s == 0. and heater_initial is not None:
                 thermostat_on = heater_initial
             elif not use_hysteresis:
                 thermostat_on = sensor_temp_c <= heater_setpoint - heater_deadband
@@ -277,6 +303,10 @@ class ThermalBasicLumpedAdapter:
             heat_by_node[heat_nodes["internal"]] += internal_power
             heat_by_node[heat_nodes["battery"]] += battery_internal_power
             heat_by_node[heater_target] += heater_heat
+            if integrating:
+                bus_heat = heat_by_node["bus"] + solar_input - radiator_heat - conduction_bus_to_batt
+                battery_heat = heat_by_node["battery"] + conduction_bus_to_batt
+                return thermostat_on, bus_heat, battery_heat, heater_output, radiator_heat
 
             bus_hot = bus_temp_c > bus_max
             bus_cold = bus_temp_c < bus_min
@@ -293,7 +323,7 @@ class ThermalBasicLumpedAdapter:
             degradation_active = radiator_deg < 1.0 - 1e-12
             health_state = "fault" if fault_active else ("nominal" if thermal_state == "nominal" and not degradation_active else "degraded")
 
-            yield {
+            return {
                 "task_id": task_id,
                 "case_id": case_id,
                 "time_s": round(time_s, 12),
@@ -324,15 +354,29 @@ class ThermalBasicLumpedAdapter:
                 "label.thermal_hot_flag": hot_flag,
                 "label.thermal_cold_flag": cold_flag,
                 "label.fault_active": fault_active,
+                "event.active_fault_ids": fault_ids,
                 "label.degradation_active": degradation_active,
+                "event.active_degradation_ids": active_degradation_ids,
                 "label.health_state": health_state,
             }
 
-            dt = sample_s
-            bus_heat_w = heat_by_node["bus"] + solar_input - radiator_heat - conduction_bus_to_batt
-            batt_heat_w = heat_by_node["battery"] + conduction_bus_to_batt
-            bus_temp_c += bus_heat_w * dt / bus_capacity
-            battery_temp_c += batt_heat_w * dt / battery_capacity
+        heater_j = radiator_j = 0.
+        for i, left, t, sample, commit in ticks(times, step, boundaries, input_changes):
+            dt = t - left
+            thermostat, bus_heat, battery_heat, heater, radiator = heat_flow(
+                left, max(0, i - 1), bus_at_start, battery_at_start, thermostat_at_start, integrating=True)
+            bus = bus_at_start + bus_heat * dt / bus_capacity
+            battery = battery_at_start + battery_heat * dt / battery_capacity
+            heater_total = heater_j + heater * dt
+            radiator_total = radiator_j + max(0., radiator) * dt
+            if commit:
+                bus_at_start, battery_at_start, thermostat_at_start = bus, battery, thermostat
+                heater_j, radiator_j = heater_total, radiator_total
+            if sample:
+                row = heat_flow(t, i, bus, battery, thermostat)
+                row["thermal.heater.energy_wh"] = heater_total / 3600.
+                row["thermal.radiator.energy_wh"] = radiator_total / 3600.
+                yield row
 
     def generate_python(self, spec: Mapping[str, Any], capability: Mapping[str, Any] | None = None) -> str:
         payload = json.dumps(dict(spec), indent=2, ensure_ascii=False, sort_keys=False)

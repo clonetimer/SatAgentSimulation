@@ -11,9 +11,18 @@ def test_unified_native_adcs_guided_event_catalog_is_exact_physical_gate_allowli
     faults = {item["effect"]: item for item in schema["event_catalog"]["faults"]}
     degradations = {item["effect"]: item for item in schema["event_catalog"]["degradations"]}
 
-    assert set(faults) == {"adcs_rw_jamming", "adcs_rw_motor_failure", "gyro_bias_step"}
-    assert set(degradations) == {"adcs_rw_torque_authority_loss", "gyro_noise_increase"}
+    assert set(faults) == {
+        "adcs_rw_jamming", "adcs_rw_motor_failure", "gyro_bias_step", "adcs_cmg_gimbal_stuck",
+        "adcs_mtb_coil_open", "adcs_mtb_coil_short", "adcs_imu_unit_loss", "adcs_star_unit_dropout",
+    }
+    assert set(degradations) == {
+        "adcs_rw_torque_authority_loss", "gyro_noise_increase", "adcs_cmg_rate_loss", "adcs_mtb_capacity_loss",
+    }
     assert schema["event_catalog"]["constraints"] == []
+    for key in ("adcs_cmg_gimbal_stuck", "adcs_mtb_coil_open", "adcs_imu_unit_loss", "adcs_star_unit_dropout"):
+        assert faults[key]["default_event"]["parameters"] == {"unit": 1}
+    for template in (faults["adcs_mtb_coil_short"], degradations["adcs_cmg_rate_loss"], degradations["adcs_mtb_capacity_loss"]):
+        assert template["default_event"]["parameters"] == {"unit": 1, "remaining_ratio": .3}
 
     jamming = faults["adcs_rw_jamming"]
     assert jamming["magnitude_applicable"] is False

@@ -401,6 +401,9 @@ def test_normal_propulsion_burn_command_drives_native_thruster_and_stop_cancels_
     try:
         baseline = runtime.advance_to(0.5)[-1]
         assert baseline["propulsion.enabled"] == 1
+        assert baseline["transfer.phase"] == 0
+        for key in ("first_start_s","second_start_s","target_altitude_m","planned_fuel_kg"):
+            assert baseline["transfer."+key] == -1
         assert baseline["propulsion.thruster_count"] == 2
         assert baseline["propulsion.burn_permitted"] == 1
         assert baseline["propulsion.total_thrust_n"] == pytest.approx(0.0, abs=1e-12)

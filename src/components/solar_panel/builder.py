@@ -24,7 +24,7 @@ from ..dynamic_models import v3, dot, cross, norm, unit, expand, normalize_safe
 from ..power_sink.builder import build_simple_power_sink
 from .degradation import SolarPanelDegradation
 from .degradation import apply_solar_panel_degradation
-from .faults import SolarPanelFaultType
+from .faults import SolarPanelFaultType, apply_solar_panel_faults
 from .faults import FaultSpec
 
 
@@ -111,34 +111,9 @@ def _build_nominal_solar_panel_config_base_impl(max_power_w: float = 100, max_sl
 
 def apply_solar_panel_config_faults(config: SolarPanelConfig, fault_specs: list[FaultSpec]) -> SolarPanelConfig:
     """Apply fault specifications to solar panel configuration."""
-    from dataclasses import replace
-
-    new_config = config
-
-    for spec in fault_specs:
-        if not isinstance(spec.fault_type, SolarPanelFaultType):
-            continue
-
-        if spec.fault_type == SolarPanelFaultType.Failure:
-            new_config = replace(
-                new_config,
-                max_power_w=new_config.max_power_w * (1.0 - spec.magnitude),
-                efficiency=new_config.efficiency * (1.0 - spec.magnitude)
-            )
-
-        elif spec.fault_type == SolarPanelFaultType.Degradation:
-            new_config = replace(
-                new_config,
-                efficiency=new_config.efficiency * (1.0 - spec.magnitude)
-            )
-
-        elif spec.fault_type == SolarPanelFaultType.DeploymentFailure:
-            new_config = replace(
-                new_config,
-                max_power_w=0.0
-            )
-
-    return new_config
+    return apply_solar_panel_faults(
+        config, [spec for spec in fault_specs if isinstance(spec.fault_type, SolarPanelFaultType)]
+    )
 
 
 _messaging = None
@@ -965,7 +940,6 @@ def build_solar_panel(
 # Component fault/degradation compatibility wrappers
 from .degradation import SolarPanelDegradationRate
 from .degradation import compute_degradation_state
-from .faults import apply_solar_panel_faults
 from .faults import FaultSpec as _ComponentFaultSpec
 
 _build_nominal_solar_panel_config_base = _build_nominal_solar_panel_config_base_impl

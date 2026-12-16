@@ -13,6 +13,7 @@ from components.battery.faults import BatteryFaultType
 from components.fault_spec import FaultSpec
 from components.solar_panel.faults import SolarPanelFaultType
 from components.power_sink.builder import demand_w
+from components.pdu.recovery import BRANCHES
 
 from .builder import (
     EpsBasiliskConfig,
@@ -70,6 +71,8 @@ def _eps_public_row(row: EPSBasiliskTraceRow) -> dict[str, Any]:
         "eps.power_sink.demand_w": row.installed_load_power_w,
         "eps.load_shed_active": row.load_shed_active,
         "eps.shed_reason": row.shed_reason,
+        "eps.pdu_shed_reason": row.shed_reason,
+        **{f"eps.pdu.{branch}_enabled": int(getattr(row, f"{branch}_enabled")) for branch in BRANCHES},
     }
 
 
@@ -114,6 +117,14 @@ def _eps_rows_from_recorders(rec: Mapping[str, Any], cfg: EPSBasiliskConfig, pdu
         net = solar_w - bus_load_w - payload_enabled_w - adcs_enabled_w - comm_enabled_w - heater_enabled_w - rw_power_w - antenna_power_w - installed_demand_w
         allocated = branch_power_trace(rec, i)
         net += allocated.get("eps.pdu.branch_limited_power_w", 0.)
+        # Limiters log actual downstream delivery. An unrestricted branch
+        # delivers the sum of its switched loads, including any installed sink.
+        loads = dict(adcs=adcs_enabled_w + rw_power_w, comm=comm_enabled_w + antenna_power_w,
+                     payload=payload_enabled_w, heater=heater_enabled_w)
+        for branch, total_w in loads.items():
+            if cfg.installed_power_load and cfg.installed_power_load.branch == branch:
+                total_w += installed_demand_w
+            allocated.setdefault(f"eps.pdu.{branch}_delivered_power_w", total_w)
         rows.append(EPSBasiliskTraceRow(
             time_s=t_s, battery_storage_j=storage_j, battery_capacity_j=capacity_j, battery_soc=soc,
             solar_power_w=solar_w, bus_load_w=bus_load_w,
@@ -506,7 +517,7 @@ def run_degradation_case(degradation: EPSDegradation | str | None = None) -> dic
             use_simple_solar_panel=False,
             battery_capacity_wh=cfg.battery_capacity_wh * (1.0 - degradation.battery_degradation.capacity_loss_pct / 100.0),
             initial_soc=cfg.initial_soc,
-            solar_power_w=cfg.solar_power_w * (1.0 - degradation.solar_panel_degradation.efficiency_loss_pct / 100.0),
+            solar_power_w=cfg.solar_power_w * degradation.solar_panel_degradation.power_ratio,
             bus_power_w=cfg.bus_power_w,
             payload_power_w=cfg.payload_power_w,
             adcs_power_w=cfg.adcs_power_w,

@@ -48,7 +48,16 @@ def test_catalog_loads_all_registered_operations() -> None:
     from sat_sim.interactive.sampled_component_runtime import SAMPLED_ADAPTERS, sampled_fault_target
 
     sampled = {sampled_fault_target(capability) + ".temporary.fault.inject" for capability in SAMPLED_ADAPTERS}
-    assert len(catalog.operations()) == 60 + len(sampled)
+    assert len(catalog.operations()) == 62 + len(sampled)
+    for action in ("plan","execute","pause","resume","cancel"):
+        params = {"action":action}
+        if action=="plan":
+            params.update(method="hohmann",target_altitude_km=505.)
+        contract = catalog.validate(_command("propulsion.transfer.set","whole_spacecraft",params))
+        assert "transfer.phase" in contract.effect_fields
+    event = catalog.get("session.event.inject")
+    assert event.target == "session" and event.required_role.value == "fault_operator"
+    assert set(event.effect_fields) == {"event.active_fault_ids", "event.active_degradation_ids"}
     assert sampled <= set(catalog.operations())
     switch = catalog.validate(_command("adcs.actuator.set", "subsystem.adcs", {"actuator": "cmg_pyramid"}))
     assert "adcs.actuator.primary_code" in switch.effect_fields
