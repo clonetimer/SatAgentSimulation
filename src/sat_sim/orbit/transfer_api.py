@@ -37,7 +37,15 @@ class TransferRequest(BaseModel):
     target_inclination_deg: float = Field(default=0.0, ge=0, le=180)
     initial_raan_deg: float = Field(default=0.0, ge=0, lt=360)
     target_raan_deg: float = Field(default=0.0, ge=0, lt=360)
+    initial_eccentricity: float = Field(default=0.0, ge=0, lt=1)
+    target_eccentricity: float = Field(default=0.0, ge=0, lt=1)
+    initial_arg_perigee_deg: float = Field(default=0.0, ge=0, lt=360)
+    target_arg_perigee_deg: float = Field(default=0.0, ge=0, lt=360)
+    initial_true_anomaly_deg: float = Field(default=0.0, ge=0, lt=360)
+    elements_mode: bool = False
     j2: bool = False
+    midcourse: bool = False
+    compensate_j2: bool = False
     event: TransferEvent | None = None
     step_s: Literal[0.25, 0.5, 1.0] = 0.5
     solar_panel_structure_conductance_w_k: float = Field(default=2.0, gt=0.0, le=20.0)
@@ -62,15 +70,25 @@ def create_transfer_router(archive_root: Path) -> APIRouter:
                     exclude={
                         "engine",
                         "whole",
+                        "elements_mode",
                         "j2",
+                        "compensate_j2",
+                        "midcourse",
                         "event",
                         "step_s",
                         "solar_panel_structure_conductance_w_k",
                     }
                 )
             )
+            if request.midcourse and (not request.whole or request.event):
+                raise ValueError("中途定轨修正仅支持整星无注入工况")
+            result["plan"]["midcourse"] = request.midcourse
+            if request.compensate_j2 and not request.j2:
+                raise ValueError("迭代补偿需要启用 J2 摄动")
+            result["plan"]["compensate_j2"] = request.compensate_j2
             if request.j2 and not request.whole:
                 raise ValueError("J2 摄动需要整星执行")
+            result["plan"]["elements_mode"] = request.elements_mode
             result["plan"]["j2"] = request.j2
             if request.event:
                 if not request.whole:

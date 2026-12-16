@@ -100,7 +100,9 @@ def test_satellite_scene_separates_orbit_and_reference_cad_modes():
     assert 'id="birdsCadViewer" class="birds-cad-viewer" hidden' in html
     assert "function setSceneMode(" in source
     assert "setSceneMode(initialSceneMode,false)" in source
-    assert "orbitMode.hidden=cad" in source and "root.hidden=!cad" in source
+    assert 'data-scene-mode="display"' in html and 'id="displayMode" hidden' in html
+    assert "orbitMode.hidden=showing||cad||simulation" in source and "root.hidden=!cad" in source
+    assert "displayPanel.hidden=!visible" in source and "switchDisplay(showing)" in source
 
 
 def test_viewer_exposes_read_only_render_diagnostics_for_geometry_acceptance():

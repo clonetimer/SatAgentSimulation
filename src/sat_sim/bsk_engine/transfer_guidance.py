@@ -69,6 +69,7 @@ class TransferGuidance(sysModel.SysModel):
 
     def arm(self, plan):
         self.plan = plan
+        self.samples = []
         self.index = 0
         self.settled = 0
         self.phase = 1
@@ -83,10 +84,26 @@ class TransferGuidance(sysModel.SysModel):
             if now >= self.plan["burns"][self.index]["time_s"] - 1e-9:
                 self.phase = 6
         elif self.controlling:
+            if self.plan.get("midcourse") and self.phase==3 and "navigation" not in self.plan:
+                self.observe_orbit()
             self.advance(now)
         msg = messaging.DeviceStatusMsgPayload()
         msg.deviceStatus = self.phase
         self.status.write(msg, nanos, self.moduleID)
+
+    def observe_orbit(self):
+        from sat_sim.orbit.navigation import retarget
+        t = self.state.timeWritten()*1e-9
+        expected = self.plan["estimate_s"]-20+5*len(self.samples)
+        if abs(t-expected)>1e-7:
+            return
+        self.samples.append((t,list(self.state().r_BN_N)))
+        if len(self.samples)==5:
+            try:
+                retarget(self.plan,self.samples,float(self.tank_message.read().fuelMass))
+                self.settled=0
+            except ValueError as exc:
+                self.plan["navigation_warning"]=str(exc)
 
     def advance(self, now):
         c = self.controller
@@ -126,13 +143,13 @@ class TransferGuidance(sysModel.SysModel):
                     self.phase = 6
                     c.cancel_burn()
                 return
-            if self.index:
+            if self.index == len(self.plan["burns"])-1:
                 self.phase = 5
                 return
-            self.index = 1
+            self.index += 1
             self.phase = 3
             self.settled = 0
-            burn = self.plan["burns"][1]
+            burn = self.plan["burns"][self.index]
         ref = burn["reference_mrp"]
         self.reference.sigma_R0N = ref
         self.settled = self.settled + 1 if aligned(ref) else 0
@@ -151,4 +168,4 @@ class TransferGuidance(sysModel.SysModel):
         c.on_time_s = (burn["duration_s"],) * len(c.on_time_s)
         c._issued = False
         c._issued_at_s = None
-        self.phase = 2 + self.index * 2
+        self.phase = 2 if self.index==0 else 4
