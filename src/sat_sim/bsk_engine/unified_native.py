@@ -1969,6 +1969,9 @@ class UnifiedNativeRuntime:
                 from pathlib import Path as AssetPath
                 from os import getenv
                 asset = AssetPath(getenv("SAT_SIM_ASSET_ROOT",str(THIRD_PARTY_DIR))) / "gravity" / "GGM03S-J2-only.txt"
+                if not asset.is_file() and not getenv("SAT_SIM_ASSET_ROOT"):
+                    # Lite distribution includes the same normalized GGM03S C20 only.
+                    asset = AssetPath(__file__).resolve().parents[1] / "orbit" / "earth-j2.txt"
                 if not asset.is_file():
                     raise ValueError("缺少地球 J2 引力系数文件")
                 earth.useSphericalHarmonicsGravityModel(str(asset),2)

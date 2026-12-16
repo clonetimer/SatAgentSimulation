@@ -88,8 +88,8 @@ jobs:
       - name: Download accepted source CAD conversion
         uses: actions/download-artifact@v4
         with:
-          name: birds4-fm-cad-reference-43692477458
-          run-id: 43692477458
+          name: birds4-fm-cad-reference-48792872933
+          run-id: 48792872933
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/p9m4/cad
       - name: Verify every consumed input against independent file pins
@@ -214,8 +214,8 @@ jobs:
       - name: Download the independently pinned BIRDS-4 full-FM GLB
         uses: actions/download-artifact@v4
         with:
-          name: birds4-fm-cad-reference-43692477458
-          run-id: 43692477458
+          name: birds4-fm-cad-reference-48792872933
+          run-id: 48792872933
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/p9m4/cad
       - name: Verify registry and GLB byte identity; configure browser evidence paths

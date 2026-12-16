@@ -239,7 +239,7 @@
     "fuel_tank": {
       "name": "燃料贮箱",
       "classification": "physical",
-      "source_blob": "25f4041ab55ef59ce0a7d200c8fdf7bd72dfd37b",
+      "source_blob": "e702d29dcc2ff762e5177e78f5a73b3ce2da7172",
       "parameters": [
         ["unusable_residual_kg", "不可用残余量", "kg"],
         [
@@ -901,7 +901,7 @@
     "payload_sensor": {
       "name": "载荷传感器",
       "classification": "physical",
-      "source_blob": "ac7f53463cf8cf0ede718ea83ecbf1b67c724d6b",
+      "source_blob": "780c656bd92bd12f925f89a5aa93cdbe00c13f04",
       "parameters": [
         ["boresight_b", "星体系视轴", "unit_vector"],
         ["target_direction_b", "星体系目标方向", "unit_vector"],
@@ -946,6 +946,11 @@
         ]
       ],
       "outputs": [
+        ["payload.sensor.live_pixel_fraction", "有效像元比例", null, "number", "trace"],
+        ["payload.sensor.relative_response", "相对响应", null, "number", "trace"],
+        ["payload.sensor.noise_rms_ratio", "噪声均方根比", null, "number", "trace"],
+        ["payload.sensor.relative_snr", "相对信噪比", null, "number", "trace"],
+        ["payload.sensor.mtf_nyquist", "奈奎斯特频率调制传递函数", null, "number", "trace"],
         ["payload.sensor.target_in_fov", "目标位于视场内", "bool", "bool", "trace"],
         ["payload.sensor.off_axis_deg", "目标离轴角", "deg", "number", "trace"],
         ["payload.sensor.cumulative_frames", "累计成帧数", "count", "integer", "trace"],
@@ -1090,7 +1095,7 @@
     "transmitter": {
       "name": "发射机",
       "classification": "physical",
-      "source_blob": "713cc553aab118bba59f2ab7a170bbbcdd5c78ad",
+      "source_blob": "ca1e2c849e0fc71aafe39c82c931c68f1c32cd01",
       "parameters": [
         [
           "max_tx_power_w",
@@ -1219,6 +1224,17 @@
         ]
       ],
       "outputs": [
+        ["comm.transmitter.residual_offset_hz", "残余频偏", "Hz", "number", "trace"],
+        ["comm.transmitter.test_frame_present", "存在测试帧", "bool", "bool", "trace"],
+        ["comm.transmitter.test_frame_decoded", "测试帧译码成功", "bool", "bool", "trace"],
+        ["comm.transmitter.test_profile", "测试调制编码档位", "count", "integer", "trace"],
+        ["comm.transmitter.test_symbol_rate_hz", "测试符号速率", "Bd", "number", "trace"],
+        ["comm.waveform.ber", "译码前误码率", null, "number", "trace"],
+        ["comm.waveform.post_fec_ber", "译码后误码率", null, "number", "trace"],
+        ["comm.waveform.bit_errors", "译码前错误比特数", "count", "integer", "trace"],
+        ["comm.waveform.bit_count", "译码前比特总数", "count", "integer", "trace"],
+        ["comm.waveform.post_fec_bit_errors", "译码后错误比特数", "count", "integer", "trace"],
+        ["comm.waveform.post_fec_bit_count", "译码后比特总数", "count", "integer", "trace"],
         [
           "comm.transmitter.tx_power_w",
           "射频发射功率",

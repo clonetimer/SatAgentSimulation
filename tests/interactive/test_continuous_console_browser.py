@@ -1261,7 +1261,7 @@ def test_simplified_monitor_operator_catalog_and_baseline_remote_feedback(tmp_pa
             for entry in catalogue.json()["commands"]
             if entry["required_role"] == "operator"
         }
-        assert len(operator) == 51
+        assert len(operator) == 52
         operator.pop("wheel.torque.set")
         browser = p.chromium.launch(
             headless=True,

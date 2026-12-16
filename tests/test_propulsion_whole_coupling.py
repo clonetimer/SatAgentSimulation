@@ -42,7 +42,7 @@ def test_propulsion_is_physically_coupled_into_recommended_whole_runtime() -> No
     assert result.summary["propulsion_enabled"] is True
     assert result.summary["official_module_count"] == 32
     # R1 adds one always-instantiated project-native mission timeline.
-    assert result.summary["project_native_module_count"] == 33
+    assert result.summary["project_native_module_count"] == 37
     _assert_empty_native_mission_timeline(result)
     assert {"tag": "project_storage_balance_observer", "source": "basilisk_project_native"} in (
         result.metadata["runtime_manifest"]["instantiated_modules"])

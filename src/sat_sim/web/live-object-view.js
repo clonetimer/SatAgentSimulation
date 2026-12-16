@@ -1059,7 +1059,7 @@ function mountLiveObject(host, object, signal, sessionId, initialSnapshot, publi
     if(changed)syncView();
   };
 }
-function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=false,independent=false,eventTemplates}={}){
+function mountLiveCommands(scene,signal,send,readAcks,storageKey,{wheelOnly=false,independent=false,eventTemplates=[]}={}){
   const pendingStates=['RECEIVED','VALIDATED','QUEUED','EXECUTING'];
   const temporaryFaults=new Map(eventTemplates.map(t=>[t.effect,t.label]));
   const faultOperation='session.event.inject';
