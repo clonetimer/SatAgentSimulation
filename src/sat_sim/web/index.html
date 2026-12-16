@@ -208,6 +208,12 @@
             </div>
             <p id="simulationGeometryStatus" class="birds-cad-status" role="status">没有已校验的整星构型。</p>
           </section>
+          <section id="displayMode" hidden>
+            <div class="display-stage" id="displayStage"></div>
+            <footer><span id="displayStatus" role="status">加载展示模型…</span>
+              <button type="button" id="displayReset" class="button">重置视角</button></footer>
+            <small>整星外观示意 · 拖动旋转，滚轮或双指缩放。尺寸与装配请查看参考 CAD。</small>
+          </section>
           <section id="birdsCadViewer" class="birds-cad-viewer" hidden aria-label="BIRDS-4 CAD 参考模型查看器">
             <header class="birds-cad-toolbar">
               <div class="birds-cad-identity"><span class="birds-cad-kicker">REFERENCE CAD · BIRDS-4</span><strong>真实卫星结构参考</strong><span>静态 CAD 模式 · 不代表当前 Basilisk 仿真卫星</span></div>
@@ -245,6 +251,7 @@
               <button type="button" data-scene-mode="orbit" aria-pressed="false">轨道与姿态</button>
               <button type="button" data-scene-mode="simulation" aria-pressed="true">物理构型</button>
               <button type="button" data-scene-mode="cad" aria-pressed="false">参考 CAD</button>
+              <button type="button" data-scene-mode="display" aria-pressed="false">Blender 展示</button>
             </nav>
             <div class="satellite-scene-actions" aria-label="场景视角控制">
               <button class="button button-secondary" type="button" data-scene-action="track" aria-pressed="false">跟踪</button>

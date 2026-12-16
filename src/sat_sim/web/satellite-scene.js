@@ -115,6 +115,8 @@ function renderTelemetryInspector(point = state.latestTelemetryPoint) {
   setText('sceneAltitude', hasSource ? `${point.altitude_km.toFixed(2)} km` : '—');
   setText('sceneGeographicPosition', hasSource ? `${point.lat.toFixed(3)}°, ${point.lng.toFixed(3)}°` : '—');
   const truthValid = Boolean(hasSource && point.attitude_valid && point.attitude_truth);
+  byId('displayMode')?.dispatchEvent(new CustomEvent('spacecraft-pose',{detail:truthValid?{
+    q:point.attitude_truth.quaternion_BN,t:point.sim_time_s,light:point.illumination}:null}));
   setText('sceneTruthStatus', truthValid ? '有效 · 刚体状态真值' : (hasSource ? '不可用 · 不使用估计值替代' : '等待真实遥测'));
   setText('sceneMrpValue', truthValid ? point.attitude_truth.mrp_BN.map(value => value.toFixed(6)).join(', ') : '—');
   setText('sceneQuaternionValue', truthValid ? point.attitude_truth.quaternion_BN.map(value => value.toFixed(6)).join(', ') : '—');
@@ -564,6 +566,7 @@ function pointFromTelemetry(frame, epochUtc) {
     ...point,
     sensorMeasurements,
     attitude_truth: attitudeValid ? { mrp_BN: mrp, quaternion_BN: quaternion } : null,
+    illumination: values['orbit.eclipse_factor'],
     attitude_valid: Boolean(attitudeValid && rotation),
     rotation: validRotation,
     sequence: Number.isSafeInteger(frame?.sequence) ? frame.sequence : null,

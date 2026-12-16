@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>推进与变轨 · 卫星仿真工作台</title>
   <link rel="stylesheet" href="/assets/orbit-transfer.css">
+  <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
   <script type="module" src="/assets/orbit-transfer.js"></script>
 </head>
 <body>
@@ -13,7 +14,7 @@
       <div>
         <a href="/assets/workbench-v2.html#model/propulsion">返回推进分系统</a>
         <h1>推进与变轨</h1>
-        <p>圆轨道转移 · 地心惯性系</p>
+        <p>轨道转移 · 地心惯性系</p>
       </div>
       <label>转移归档<select id="transferArchive"><option value="">选择已完成的仿真</option></select></label>
     </header>
@@ -28,9 +29,10 @@
           </select></label>
           <label>初始轨道高度（km）<input id="initialAltitude" type="number" min="0.001" max="100000" step="any" value="500" required></label>
           <label>目标轨道高度（km）<input id="targetAltitude" type="number" min="0.001" max="100000" step="any" value="900" required></label>
-          <details id="orbitPlanes"><summary>轨道平面</summary>
+          <details id="orbitPlanes"><summary>轨道平面与六根数</summary>
+            <label id="elementsModeLabel" hidden>轨道输入<select id="elementsMode"><option value="simple">圆轨道高度</option><option value="full">完整六根数</option></select></label>
             <div class="transfer-inputs" id="planeInputs"></div>
-            <small>初始轨道从升交点出发。霍曼在对侧节点变轨，两个升交点赤经须相同。</small>
+            <small id="planeHelp">初始轨道从升交点出发。霍曼在对侧节点变轨，两个升交点赤经须相同。</small>
           </details>
           <div class="transfer-inputs" id="lambertInputs" hidden>
             <label>飞行时间（s）<input id="transferFlightTime" type="number" min="1" max="1209600" step="any" value="2000"></label>
@@ -50,9 +52,10 @@
             </select></label>
             <small id="engineInfo"></small>
             <label id="gravityLabel" hidden>实际引力模型
-              <select id="gravity"><option value="point">地球两体</option><option value="j2">地球扁率（J2 摄动）</option></select>
-              <small>点火计划按两体计算，切换引力模型可对照实际偏差。</small>
+              <select id="gravity"><option value="point">地球两体</option><option value="j2">J2 摄动 · 不补偿</option><option value="corrected">J2 摄动 · 迭代补偿</option></select>
+              <small>不补偿时按两体规划。迭代补偿会计入 J2 摄动和实际点火步长。</small>
             </label>
+            <label id="navigationLabel" hidden>中途定轨<select id="navigation"><option value="off">按原计划飞行</option><option value="on">五帧定轨与中途修正</option></select><small>飞行 25% 时用最近 20 s 的模拟位置定轨，55% 时尝试修正。保留点火保护。</small></label>
             <label id="stepLabel" hidden>整星积分步长（s）
               <select id="transferStep"><option>0.25</option><option selected>0.5</option><option>1</option></select>
             </label>
@@ -83,17 +86,19 @@
 
       <section class="panel transfer-result" id="transferResult" aria-labelledby="transferResultTitle">
         <h2 id="transferResultTitle">轨道与原始帧</h2>
-        <p id="transferEmpty">完成求解后，可逐帧查看轨道和两次点火。</p>
+        <p id="transferEmpty">完成求解后，可逐帧查看轨道和各次点火。</p>
         <div id="transferReplay" hidden>
           <div class="transfer-legend">
+            <button type="button" id="toggleDisplay" hidden>Blender 整星</button>
             <button type="button" id="toggleEarth">三维地球</button>
             <button type="button" id="resetEarth" hidden>重置视角</button>
           </div>
+          <div id="transferDisplay" hidden></div>
           <div id="transferEarth" hidden></div>
           <div id="pathLegend" class="transfer-legend" hidden></div>
           <canvas id="transferOrbit" role="img" aria-label="地心惯性系 XY 平面轨迹，光点表示当前原始帧位置"></canvas>
           <div class="transfer-legend">
-            <span class="current-path">仿真轨迹</span><span class="reference-orbit">初始、目标圆轨道</span><span class="burn-point">点火</span>
+            <span class="current-path">仿真轨迹</span><span class="reference-orbit">初始、目标参考轨道</span><span class="burn-point">点火</span>
           </div>
           <label for="transferFrame">原始帧 <output id="transferTime" for="transferFrame"></output></label>
           <div class="transfer-frame-controls">

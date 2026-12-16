@@ -2,8 +2,8 @@ import * as THREE from './vendor/globe/three.module.js';
 import { GLTFLoader } from './vendor/globe/loaders/GLTFLoader.js';
 import { bindLiveCameraInput } from './live-camera-input.js';
 
-export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
-  const asset=new URL('./satellite-inorbit-model.glb',import.meta.url);
+export async function mountLiveAttitude(host,onUnavailable,ownerSignal,display=false){
+  const asset=new URL(display?'./spacecraft-display.glb':'./satellite-inorbit-model.glb',import.meta.url);
   const {scene:model}=await new GLTFLoader().loadAsync(asset.href);
   const geometries=new Set(),materials=new Set();
   model.traverse(object=>{
@@ -41,14 +41,14 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
     label.style.color='#'+color.toString(16);label.setAttribute('aria-hidden','true');host.append(label);
     return label;
   }
-  const axes=directions.map(([name,vector,color])=>{
+  const axes=(display?[]:directions).map(([name,vector,color])=>{
     const direction=new THREE.Vector3(...vector);
     const arrow=new THREE.ArrowHelper(direction,new THREE.Vector3(),1.26,color,.10,.052);
     pose.add(arrow);
     const label=axisLabel(name,'B',color);
     return {arrow,label,tip:direction.multiplyScalar(1.32)};
   });
-  const inertialAxes=directions.map(([name,vector])=>{
+  const inertialAxes=(display?[]:directions).map(([name,vector])=>{
     const tip=new THREE.Vector3(...vector).multiplyScalar(.95);
     const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),tip]);
     const arrow=new THREE.Line(geometry,new THREE.LineDashedMaterial({color:0xc3cbd7,dashSize:.06,gapSize:.035}));
@@ -63,7 +63,36 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
 
   const controller=new AbortController();
   const size=new THREE.Vector2(),projected=new THREE.Vector3();
-  let azimuth=.40,elevation=.35,distance=4.75,disposed=false;
+  let studio;
+  if(display){
+    // Broad softboxes reflected in the panels, without external environment assets.
+    const room=new THREE.Scene();
+    room.background=new THREE.Color(0x253951);
+    const box=new THREE.BoxGeometry(1,1,1);
+    const light=new THREE.MeshBasicMaterial({color:new THREE.Color(3.1,3.4,4)});
+    for(const [x,y,z,w,h] of [[-3,2,4,4,2],[2,3,-4,5,4],[-1,-2,-5,7,.4],[3,-1,4,.55,5]]){
+      const panel=new THREE.Mesh(box,light);
+      panel.position.set(x,y,z);panel.scale.set(w,h,.1);room.add(panel);
+    }
+    const generator=new THREE.PMREMGenerator(renderer);
+    studio=generator.fromScene(room,.03);
+    scene.environment=studio.texture;
+    generator.dispose();box.dispose();light.dispose();
+  }
+  const view=display?[-.35,.44,3.62]:[.40,.35,4.75];
+  let [azimuth,elevation,distance]=view,disposed=false;
+  if(display){
+    renderer.toneMappingExposure=1.26;
+    for(const m of materials){
+      if(!m.isMeshStandardMaterial)continue;
+      m.metalness=Math.min(m.metalness,.55);
+      m.roughness=Math.max(m.roughness,.26);
+      if(m.name==='Panel'){m.color.setHex(0x193463);m.roughness=.32}
+      if(m.name==='Lens'){m.color.setHex(0x152349);m.roughness=.16}
+      if(m.name==='CellLine')m.color.setHex(0x7693b9);
+      if(m.name==='MLI')m.color.setHex(0xd79c38);
+    }
+  }
   function draw(){
     const width=host.clientWidth,height=host.clientHeight;
     if(disposed||!width||!height)return;
@@ -72,7 +101,7 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
       renderer.setSize(width,height,false);
       camera.aspect=width/height;camera.updateProjectionMatrix();
     }
-    const radius=distance/Math.min(1,camera.aspect);
+    const radius=distance/Math.min(display?1.38:1,camera.aspect);
     camera.position.set(radius*Math.cos(elevation)*Math.sin(azimuth),radius*Math.sin(elevation),radius*Math.cos(elevation)*Math.cos(azimuth));
     camera.lookAt(0,0,0);
     renderer.render(scene,camera);
@@ -89,7 +118,7 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
   }
   function zoom(factor){distance=THREE.MathUtils.clamp(distance*factor,2,9);draw()}
   function rotate(dx,dy){azimuth-=dx*.009;elevation=THREE.MathUtils.clamp(elevation+dy*.009,-1.51,1.51);draw()}
-  function reset(){azimuth=.40;elevation=.35;distance=4.75;draw()}
+  function reset(){[azimuth,elevation,distance]=view;draw()}
   bindLiveCameraInput(canvas,{zoom,rotate,reset,onUnavailable,signal:controller.signal});
   const resize=new ResizeObserver(draw);resize.observe(host);
   return {
@@ -101,7 +130,8 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
         // Blender Z-up exports as glTF Y-up: (X,Y,Z) -> (X,Z,-Y).
         pose.quaternion.set(x/norm,z/norm,-y/norm,w/norm);
       }
-      const light=illumination??1;
+      const light=display ? .24+.76*(illumination??1):(illumination??1);
+      if(display)scene.environmentIntensity=.4+.45*light;
       sun.intensity=3.0*light;fill.intensity=.32+1.35*light;rim.intensity=.22+1.0*light;front.intensity=.12+.85*light;
       draw();
       return pose.visible;
@@ -112,7 +142,7 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal){
       disposed=true;controller.abort();resize.disconnect();disposeModel();
       for(const {arrow,label} of axes){arrow.dispose();label.remove()}
       for(const {arrow,label} of inertialAxes){arrow.geometry.dispose();arrow.material.dispose();label.remove()}
-      renderer.dispose();canvas.remove();
+      studio?.dispose();renderer.dispose();canvas.remove();
     },
   };
 }

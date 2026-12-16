@@ -4,7 +4,34 @@ const root=document.getElementById('birdsCadViewer');
 const orbitMode=document.getElementById('satelliteOrbitMode');
 const sceneLayout=document.querySelector('.p9d-scene-layout');
 const modeTabs=document.querySelectorAll('[data-scene-mode]');
-function setSceneMode(mode,syncRenderers=true){const cad=mode==='cad',simulation=mode==='simulation';orbitMode.hidden=cad||simulation;root.hidden=!cad;const simulationRoot=document.getElementById('simulationGeometryMode');if(simulationRoot)simulationRoot.hidden=!simulation;sceneLayout?.classList.toggle('is-cad-mode',cad);sceneLayout?.classList.toggle('is-simulation-mode',simulation);const title=document.getElementById('satelliteSceneTitle');if(title)title.textContent=cad?'BIRDS-4 参考 CAD':simulation?'ADCS 仿真构型':'卫星数字场景';modeTabs.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.sceneMode===mode)));if(!syncRenderers)return;if(window.BirdsCadViewer?.setViewerVisible)window.BirdsCadViewer.setViewerVisible(cad);window.SatScene?.setOrbitSceneVisible?.(!cad&&!simulation);if(simulation)window.SatScene?.setSimulationGeometryVisible?.(true);else window.SatScene?.setSimulationGeometryVisible?.(false);}
+const displayPanel=document.getElementById('displayMode');
+let display,owner,latestPose;
+function refreshDisplay(){
+  if(!display)return;
+  display.update(latestPose?.q??[1,0,0,0],latestPose?.light);
+  document.getElementById('displayStatus').textContent=latestPose?
+    '遥测姿态 · '+latestPose.t.toFixed(2)+' s':'静态预览 · 暂无有效姿态帧';
+}
+displayPanel?.addEventListener('spacecraft-pose',event=>{latestPose=event.detail;refreshDisplay()});
+async function switchDisplay(visible){
+  if(!displayPanel)return;
+  displayPanel.hidden=!visible;
+  owner?.abort();display?.dispose();display=null;
+  if(!visible)return;
+  const signal=(owner=new AbortController()).signal;
+  const fail=()=>{document.getElementById('displayStatus').textContent='无法显示整星模型，请检查浏览器三维加速。'};
+  try{
+    const {mountLiveAttitude}=await import('./live-attitude.js');
+    const model=await mountLiveAttitude(document.getElementById('displayStage'),fail,signal,true);
+    if(!model)return;
+    display=model;refreshDisplay();
+    document.getElementById('displayReset').onclick=()=>display?.reset();
+  }catch{if(!signal.aborted)fail()}
+}
+function setSceneMode(mode,syncRenderers=true){
+  const showing=mode==='display';
+  switchDisplay(showing);
+  const cad=mode==='cad',simulation=mode==='simulation';orbitMode.hidden=showing||cad||simulation;root.hidden=!cad;const simulationRoot=document.getElementById('simulationGeometryMode');if(simulationRoot)simulationRoot.hidden=!simulation;sceneLayout?.classList.toggle('is-cad-mode',cad||showing);sceneLayout?.classList.toggle('is-simulation-mode',simulation);const title=document.getElementById('satelliteSceneTitle');if(title)title.textContent=showing?'整星外观展示':cad?'BIRDS-4 参考 CAD':simulation?'ADCS 仿真构型':'卫星数字场景';modeTabs.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.sceneMode===mode)));if(!syncRenderers)return;if(window.BirdsCadViewer?.setViewerVisible)window.BirdsCadViewer.setViewerVisible(cad);window.SatScene?.setOrbitSceneVisible?.(!showing&&!cad&&!simulation);if(simulation)window.SatScene?.setSimulationGeometryVisible?.(true);else window.SatScene?.setSimulationGeometryVisible?.(false);}
 modeTabs.forEach(button=>button.addEventListener('click',()=>setSceneMode(button.dataset.sceneMode)));
 // Explicit readiness signal for browser acceptance and scene-mode orchestration.
 if(document.documentElement?.dataset)document.documentElement.dataset.birdsCadModeTabsReady='true';

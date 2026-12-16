@@ -34,7 +34,7 @@ LITE_FILES = {
     "power-studio.html", "power-studio.css", "power-studio.js", "studio-embedded.css",
     "wheel-studio.html", "wheel-studio.js", "wheel-exploded.webp",
     "workbench-satellite.webp", "spacecraft-structure.webp", "spacecraft-equipment.webp",
-    "workbench-components.webp", "satellite-inorbit-model.glb",
+    "workbench-components.webp", "satellite-inorbit-model.glb", "spacecraft-display.glb",
 }
 
 

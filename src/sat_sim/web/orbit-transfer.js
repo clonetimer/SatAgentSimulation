@@ -11,10 +11,12 @@ const burnNames = ['出发点火', '入轨点火'];
 let activeRecord;
 const planes = new Map();
 for(const [key,label] of [['initial','初始'],['target','目标']]){
-  for(const [suffix,title,max] of [['inclination_deg','倾角',180],['raan_deg','升交点赤经',359.999999]]){
+  for(const [suffix,title,max] of [['semi_major_axis_m','半长轴',106378.137],['eccentricity','偏心率',0.999999],['inclination_deg','倾角',180],['raan_deg','升交点赤经',359.999999],['arg_perigee_deg','近地点幅角',359.999999],['true_anomaly_deg','真近点角',359.999999]]){
     const input=document.createElement('input'),row=document.createElement('label');
     Object.assign(input,{type:'number',min:0,max,step:'any',value:0,required:true,name:key+'_'+suffix});
-    row.append(label+title+'（°）',input);byId('planeInputs').append(row);
+    if(suffix==='semi_major_axis_m')input.value=key==='initial'?6878.137:7278.137;
+    if(key==='target'&&suffix==='true_anomaly_deg')input.value=10;
+    row.append(label+title+(suffix==='semi_major_axis_m'?'（km）':suffix==='eccentricity'?'':'（°）'),input);byId('planeInputs').append(row);
     planes.set(input.name,input);
   }
 }
@@ -38,6 +40,7 @@ for (const [id,label,standard,,min,max] of engineFields) {
 }
 function syncEngine() {
   const whole = byId('engineMode').value === 'whole';
+  byId('navigationLabel').hidden=!whole;
   byId('gravityLabel').hidden=byId('gravity').disabled=!whole;
   byId('eventSettings').hidden=!whole;
   byId('eventFields').hidden=!byId('eventKind').value;
@@ -72,16 +75,16 @@ const earthHost=byId('transferEarth'), legend=byId('pathLegend');
 let globe;
 function drawPaths(){
   const {plan,frames}=activeRecord;
-  const circle=(altitude,basis=[[1,0,0],[0,1,0]])=>Array.from({length:361},(_,i)=>{
+  const reference=(altitude,e=0,basis=[[1,0,0],[0,1,0]])=>Array.from({length:361},(_,i)=>{
     const a=i*Math.PI/180;
-    return basis[0].map((x,k)=>(plan.earth_radius_m+altitude)*(x*Math.cos(a)+basis[1][k]*Math.sin(a)));
+    return basis[0].map((x,k)=>(plan.earth_radius_m+altitude)*(x*(Math.cos(a)-e)+basis[1][k]*Math.sqrt(1-e*e)*Math.sin(a)));
   });
   const series=[
-    {title:'初始轨道',color:'#9bbaff',points:circle(plan.initial_altitude_m,plan.initial_basis)},
-    {title:'目标轨道',color:'#cda8ff',points:circle(plan.target_altitude_m,plan.target_basis)},
+    {title:'初始轨道',color:'#9bbaff',points:reference(plan.initial_altitude_m,plan.initial_eccentricity,plan.initial_basis)},
+    {title:'目标轨道',color:'#cda8ff',points:reference(plan.target_altitude_m,plan.target_eccentricity,plan.target_basis)},
     {title:'实际轨迹',color:'#7de4dc',points:frames.map(position)},
   ];
-  if(plan.planned_positions_m) series.push({title:'计划轨迹',color:'#ffca7d',dashed:true,points:plan.planned_positions_m});
+  if(plan.planned_positions_m) series.push({title:plan.navigation?.applied?'原计划轨迹':'计划轨迹',color:'#ffca7d',dashed:true,points:plan.planned_positions_m});
   globe.setPaths(series);
   legend.replaceChildren(...series.map(({title,color},index)=>{
     const label=document.createElement('label'),toggle=document.createElement('input');
@@ -91,7 +94,33 @@ function drawPaths(){
     return label;
   }));
 }
+const displayHost=byId('transferDisplay'),displayButton=byId('toggleDisplay');
+displayHost.className='display-stage';
+let display,displayOwner;
+function closeDisplay(){
+  displayOwner?.abort();displayOwner=null;display?.dispose();display=null;
+  displayHost.hidden=true;displayButton.textContent='Blender 整星';
+}
+displayButton.onclick=async()=>{
+  if(display)return flatView();
+  flatView();
+  displayButton.disabled=byId('toggleEarth').disabled=true;
+  const owner=displayOwner=new AbortController();
+  try{
+    const {mountLiveAttitude}=await import('./live-attitude.js');
+    const model=await mountLiveAttitude(displayHost,flatView,owner.signal,true);
+    if(!model)return;
+    display=model;
+    canvas.hidden=canvas.nextElementSibling.hidden=true;
+    displayHost.hidden=byId('resetEarth').hidden=false;
+    displayButton.textContent='平面轨迹';
+    renderFrame();
+  }catch{
+    flatView();showStatus('整星模型无法加载，已返回平面轨迹。',true);
+  }finally{displayButton.disabled=byId('toggleEarth').disabled=false}
+};
 function flatView(){
+  closeDisplay();
   globe?.dispose();globe=null;
   earthHost.hidden=legend.hidden=byId('resetEarth').hidden=true;
   canvas.hidden=canvas.nextElementSibling.hidden=false;
@@ -100,6 +129,7 @@ function flatView(){
 }
 byId('toggleEarth').onclick=async()=>{
   if(globe)return flatView();
+  closeDisplay();displayButton.disabled=true;
   byId('toggleEarth').disabled=true;
   try{
     const {mountLiveEarth}=await import('./live-earth.js');
@@ -110,9 +140,9 @@ byId('toggleEarth').onclick=async()=>{
     drawPaths();renderFrame();
   }catch{
     flatView();showStatus('无法加载三维地球，已切换到平面轨迹。',true);
-  }finally{byId('toggleEarth').disabled=false}
+  }finally{displayButton.disabled=byId('toggleEarth').disabled=false}
 };
-byId('resetEarth').onclick=()=>{drawPaths();renderFrame()};
+byId('resetEarth').onclick=()=>{if(display)return display.reset();drawPaths();renderFrame()};
 
 function setBusy(busy) {
   for (const element of form.elements) element.disabled = busy;
@@ -125,11 +155,27 @@ function showStatus(text, error = false) {
   status.toggleAttribute('data-error', error);
 }
 
+byId('elementsMode').addEventListener('change',()=>{
+  for(const key of ['initial','target']){
+    const a=planes.get(key+'_semi_major_axis_m'),h=byId(key+'Altitude');
+    if(byId('elementsMode').value==='full')a.value=h.valueAsNumber+6378.137;
+    else h.value=(a.valueAsNumber-6378.137).toFixed(6);
+  }
+  syncMethod();
+});
 function syncMethod() {
   const isLambert = method.value === 'lambert';
   byId('lambertInputs').hidden = !isLambert;
   byId('transferFlightTime').required = isLambert;
-  byId('transferPhase').required = isLambert;
+  const full=isLambert&&byId('elementsMode').value==='full';
+  byId('elementsModeLabel').hidden=!isLambert;
+  byId('planeHelp').textContent=full?'六根数均为出发时刻的惯性系轨道根数。近地点须在地表以上。':'初始轨道从升交点出发。霍曼转移要求升交点赤经相同。';
+  for(const [k,input] of planes)input.disabled=input.parentElement.hidden=!full&&!/inclination|raan/.test(k);
+  for(const id of ['initialAltitude','targetAltitude','transferPhase']){
+    const input=byId(id);input.disabled=input.parentElement.hidden=full||(id==='transferPhase'&&!isLambert);
+  }
+  byId('phaseHelp').hidden=full;
+  byId('transferPhase').required = isLambert&&!full;
 }
 
 async function request(url, options) {
@@ -144,7 +190,7 @@ async function request(url, options) {
 
 function addOption(record, prepend = false) {
   const name = (record.plan.method === 'hohmann' ? '霍曼' : '兰伯特') + (record.plan.execution==='whole'?' · 整星':record.plan.engine?' · 有限推力':'');
-  const height = `${number(record.plan.initial_altitude_m / 1000)} → ${number(record.plan.target_altitude_m / 1000)} km`;
+  const height = record.plan.elements_mode ? `半长轴 ${number(record.plan.initial_semi_major_axis_m/1000)} → ${number(record.plan.target_semi_major_axis_m/1000)} km` : `${number(record.plan.initial_altitude_m / 1000)} → ${number(record.plan.target_altitude_m / 1000)} km`;
   const timestamp = new Date(record.created_at).toLocaleString('zh-CN', {hour12: false});
   const option = new Option(`${name} · ${height} · ${timestamp}`, record.archive_id);
   if (prepend) archive.options[0].after(option);
@@ -169,7 +215,7 @@ function plot(frame) {
   const {plan, frames} = activeRecord;
   const initial = plan.earth_radius_m + plan.initial_altitude_m;
   const target = plan.earth_radius_m + plan.target_altitude_m;
-  const extent = Math.max(initial, target, ...frames.map(point => point.values['orbit.radius_m']));
+  const extent = frames.reduce((r,f)=>Math.max(r,f.values['orbit.radius_m']), Math.max(initial*(1+(plan.initial_eccentricity||0)),target*(1+(plan.target_eccentricity||0))));
   const scale = (Math.min(width, height) / 2 - 17) / extent;
   ctx.beginPath();
   ctx.arc(0, 0, plan.earth_radius_m * scale, 0, Math.PI * 2);
@@ -181,12 +227,12 @@ function plot(frame) {
   ctx.fillText('地球', 0, 4);
   ctx.strokeStyle = '#7792a3';
   ctx.setLineDash([4, 4]);
-  for (const [radius,basis] of [[initial,plan.initial_basis],[target,plan.target_basis]]) {
+  for (const [radius,basis,e=0] of [[initial,plan.initial_basis,plan.initial_eccentricity],[target,plan.target_basis,plan.target_eccentricity]]) {
     ctx.beginPath();
     if(!basis)ctx.arc(0, 0, radius * scale, 0, Math.PI * 2);
     else for(let i=0;i<=360;i++){
       const angle=i*Math.PI/180;
-      const xy=basis[0].map((u,k)=>radius*scale*(u*Math.cos(angle)+basis[1][k]*Math.sin(angle)));
+      const xy=basis[0].map((u,k)=>radius*scale*(u*(Math.cos(angle)-e)+basis[1][k]*Math.sqrt(1-e*e)*Math.sin(angle)));
       ctx.lineTo(xy[0],-xy[1]);
     }
     ctx.stroke();
@@ -267,7 +313,9 @@ function renderFrame() {
     byId('engineFrame').textContent = `推力 ${number(v['propulsion.total_thrust_n'])} N · 推进剂剩余 ${number(v['propulsion.fuel_mass_kg'])} kg · 总质量 ${number(v['propulsion.mass.total_kg'])} kg`;
     if ('transfer.phase' in v) {
       if (!byId('permission').hidden) showDecision(v, activeRecord.plan);
-      const stage=v['transfer.phase']===10?'姿态越限，已停止点火':burn ? burnNames[burn-1] : ['待命','出发调姿','请求出发点火','入轨调姿','请求入轨点火','点火完成','未获许可，取消变轨','取消变轨'][v['transfer.phase']];
+      const nav=activeRecord.plan.navigation;
+      const correcting=nav?.applied&&frame.time_s>nav.epoch_s&&frame.time_s<=activeRecord.plan.correction_s;
+      const stage=correcting&&v['transfer.phase']===3?'中途调姿':correcting&&v['transfer.phase']===4?'请求中途修正':v['transfer.phase']===10?'姿态越限，已停止点火':burn ? burnNames[burn-1] : ['待命','出发调姿','请求出发点火','入轨调姿','请求入轨点火','点火完成','未获许可，取消变轨','取消变轨'][v['transfer.phase']];
       byId('engineFrame').textContent+=` · ${stage} · 指向误差 ${number(v['attitude.truth.pointing_error_deg'])}°`;
       if(v['transfer.event_active']){
         const event=activeRecord.plan.event;
@@ -277,17 +325,26 @@ function renderFrame() {
   }
   byId('transferPrevious').disabled = index === 0;
   byId('transferNext').disabled = index === activeRecord.frames.length - 1;
-  if(globe)globe.update(position(frame),[],null);
+  if(display){
+    const q=[0,1,2,3].map(i=>frame.values['attitude.truth.quaternion_BN_q'+i]);
+    displayHost.dataset.sequence=String(frame.sequence);
+    display.update(frame.values['attitude.truth.valid']?q:[],frame.values['orbit.eclipse_factor']);
+  }else if(globe)globe.update(position(frame),[],null);
   else plot(frame);
 }
 
 function showRecord(record) {
   activeRecord = record;
+  displayButton.hidden=record.plan.execution!=='whole';
+  if(displayButton.hidden&&displayOwner)flatView();
   const {plan, arrival, frames} = record;
   method.value = plan.method;
-  for(const [key,input] of planes)input.value=plan[key]??0;
-  byId('orbitPlanes').open=Array.from(planes.values()).some(input=>input.valueAsNumber!==0);
-  byId('gravity').value=plan.j2?'j2':'point';
+  byId('elementsMode').value=plan.elements_mode?'full':'simple';
+  for(const [key,input] of planes)input.value=key.endsWith('_axis_m')?(plan[key]??(plan.earth_radius_m+plan[key.split('_')[0]+'_altitude_m']))/1000:plan[key]??0;
+  byId('orbitPlanes').open=plan.elements_mode||!!(plan.initial_inclination_deg||plan.target_inclination_deg||plan.initial_raan_deg||plan.target_raan_deg);
+  byId('navigation').value=plan.midcourse?'on':'off';
+  burnNames.splice(1,burnNames.length-1,...(plan.burns.length===3?['中途修正','入轨点火']:['入轨点火']));
+  byId('gravity').value=plan.compensate_j2?'corrected':plan.j2?'j2':'point';
   byId('eventSettings').open=Boolean(plan.event);
   byId('eventKind').value=plan.event?.kind??'';
   byId('eventUnit').value=plan.event?.unit??1;
@@ -323,10 +380,16 @@ function showRecord(record) {
   byId('transferTotalDeltaV').textContent = `${number(plan.total_delta_v_m_s)} m/s`;
   if (plan.execution==='whole') {
     const stop=frames.find(f=>f.values['transfer.phase']===10);
-    const outcome=stop?number(stop.time_s)+' s 姿态越限，停止点火':arrival.phase===5?'完成两次点火':'取消变轨';
+    const outcome=stop?number(stop.time_s)+' s 姿态越限，停止点火':arrival.phase===5?(plan.burns.length===3?'完成三次点火':'完成两次点火'):'取消变轨';
     byId('engineTotals').textContent=`${outcome} · 实耗 ${number(arrival.used_kg)} kg · 剩余 ${number(arrival.remaining_kg)} kg · 高度偏差 ${number(arrival.altitude_error_m)} m`;
     byId('transferTotalDeltaV').textContent='计划 '+byId('transferTotalDeltaV').textContent;
-    if(plan.j2)byId('engineTotals').textContent+=' · J2 摄动（计划未补偿）';
+    if(plan.j2)byId('engineTotals').textContent+=plan.compensate_j2?' · J2 已补偿（离散求解 '+plan.correction_evaluations+' 次函数计算）':(plan.navigation?.applied?' · J2 摄动（中途修正）':' · J2 摄动（计划未补偿）');
+    if(plan.midcourse){
+      const nav=plan.navigation;
+      byId('engineTotals').textContent+=nav?.applied?
+        ` · ${number(nav.epoch_s)} s 定轨，位置拟合均方根 ${residual(nav.position_rms_m)} m · ${number(plan.correction_s)} s 计划修正`:
+        ' · 沿用原计划，'+(plan.navigation_warning||'未完成定轨');
+    }
     if(plan.event)byId('engineTotals').textContent+=` · ${burnNames[plan.event.burn-1]} · ${plan.event.unit} 号${plan.event.kind==='closed'?'阀门卡闭':'推力损失 '+number(plan.event.loss_fraction*100)+'%'}`;
   }
   byId('transferPositionError').textContent = `${residual(arrival.position_error_m)} m`;
@@ -372,7 +435,7 @@ async function run(event) {
   const preview=event.currentTarget===byId('engineCheck');
   if (!form.reportValidity()) return;
   const payload = {
-    ...Object.fromEntries(Array.from(planes,([k,input])=>[k,input.valueAsNumber])),
+    ...Object.fromEntries(Array.from(planes).filter(([k,input])=>!input.disabled&&!k.endsWith('_axis_m')&&k!=='target_true_anomaly_deg').map(([k,input])=>[k,input.valueAsNumber])),
     method: method.value,
     initial_altitude_m: byId('initialAltitude').valueAsNumber * 1000,
     target_altitude_m: byId('targetAltitude').valueAsNumber * 1000,
@@ -380,11 +443,18 @@ async function run(event) {
   if (method.value === 'lambert') {
     payload.flight_time_s = byId('transferFlightTime').valueAsNumber;
     payload.target_phase_deg = byId('transferPhase').valueAsNumber;
+    if(byId('elementsMode').value==='full'){
+      payload.elements_mode=true;
+      for(const k of ['initial','target'])payload[k+'_altitude_m']=planes.get(k+'_semi_major_axis_m').valueAsNumber*1000-6378137;
+      payload.target_phase_deg=planes.get('target_true_anomaly_deg').valueAsNumber;
+    }
   }
   if (byId('engineMode').value!=='ideal') {
     if (byId('engineMode').value==='whole') {
       payload.whole=true;
-      payload.j2=byId('gravity').value==='j2';
+      payload.midcourse=byId('navigation').value==='on';
+      payload.j2=byId('gravity').value!=='point';
+      payload.compensate_j2=byId('gravity').value==='corrected';
       const kind=byId('eventKind').value;
       if(kind)payload.event={kind,unit:Number(byId('eventUnit').value),burn:Number(byId('eventBurn').value),
         ...(kind==='loss'?{loss_fraction:byId('loss').valueAsNumber/100}:{})};
@@ -401,7 +471,7 @@ async function run(event) {
     });
     if (preview) {
       const p=record.plan;
-      showStatus(`推进能力检查通过，点火仍受实时保护 · 需要 / 可用 Δv ${number(p.total_delta_v_m_s)} / ${number(p.available_delta_v_m_s)} m/s · 两次点火 ${p.burns.map(b=>number(b.duration_s)).join('、')} s · 预计消耗 ${number(p.propellant_used_kg)} kg`);
+      showStatus(`推进能力检查通过，点火仍受实时保护 · 需要 / 可用 Δv ${number(p.total_delta_v_m_s)} / ${number(p.available_delta_v_m_s)} m/s · ${p.midcourse?"初始计划（中途将重算）":"两次点火"} ${p.burns.map(b=>number(b.duration_s)).join('、')} s · 预计消耗 ${number(p.propellant_used_kg)} kg`);
       return;
     }
     addOption(record, true);

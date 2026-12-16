@@ -21,19 +21,27 @@ from .medium import EARTH_MU_M3_S2, EARTH_RADIUS_M
 from .transfer import _frame, _surface_crossing
 
 
-def integrate(state, start, end, force, flow, samples):
+def integrate(state, start, end, force, flow, samples, *, j2=False):
     """Integrate inertial position, velocity and total mass through one constant-force arc."""
 
     def rhs(t, y):
         x, y1, z, vx, vy, vz, mass = y
         k = -EARTH_MU_M3_S2 / math.hypot(x, y1, z) ** 3
+        radial = axial = k
+        if j2:
+            r2 = x * x + y1 * y1 + z * z
+            q = 5 * z * z / r2
+            # Normalized GGM03S C20, matching the native spherical harmonic model.
+            j = -1.5 * k * math.sqrt(5) * 4.84169263833e-4 * 6378136.3**2 / r2
+            radial += j * (q - 1)
+            axial += j * (q - 3)
         return (
             vx,
             vy,
             vz,
-            k * x + force[0] / mass,
-            k * y1 + force[1] / mass,
-            k * z + force[2] / mass,
+            radial * x + force[0] / mass,
+            radial * y1 + force[1] / mass,
+            axial * z + force[2] / mass,
             -flow,
         )
 
@@ -93,6 +101,26 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
             f"推进剂不足，理想方案需 {reference:.3f} m/s，当前最多 {available:.3f} m/s"
         )
 
+    from functools import partial
+
+    corrected = plan.get("compensate_j2", False)
+    propagate = partial(integrate, j2=corrected)
+    if corrected and not plan.get("from_navigation"):
+        from .transfer import kepler_state
+        from .whole_transfer import LEAD_S
+
+        r, v, _ = kepler_state(
+            plan["initial_semi_major_axis_m"],
+            plan["initial_eccentricity"],
+            np.asarray(plan["initial_basis"]),
+            plan["initial_true_anomaly_deg"],
+            -LEAD_S,
+        )
+        initial = propagate(np.r_[r, v, mass], -LEAD_S, 0.0, np.zeros(3), 0.0, [0.0])[
+            0
+        ][-1]
+        plan = dict(plan, predicted_departure_state=initial[:6].tolist())
+
     fixed_start = None
 
     def arcs(x):
@@ -119,36 +147,39 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
         segments = arcs(x)
         if fixed_start is None:
             for a, b, force, rate, _ in segments:
-                y = integrate(y, a, b, force, rate, [b])[0][-1]
+                y = propagate(y, a, b, force, rate, [b])[0][-1]
         else:
             # NativePulseInterval spreads the last fractional pulse over one
             # integration interval. Preserve its impulse and its time centroid.
             t = 0.0
             for a, b, force, rate, _ in segments[::2]:
                 if a > t:
-                    y = integrate(y, t, a, np.zeros(3), 0.0, [a])[0][-1]
+                    y = propagate(y, t, a, np.zeros(3), 0.0, [a])[0][-1]
                 t = a + math.floor((b - a) / command_step) * command_step
                 if t > a:
-                    y = integrate(y, a, t, force, rate, [t])[0][-1]
+                    y = propagate(y, a, t, force, rate, [t])[0][-1]
                 if b > t:
                     fraction = (b - t) / command_step
                     end = t + command_step
-                    y = integrate(y, t, end, force * fraction, rate * fraction, [end])[
+                    y = propagate(y, t, end, force * fraction, rate * fraction, [end])[
                         0
                     ][-1]
                     t = end
             if t < tof:
-                y = integrate(y, t, tof, np.zeros(3), 0.0, [tof])[0][-1]
+                y = propagate(y, t, tof, np.zeros(3), 0.0, [tof])[0][-1]
             elif t > tof:
                 # Compare at the first complete frame after cutoff.
-                angle = (t - tof) * math.sqrt(
-                    EARTH_MU_M3_S2 / math.hypot(*target[:3]) ** 3
+                from .transfer import kepler_state
+
+                r, v, _ = kepler_state(
+                    plan["earth_radius_m"] + plan["target_altitude_m"],
+                    plan.get("target_eccentricity", 0.0),
+                    np.asarray(plan["target_basis"]),
+                    plan["target_arrival_phase_deg"],
+                    t - tof,
                 )
-                c, s = math.cos(angle), math.sin(angle)
-                rate = angle / (t - tof)
-                y[:6] = np.r_[
-                    c * y[:3] - s * y[3:6] / rate, c * y[3:6] + s * rate * y[:3]
-                ]
+                diff = y[:6] - np.r_[r, v]
+                return np.r_[diff[:3] / tof, diff[3:6]]
         diff = y[:6] - target
         return np.r_[diff[:3] / tof, diff[3:6]]
 
@@ -165,6 +196,8 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
             raise ValueError("离散点火修正未收敛")
         plan = dict(
             plan,
+            correction_evaluations=int(solution.nfev),
+            correction_residual_m=float(np.linalg.norm(solution.fun[:3]) * tof),
             continuous_second_start_s=float(continuous_start),
             command_step_s=command_step,
         )
@@ -174,7 +207,7 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
     state = initial
     for a, b, force, rate, index in segments:
         samples = np.linspace(a, b, 33 if index else 241)
-        states, _ = integrate(state, a, b, force, rate, samples)
+        states, _ = propagate(state, a, b, force, rate, samples)
         planned.extend(states[:-1, :3].tolist())
         state = states[-1]
     planned.append(state[:3].tolist())
@@ -221,7 +254,7 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
     minimum = math.inf
     for j, (a, b, force, rate, index) in enumerate(segments):
         times = np.linspace(a, b, (32, 240, 32, 32)[j] + 1)
-        states, altitude = integrate(y, a, b, force, rate, times)
+        states, altitude = propagate(y, a, b, force, rate, times)
         if j < 3:
             minimum = min(minimum, altitude)
         if j == 2:
@@ -268,8 +301,6 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
             minimum_transfer_altitude_m=minimum,
             position_error_m=math.dist(arrived[:3], target[:3]),
             velocity_error_m_s=math.dist(arrived[3:6], target[3:]),
-            altitude_error_m=math.hypot(*arrived[:3])
-            - EARTH_RADIUS_M
-            - plan["target_altitude_m"],
+            altitude_error_m=math.hypot(*arrived[:3]) - math.hypot(*target[:3]),
         ),
     )

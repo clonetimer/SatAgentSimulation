@@ -73,3 +73,8 @@ td button { padding: 4px 0; border: 0; background: transparent; color: var(--acc
 #transferEarth canvas { height: 100%; touch-action: none; }
 #pathLegend label { display:flex; align-items:center; cursor:pointer; }
 #pathLegend input { min-height: 1rem; width: auto; accent-color:currentColor; }
+
+.display-stage { position:relative; min-width:0; overflow:hidden; border-radius:10px;
+  background:radial-gradient(ellipse at 46% 48%,#25415c 0%,#10243a 45%,#06111f 85%) }
+.display-stage canvas { display:block; width:100%; height:100%; background:transparent; touch-action:none; border:0 }
+#transferDisplay {height:clamp(260px,40vw,480px)}

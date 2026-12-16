@@ -4,6 +4,8 @@ import math
 import numpy as np
 from .transfer import _frame
 
+LEAD_S = 480.0
+
 
 def schedule(plan, departure, step, basis=None):
     """Keep both pulses on the native command clock and keep their physical widths."""
@@ -107,10 +109,23 @@ def run_whole(standalone, preview=False, conductance=2.0, step=0.5):
         WHOLE_UNIFIED_CAPABILITY_ID,
     )
 
-    lead = 480.0
+    lead = LEAD_S
     if step not in (0.25, 0.5, 1.0):
         raise ValueError("整星变轨步长可选 0.25、0.5 或 1 秒")
     plan = schedule(standalone["plan"], lead, step)
+    if plan.get("midcourse"):
+        plan["estimate_s"] = (
+            lead + math.floor(plan["flight_time_s"] * 0.25 / step) * step
+        )
+        plan["correction_s"] = (
+            lead + math.floor(plan["flight_time_s"] * 0.55 / step) * step
+        )
+        if (
+            plan["estimate_s"] - 20 <= plan["burns"][0]["end_s"]
+            or plan["correction_s"] - plan["estimate_s"] < LEAD_S + step
+            or plan["burns"][1]["time_s"] - plan["correction_s"] < LEAD_S
+        ):
+            raise ValueError("飞行时间不足以完成定轨和两次调姿")
     events = ()
     if event := plan.get("event"):
         from sat_sim.bsk_engine.installed_thrusters import VALVE_CLOSED, THRUST_LOSS
@@ -150,7 +165,15 @@ def run_whole(standalone, preview=False, conductance=2.0, step=0.5):
         return {"plan": plan}
     engine = plan["engine"]
     radius = plan["earth_radius_m"] + plan["initial_altitude_m"]
-    rate = math.sqrt(plan["earth_mu_m3_s2"] / radius**3)
+    from .transfer import kepler_state
+
+    _, _, anomaly = kepler_state(
+        radius,
+        plan.get("initial_eccentricity", 0.0),
+        np.asarray(plan["initial_basis"]),
+        plan.get("initial_true_anomaly_deg", 0.0),
+        -lead,
+    )
     values = dict(
         engine,
         solar_panel_structure_conductance_w_k=conductance,
@@ -158,8 +181,9 @@ def run_whole(standalone, preview=False, conductance=2.0, step=0.5):
         orbit_radius_m=radius,
         inclination_deg=plan["initial_inclination_deg"],
         raan_deg=plan["initial_raan_deg"],
-        eccentricity=0.0,
-        initial_true_anomaly_rad=(-lead * rate) % math.tau,
+        eccentricity=plan.get("initial_eccentricity", 0.0),
+        arg_perigee_deg=plan.get("initial_arg_perigee_deg", 0.0),
+        initial_true_anomaly_rad=math.radians(anomaly),
         initial_pointing_error_deg=0.0,
         initial_body_rate_x_rad_s=0.0,
         initial_body_rate_y_rad_s=0.0,
@@ -180,6 +204,10 @@ def run_whole(standalone, preview=False, conductance=2.0, step=0.5):
         transfer_plan=plan,
     )
     rows = UnifiedNativeRuntime(cfg).run().trace_rows
+    if len(plan["burns"]) == 3:
+        arrival_tick = math.ceil(
+            max(lead + plan["flight_time_s"], plan["burns"][-1]["end_s"]) / step
+        )
     return summarize(plan, rows, arrival_tick)
 
 
@@ -203,7 +231,7 @@ def summarize(plan, rows, arrival_tick):
         index = 0
         if f > 0.0 and i:
             start = rows[i - 1]["time_s"]
-            index = 1 if start < burns[1]["time_s"] - 1e-8 else 2
+            index = sum(start >= b["time_s"] - 1e-8 for b in burns)
             b = burns[index - 1]
             b.setdefault("actual_start_s", start)
             b.setdefault(
@@ -252,6 +280,21 @@ def summarize(plan, rows, arrival_tick):
             }
         )
         frame["values"]["propulsion.mass.total_kg"] = dry + r["propulsion.fuel_mass_kg"]
+        if plan.get("midcourse"):
+            nav = plan.get("navigation", {})
+            if nav.get("applied") and t <= nav["epoch_s"]:
+                frame["values"]["transfer.second_start_s"] = plan["original_insertion"][
+                    "time_s"
+                ]
+                frame["values"]["transfer.planned_fuel_kg"] = (
+                    burns[0]["propellant_kg"]
+                    + plan["original_insertion"]["propellant_kg"]
+                )
+            if t >= nav.get("epoch_s", math.inf):
+                frame["values"]["transfer.navigation_rms_m"] = nav["position_rms_m"]
+            frame["values"]["transfer.correction_active"] = int(
+                index == 2 and len(burns) == 3
+            )
         frames.append(frame)
     arrival = frames[arrival_tick]
     vals = arrival["values"]
@@ -259,15 +302,15 @@ def summarize(plan, rows, arrival_tick):
     # Compare both states at the same physical epoch, including clock rounding.
     dt = t - plan["departure_s"] - plan["flight_time_s"]
     radius = plan["earth_radius_m"] + plan["target_altitude_m"]
-    rate = math.sqrt(plan["earth_mu_m3_s2"] / radius**3)
-    phase = dt * rate
-    co, si = math.cos(phase), math.sin(phase)
-    r0, v0 = (
-        np.asarray(plan["target_position_m"]),
-        np.asarray(plan["target_velocity_m_s"]),
+    from .transfer import kepler_state
+
+    p, v, _ = kepler_state(
+        radius,
+        plan.get("target_eccentricity", 0.0),
+        np.asarray(plan["target_basis"]),
+        plan["target_arrival_phase_deg"],
+        dt,
     )
-    p = co * r0 + si * v0 / rate
-    v = co * v0 - si * r0 * rate
     pos = [vals["orbit.position_m_" + a] for a in "xyz"]
     vel = [vals["orbit.velocity_m_s_" + a] for a in "xyz"]
     return dict(
@@ -282,7 +325,7 @@ def summarize(plan, rows, arrival_tick):
             velocity_m_s=vel,
             position_error_m=math.dist(pos, p),
             velocity_error_m_s=math.dist(vel, v),
-            altitude_error_m=math.hypot(*pos) - radius,
+            altitude_error_m=math.hypot(*pos) - math.hypot(*p),
             phase=frames[-1]["values"]["transfer.phase"],
             used_kg=vals["propulsion.propellant_used_kg"],
             remaining_kg=vals["propulsion.fuel_mass_kg"],

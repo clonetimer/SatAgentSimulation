@@ -3515,6 +3515,7 @@ class UnifiedNativeRuntime:
                     from .transfer_guidance import TransferGuidance
                     guidance = TransferGuidance(sc, reference, propulsion_controller, cfg.step_s)
                     if cfg.transfer_plan:
+                        guidance.tank_message = propulsion_graph.fuel_tank.fuelTankOutMsg
                         guidance.arm(cfg.transfer_plan)
                     add(guidance, guidance.ModelTag, "basilisk_project_native", 104)
                     whole_modules["transfer_guidance"] = guidance
@@ -4979,7 +4980,7 @@ class UnifiedNativeRuntime:
                         plan = transfer.plan
                         starts = [b["time_s"] for b in plan["burns"]] if plan else [-1., -1.]
                         for row in live_rows:
-                            row["transfer.first_start_s"], row["transfer.second_start_s"] = starts
+                            row["transfer.first_start_s"], row["transfer.second_start_s"] = starts[0],starts[-1]
                             row["transfer.target_altitude_m"] = plan["target_altitude_m"] if plan else -1.
                             row["transfer.planned_fuel_kg"] = plan["propellant_used_kg"] if plan else -1.
                     _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
