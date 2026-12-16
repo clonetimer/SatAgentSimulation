@@ -43,9 +43,9 @@ jobs:
       - name: Download pinned BIRDS-4 full-FM CAD evidence
         uses: actions/download-artifact@v4
         with:
-          name: birds4-fm-cad-reference-43692477458
+          name: birds4-fm-cad-reference-48792872933
           repository: clonetimer/SatAgentSimulation
-          run-id: 43692477458
+          run-id: 48792872933
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/birds4-reference
       - name: Export authoritative engineering object tree

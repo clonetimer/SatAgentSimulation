@@ -45,9 +45,9 @@ jobs:
       - name: Download pinned P9-I BIRDS-4 CAD source evidence
         uses: actions/download-artifact@v4
         with:
-          name: birds4-fm-cad-reference-43692477458
+          name: birds4-fm-cad-reference-48792872933
           repository: clonetimer/SatAgentSimulation
-          run-id: 43692477458
+          run-id: 48792872933
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/p9m3/cad
       - name: Download latest accepted P9-M2 candidate mapping
