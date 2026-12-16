@@ -96,6 +96,7 @@
 | `diagnose_windows.ps1` | 环境诊断 | active | 保留并统一文件头与入口 |
 | `export_native_vizard.py` | 官方 Basilisk Vizard 原生回放导出 | active | 仅本机有限时长原生整星；官方 vizInterface 生成不可覆盖的 .bin 与 SHA-256 清单；不是浏览器三维播放器或实时流 |
 | `export_astrograph_diagnostic_mapping.py` | 诊断映射导出 | active | 导出故障机理、遥测特征和诊断 Pipeline 的受控互操作包 |
+| `export_blender_display.py` | Blender 整星外观模型导出 | active | 用 Blender 5.2 从 satellite_inorbit.blend 的 SAT_root 导出展示用 GLB，供数字场景和变轨回放使用 |
 | `generate_astrograph_rw_fault_dataset.py` | 数据集生成 | active | 生成反作用轮故障/名义配对数据和受控 sidecar 契约 |
 | `generate_taskspec_schema.py` | 构建生成 | active | 保留并统一文件头与入口 |
 | `generate_whole_spacecraft_adcs_eps_dataset.py` | 数据集生成 | active | 生成整星 ADCS/EPS 正常与单故障成对时序数据、清单和校准证据 |

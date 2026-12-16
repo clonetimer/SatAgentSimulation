@@ -1,4 +1,7 @@
-"""Blender 5.2 background export of the supplied satellite_inorbit.blend, visual geometry only."""
+"""用途：从用户提供的 Blender 整星场景生成仅用于外观展示的模型。
+参数：blender -b --factory-startup --disable-autoexec satellite_inorbit.blend --python-exit-code 1 -P scripts/export_blender_display.py
+输出：覆盖 src/sat_sim/web/spacecraft-display.glb，保留源场景、参考 CAD 和仿真配置。使用 Blender 5.2 自带的 bpy。
+"""
 
 from pathlib import Path
 import bpy
