@@ -1,3 +1,4 @@
+import {currentOrbit,ellipse,transferPaths,pathLegend,transferMetrics,bindFollow,craftFrame,renderTimeline} from './transfer-view.js';
 const byId = id => document.getElementById(id);
 const endpoint = '/workbench/orbit-transfers';
 const form = byId('transferForm');
@@ -73,26 +74,26 @@ const position = frame => axes.map(axis => frame.values[`orbit.position_m_${axis
 const velocity = frame => axes.map(axis => frame.values[`orbit.velocity_m_s_${axis}`]);
 const earthHost=byId('transferEarth'), legend=byId('pathLegend');
 let globe;
-function drawPaths(){
+const followButton=byId('followEarth');
+bindFollow(earthHost,followButton,()=>globe);
+function framePaths(frame,index){
   const {plan,frames}=activeRecord;
-  const reference=(altitude,e=0,basis=[[1,0,0],[0,1,0]])=>Array.from({length:361},(_,i)=>{
-    const a=i*Math.PI/180;
-    return basis[0].map((x,k)=>(plan.earth_radius_m+altitude)*(x*(Math.cos(a)-e)+basis[1][k]*Math.sqrt(1-e*e)*Math.sin(a)));
-  });
-  const series=[
-    {title:'初始轨道',color:'#9bbaff',points:reference(plan.initial_altitude_m,plan.initial_eccentricity,plan.initial_basis)},
-    {title:'目标轨道',color:'#cda8ff',points:reference(plan.target_altitude_m,plan.target_eccentricity,plan.target_basis)},
-    {title:'实际轨迹',color:'#7de4dc',points:frames.map(position)},
-  ];
-  if(plan.planned_positions_m) series.push({title:plan.navigation?.applied?'原计划轨迹':'计划轨迹',color:'#ffca7d',dashed:true,points:plan.planned_positions_m});
+  const revised=frame.values['transfer.navigation_status']===2&&plan.revised_positions_m;
+  const target=ellipse(plan.target_semi_major_axis_m??plan.earth_radius_m+plan.target_altitude_m,
+    plan.target_eccentricity??0,plan.target_basis??[[1,0,0],[0,1,0]]);
+  return transferPaths(currentOrbit(frame.values,plan.earth_mu_m3_s2),target,
+    revised||plan.planned_positions_m||[],frames.slice(0,index+1).map(position));
+}
+function drawPaths(){
+  const index=Math.min(slider.valueAsNumber,activeRecord.frames.length-1);
+  const series=framePaths(activeRecord.frames[index],index);
   globe.setPaths(series);
-  legend.replaceChildren(...series.map(({title,color},index)=>{
-    const label=document.createElement('label'),toggle=document.createElement('input');
-    toggle.type='checkbox';toggle.checked=true;label.style.color=color;
-    toggle.onchange=()=>globe.showPath(index,toggle.checked);
-    label.append(toggle,title);
-    return label;
-  }));
+  pathLegend(legend,globe,series);
+}
+function drawTransferFrame(frame,index){
+  const series=framePaths(frame,index);
+  for(const i of [0,2,3])globe.updatePath(i,series[i].points);
+  globe.update(position(frame),[],null,craftFrame(frame.values));
 }
 const displayHost=byId('transferDisplay'),displayButton=byId('toggleDisplay');
 displayHost.className='display-stage';
@@ -122,7 +123,7 @@ displayButton.onclick=async()=>{
 function flatView(){
   closeDisplay();
   globe?.dispose();globe=null;
-  earthHost.hidden=legend.hidden=byId('resetEarth').hidden=true;
+  earthHost.hidden=legend.hidden=followButton.hidden=byId('resetEarth').hidden=true;
   canvas.hidden=canvas.nextElementSibling.hidden=false;
   byId('toggleEarth').textContent='三维地球';
   renderFrame();
@@ -133,7 +134,7 @@ byId('toggleEarth').onclick=async()=>{
   byId('toggleEarth').disabled=true;
   try{
     const {mountLiveEarth}=await import('./live-earth.js');
-    earthHost.hidden=legend.hidden=byId('resetEarth').hidden=false;
+    earthHost.hidden=legend.hidden=followButton.hidden=byId('resetEarth').hidden=false;
     canvas.hidden=canvas.nextElementSibling.hidden=true;
     globe=mountLiveEarth(earthHost,flatView);
     byId('toggleEarth').textContent='平面轨迹';
@@ -142,7 +143,7 @@ byId('toggleEarth').onclick=async()=>{
     flatView();showStatus('无法加载三维地球，已切换到平面轨迹。',true);
   }finally{displayButton.disabled=byId('toggleEarth').disabled=false}
 };
-byId('resetEarth').onclick=()=>{if(display)return display.reset();drawPaths();renderFrame()};
+byId('resetEarth').onclick=()=>{if(display)return display.reset();globe?.reset()};
 
 function setBusy(busy) {
   for (const element of form.elements) element.disabled = busy;
@@ -225,31 +226,20 @@ function plot(frame) {
   ctx.font = '12px system-ui';
   ctx.textAlign = 'center';
   ctx.fillText('地球', 0, 4);
-  ctx.strokeStyle = '#7792a3';
-  ctx.setLineDash([4, 4]);
-  for (const [radius,basis,e=0] of [[initial,plan.initial_basis,plan.initial_eccentricity],[target,plan.target_basis,plan.target_eccentricity]]) {
+  const index=slider.valueAsNumber;
+  for(const {color,points,dashed} of framePaths(frame,index)){
     ctx.beginPath();
-    if(!basis)ctx.arc(0, 0, radius * scale, 0, Math.PI * 2);
-    else for(let i=0;i<=360;i++){
-      const angle=i*Math.PI/180;
-      const xy=basis[0].map((u,k)=>radius*scale*(u*(Math.cos(angle)-e)+basis[1][k]*Math.sqrt(1-e*e)*Math.sin(angle)));
-      ctx.lineTo(xy[0],-xy[1]);
-    }
+    ctx.setLineDash(dashed?[5,4]:[]);
+    points.forEach(([x,y],i)=>{
+      if(i===0)ctx.moveTo(x*scale,-y*scale);
+      else ctx.lineTo(x*scale,-y*scale);
+    });
+    ctx.lineWidth=dashed?1.5:1.25;
+    ctx.strokeStyle=color;
     ctx.stroke();
   }
-
   ctx.setLineDash([]);
-  ctx.beginPath();
-  frames.forEach((point, index) => {
-    const [x, y] = position(point);
-    if (index === 0) ctx.moveTo(x * scale, -y * scale);
-    else ctx.lineTo(x * scale, -y * scale);
-  });
-  ctx.strokeStyle = '#88dccc';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  for (const point of frames.filter(point => point.values['transfer.burn_index'])) {
+  for (const point of frames.slice(0,index+1).filter(point => point.values['transfer.burn_index'])) {
     const [x, y] = position(point);
     ctx.beginPath();
     ctx.arc(x * scale, -y * scale, 4, 0, Math.PI * 2);
@@ -285,10 +275,82 @@ function showDecision(v, plan) {
   }));
 }
 
+// Preview only the input ellipses. No implied burn times or solved path.
+const previewCanvas=byId('orbitPreview');
+function previewOrbits(){
+  if(activeRecord)return;
+  const full=method.value==='lambert'&&byId('elementsMode').value==='full';
+  const radius=6378.137,deg=Math.PI/180;
+  function orbit(prefix){
+    const read=k=>planes.get(prefix+'_'+k).valueAsNumber;
+    const a=full?read('semi_major_axis_m'):radius+byId(prefix+'Altitude').valueAsNumber;
+    const e=full?read('eccentricity'):0;
+    const i=read('inclination_deg')*deg,node=read('raan_deg')*deg,omega=full?read('arg_perigee_deg')*deg:0;
+    const vector=u=>[
+      Math.cos(node)*Math.cos(u)-Math.sin(node)*Math.sin(u)*Math.cos(i),
+      Math.sin(node)*Math.cos(u)+Math.cos(node)*Math.sin(u)*Math.cos(i),
+      Math.sin(u)*Math.sin(i),
+    ];
+    return ellipse(a,e,[vector(omega),vector(omega+Math.PI/2)]);
+  }
+  const initial=orbit('initial'),target=orbit('target');
+  const w=previewCanvas.clientWidth,h=previewCanvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  previewCanvas.width=w*dpr;previewCanvas.height=h*dpr;
+  const ctx=previewCanvas.getContext('2d');
+  const max=r=>r.reduce((m,p)=>Math.max(m,Math.hypot(...p)),0);
+  const scale=.43*Math.min(w,h)/Math.max(radius,max(initial),max(target));
+  ctx.setTransform(dpr,0,0,dpr,w*dpr/2,h*dpr/2);
+  if(!Number.isFinite(scale)||!initial.length||!target.length){
+    byId('previewText').textContent='请填写有效的轨道参数后预览。';
+    return;
+  }
+  const r=scale*radius;
+  const shade=ctx.createRadialGradient(-r*.36,-r*.48,0,0,0,r);
+  shade.addColorStop(0,'#34678b');shade.addColorStop(1,'#102635');
+  ctx.beginPath();ctx.arc(0,0,r,0,2*Math.PI);ctx.fillStyle=shade;ctx.fill();
+  ctx.strokeStyle='#54849b';ctx.stroke();ctx.strokeStyle='#5f94af69';
+  for(const t of [.3,.65,.9]){
+    ctx.beginPath();ctx.ellipse(0,0,t*r,r,0,0,Math.PI*2);ctx.stroke();
+    for(const sign of [-1,1]){
+      const x=r*Math.sqrt(1-t*t);
+      ctx.beginPath();ctx.moveTo(-x,sign*r*t);ctx.lineTo(x,sign*r*t);ctx.stroke();
+    }
+  }
+  for(const [points,ink] of [[initial,'#8dbbff'],[target,'#d9aaff']]){
+    ctx.beginPath();ctx.strokeStyle=ink;ctx.lineWidth=2.4;
+    for(const [x,y] of points)ctx.lineTo(x*scale,-y*scale);
+    ctx.stroke();
+  }
+  byId('previewText').textContent='轨道预览 · 地心惯性系 XY 投影。求解后可查看转移计划和实际轨迹。';
+}
+new ResizeObserver(previewOrbits).observe(previewCanvas);
+form.addEventListener('input',previewOrbits);
+form.addEventListener('change',previewOrbits);
+
+const play=byId('playTransfer');
+let playTimer;
+function stopReplay(){
+  clearInterval(playTimer);playTimer=null;
+  play.textContent='逐帧播放';
+}
+play.onclick=()=>{
+  if(playTimer||!activeRecord)return stopReplay();
+  if(slider.valueAsNumber>=Number(slider.max)){slider.value='0';renderFrame()}
+  play.textContent='暂停';
+  playTimer=setInterval(()=>{
+    slider.stepUp();renderFrame();
+    if(slider.valueAsNumber>=Number(slider.max))stopReplay();
+  },100);
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReplay()});
+
 function renderFrame() {
   if (!activeRecord) return;
   const index = slider.valueAsNumber;
   const frame = activeRecord.frames[index];
+  renderTimeline(byId('replayStages'),frame.values,frame.time_s,activeRecord.plan);
   const element=(key,unit='',divisor=1)=>{
     const x=frame.values['orbit.'+key];
     return Number.isFinite(x)?number(x/divisor)+unit:'—';
@@ -298,25 +360,25 @@ function renderFrame() {
     '升交点赤经 '+element('raan_deg','°'),'近地点幅角 '+element('arg_perigee_deg','°'),
     '真近点角 '+element('true_anomaly_deg','°')].join(' · ');
   const v = velocity(frame);
-  const burn = frame.values['transfer.burn_index'];
   byId('transferTime').textContent = `#${frame.sequence} · ${number(frame.time_s)} s`;
   slider.setAttribute('aria-valuetext', byId('transferTime').textContent);
-  byId('frameAltitude').textContent = `${number(frame.values['orbit.altitude_m'] / 1000)} km`;
-  byId('frameSpeed').textContent = `${number(Math.hypot(...v))} m/s`;
+  byId('frameAltitude').textContent = `${number(Number((frame.values['orbit.altitude_m'] / 1000).toFixed(3)))} km`;
+  byId('frameSpeed').textContent = `${number(Number(Math.hypot(...v).toFixed(3)))} m/s`;
   byId('framePosition').textContent = `位置（X、Y、Z） ${position(frame).map(number).join(' / ')} m`;
   byId('frameVelocity').textContent = `速度（X、Y、Z） ${v.map(number).join(' / ')} m/s`;
-  byId('frameBurnRow').hidden = !burn;
-  byId('frameBurn').textContent = burn ? burnNames[burn - 1] : '';
+  const assessment=byId('transferMetrics');
+  assessment.hidden=!Number.isFinite(frame.values['transfer.remaining_delta_v_m_s']);
+  if(!assessment.hidden)assessment.replaceChildren(...transferMetrics(frame.values).map(([name,value])=>{
+    const line=document.createElement('div'),label=document.createElement('dt'),reading=document.createElement('dd');
+    label.textContent=name;reading.textContent=value;line.append(label,reading);return line;
+  }));
   byId('engineFrame').hidden = !activeRecord.plan.engine;
   if (activeRecord.plan.engine) {
     const v = frame.values;
     byId('engineFrame').textContent = `推力 ${number(v['propulsion.total_thrust_n'])} N · 推进剂剩余 ${number(v['propulsion.fuel_mass_kg'])} kg · 总质量 ${number(v['propulsion.mass.total_kg'])} kg`;
     if ('transfer.phase' in v) {
       if (!byId('permission').hidden) showDecision(v, activeRecord.plan);
-      const nav=activeRecord.plan.navigation;
-      const correcting=nav?.applied&&frame.time_s>nav.epoch_s&&frame.time_s<=activeRecord.plan.correction_s;
-      const stage=correcting&&v['transfer.phase']===3?'中途调姿':correcting&&v['transfer.phase']===4?'请求中途修正':v['transfer.phase']===10?'姿态越限，已停止点火':burn ? burnNames[burn-1] : ['待命','出发调姿','请求出发点火','入轨调姿','请求入轨点火','点火完成','未获许可，取消变轨','取消变轨'][v['transfer.phase']];
-      byId('engineFrame').textContent+=` · ${stage} · 指向误差 ${number(v['attitude.truth.pointing_error_deg'])}°`;
+      byId('engineFrame').textContent+=' · 指向误差 '+number(v['attitude.truth.pointing_error_deg'])+'°';
       if(v['transfer.event_active']){
         const event=activeRecord.plan.event;
         byId('engineFrame').textContent+=` · ${event.unit} 号${event.kind==='closed'?'阀门卡闭':'推力退化'} · 1 / 2 号推力 ${number(v['propulsion.thrust_force_n_0'])} / ${number(v['propulsion.thrust_force_n_1'])} N`;
@@ -328,12 +390,14 @@ function renderFrame() {
   if(display){
     const q=[0,1,2,3].map(i=>frame.values['attitude.truth.quaternion_BN_q'+i]);
     displayHost.dataset.sequence=String(frame.sequence);
-    display.update(frame.values['attitude.truth.valid']?q:[],frame.values['orbit.eclipse_factor']);
-  }else if(globe)globe.update(position(frame),[],null);
+    display.update(frame.values['attitude.truth.valid']?q:[],frame.values['orbit.eclipse_factor'],frame.values['propulsion.total_thrust_n']);
+  }else if(globe)drawTransferFrame(frame,index);
   else plot(frame);
 }
 
 function showRecord(record) {
+  stopReplay();
+  const first=!activeRecord;
   activeRecord = record;
   displayButton.hidden=record.plan.execution!=='whole';
   if(displayButton.hidden&&displayOwner)flatView();
@@ -355,7 +419,7 @@ function showRecord(record) {
   const denied = frames.findIndex(({values:v},i) => i>0 &&
     frames[i-1].values['propulsion.burn_permitted'] && v['propulsion.burn_permitted']===0);
   byId('locateDenial').hidden = denied<0;
-  byId('locateDenial').onclick = () => { slider.value = denied; renderFrame(); };
+  byId('locateDenial').onclick = () => { stopReplay();slider.value = denied; renderFrame(); };
   byId('engineMode').value=plan.execution==='whole'?'whole':plan.engine?'finite':'ideal';
   if (plan.engine) {
     for (const [id] of engineFields) byId(id).value=plan.engine[id];
@@ -405,7 +469,7 @@ function showRecord(record) {
     button.disabled = jump < 0;
     button.textContent = burnNames[index];
     button.addEventListener('click', () => {
-      slider.value = jump;
+      stopReplay();slider.value = jump;
       renderFrame();
       slider.focus();
     });
@@ -423,15 +487,17 @@ function showRecord(record) {
   });
   byId('transferBurns').replaceChildren(...rows);
   slider.max = frames.length - 1;
-  if(globe)drawPaths();
   slider.value = arrival.sequence ?? frames.findIndex(frame => frame.values['transfer.burn_index'] === 2);
+  if(globe)drawPaths();
   renderFrame();
+  if(first&&plan.execution==='whole'&&!globe&&!display)byId('toggleEarth').click();
 }
 
 byId('engineCheck').addEventListener('click', run);
 form.addEventListener('submit', run);
 async function run(event) {
   event.preventDefault();
+  stopReplay();
   const preview=event.currentTarget===byId('engineCheck');
   if (!form.reportValidity()) return;
   const payload = {
@@ -486,6 +552,7 @@ async function run(event) {
 }
 
 archive.addEventListener('change', async () => {
+  stopReplay();
   if (!archive.value) {
     archive.value = activeRecord?.archive_id ?? '';
     return;
@@ -505,9 +572,9 @@ archive.addEventListener('change', async () => {
 });
 
 method.addEventListener('change', syncMethod);
-slider.addEventListener('input', renderFrame);
-byId('transferPrevious').addEventListener('click', () => { slider.stepDown(); renderFrame(); });
-byId('transferNext').addEventListener('click', () => { slider.stepUp(); renderFrame(); });
+slider.addEventListener('input',()=>{stopReplay();renderFrame()});
+byId('transferPrevious').addEventListener('click', () => { stopReplay();slider.stepDown(); renderFrame(); });
+byId('transferNext').addEventListener('click', () => { stopReplay();slider.stepUp(); renderFrame(); });
 new ResizeObserver(renderFrame).observe(canvas);
 syncMethod();
 

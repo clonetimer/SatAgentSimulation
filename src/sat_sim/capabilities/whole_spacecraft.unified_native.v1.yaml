@@ -1476,6 +1476,10 @@ parameters:
     default: 286
     min: 240
     max: 310
+  propulsion_transfer_j2:
+    type: boolean
+    required: false
+    default: false
   propulsion_enabled:
     type: boolean
     required: false

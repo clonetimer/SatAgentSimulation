@@ -147,3 +147,37 @@ def test_damaged_archive_does_not_hide_valid_sibling(tmp_path, damage):
         sessions = restarted.get("/interactive/sessions").json()["sessions"]
         assert [row["session_id"] for row in sessions] == ["valid"]
         assert restarted.get("/interactive/sessions/damaged").status_code == 404
+
+
+def test_maneuver_history_single_verified_window(tmp_path):
+    session_id = "maneuver-history"
+    path = "/interactive/sessions/" + session_id
+    spec = _whole_spec(session_id, False)
+    fields = ["orbit.position_m_" + k for k in "xyz"] + [
+        "attitude.truth.quaternion_BN_q" + str(i) for i in range(4)
+    ]
+    spec["task_spec"]["outputs"]["telemetry_streams"][0]["fields"] = fields
+    url = path + "/telemetry-history/whole.fast"
+    query = dict(start_s=0, end_s=3, fields=",".join(fields), max_rows=1001, maneuver=True)
+
+    with _client(tmp_path) as client:
+        assert client.post("/interactive/sessions", json=spec).status_code == 201
+        assert client.get(url, params=query).status_code == 409
+        _run_and_seal(client, path, False)
+        for invalid in (dict(maneuver=False), dict(max_rows=1002), dict(end_s=61),
+                        dict(fields="orbit.unrecorded")):
+            assert client.get(url, params={**query, **invalid}).status_code == 422
+        result = client.get(url, params=query)
+        assert result.status_code == 200, result.text
+        data = result.json()
+        assert data["exact_original_samples"]
+        assert data["frame_count"] == 7
+        assert set(data["frames"][0]["values"]) == set(fields)
+        for group in (fields[:3], fields[3:]):
+            subset = dict(query, maneuver=False, fields=",".join(group))
+            rows = client.get(url, params=subset).json()["frames"]
+            for original, merged in zip(rows, data["frames"], strict=True):
+                assert original == {**merged, "values": {k: merged["values"][k] for k in group}}
+
+    with _client(tmp_path) as client:
+        assert client.get(url, params=query).json() == data

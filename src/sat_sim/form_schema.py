@@ -907,6 +907,7 @@ PARAMETER_LABELS = {
     "payload_thermal_mass_kg": "载荷热节点质量", "payload_specific_heat_j_kg_k": "载荷比热容",
     "payload_thermal_emissivity": "载荷表面发射率", "payload_radiator_area_m2": "载荷散热面积",
     "battery_heater_power_w": "电池加热功率", "battery_heater_setpoint_k": "电池加热设定温度",
+    "propulsion_transfer_j2": "启用地球 J2 摄动（全程）",
     "propulsion_enabled": "启用推进分系统", "propulsion_power_w": "推进功耗",
     "propulsion_burn_start_s": "点火开始时刻", "propulsion_burn_on_time_s": "点火持续时间",
     "propulsion_thrust_n": "推力器推力", "propulsion_isp_s": "推力器比冲",
@@ -2049,6 +2050,8 @@ def _parameter_sections(contract: Any, fields: list[dict[str, Any]]) -> list[dic
                 sections.append({"id": f"parameters_{group_id}", "title": title, "description": "", "field_paths": paths, "parameter_group": group_id})
         for group in groups:
             names = {field["name"] for field in group["fields"]}
+            if group["group"] == "propulsion":
+                names.add("propulsion_transfer_j2")
             paths = [field["path"] for field in parameter_fields if field["path"].split(".")[-1] in names and field["path"] not in assigned]
             if paths:
                 assigned.update(paths)

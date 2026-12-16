@@ -1,3 +1,4 @@
+import {mountTransferView} from './transfer-view.js';
 const thrustKey = 'propulsion.total_thrust_n';
 const axisKey = 'orbit.semi_major_axis_m';
 
@@ -11,7 +12,7 @@ const consecutive = (a, b) => a && b && (
   !finite(a.sequence) || !finite(b.sequence) || b.sequence === a.sequence + 1
 );
 const number = (value, digits = 3) => finite(value)
-  ? new Intl.NumberFormat('zh-CN', {maximumFractionDigits: digits}).format(value) : '—';
+  ? new Intl.NumberFormat('zh-CN', {maximumFractionDigits: digits,useGrouping:false}).format(value) : '—';
 const reading = (value, unit, digits) => finite(value) ? number(value, digits) + ' ' + unit : '—';
 const signed = (value, unit) => finite(value) ? (value > 0 ? '+' : '') + reading(value, unit, 3) : '—';
 
@@ -37,6 +38,54 @@ function propulsionState(values) {
   return finite(thrust) ? '未发力' : '暂无推进遥测';
 }
 
+function mountInspector(panel,plot){
+  const grid=panel.querySelector('.maneuver-grid'),inspector=panel.querySelector('.maneuver-inspector');
+  const [force,orbit]=grid.children;
+  const attitude=inspector.querySelector('.maneuver-attitude');
+  const pages=[inspector.querySelector('.transfer-details'),force,orbit,attitude,plot];
+  const controls=inspector.querySelector('.maneuver-tabs');
+  let active=false,selected=0;
+  const buttons=['评估','推力','轨道','姿态','曲线'].map((name,i)=>{
+    const button=document.createElement('button');
+    button.type='button';button.textContent=name;
+    button.onclick=()=>select(i);
+    controls.append(button);
+    return button;
+  });
+  function select(i){
+    selected=i;
+    for(const [k,button] of buttons.entries()){
+      button.setAttribute('aria-pressed',String(k===i));
+      pages[k].classList.toggle('detail-hidden',k!==i);
+    }
+  }
+  function update(show,v){
+    if(active!==show){
+      active=show;
+      grid.hidden=active;
+      if(active){
+        inspector.append(force,orbit,plot);
+        select(0);
+      }else{
+        grid.append(force,orbit);grid.after(plot);
+        for(const page of pages)page.classList.remove('detail-hidden');
+      }
+    }
+    if(!active)return;
+    const angles=liveEulerAngles(attitudeQuaternion.map(k=>v[k]));
+    buttons[3].hidden=!angles;
+    buttons[4].hidden=plot.hidden;
+    if(buttons[selected].hidden)select(0);
+    if(angles){
+      const values=[...angles,v['adcs.pointing_error_deg']];
+      attitude.querySelectorAll('dd').forEach((dd,i)=>{
+        dd.textContent=finite(values[i])?number(Math.abs(values[i])<.0005?0:values[i],3)+'°':'—';
+      });
+    }
+  }
+  return update;
+}
+
 export function mountManeuverPanel(host, {openCommand, signal} = {}) {
   const panel = document.createElement('section');
   panel.className = 'maneuver-panel';
@@ -46,6 +95,17 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
     '<div class="maneuver-heading"><h2>推进与变轨</h2><strong data-maneuver-state>暂无推进遥测</strong>' +
     '<a class="maneuver-transfer" href="/assets/orbit-transfer.html" target="_blank" rel="noopener">离线轨道转移</a></div>' +
     '<p data-maneuver-transfer hidden></p>'+
+    '<section class="transfer-insight" hidden aria-label="轨道转移评估">'+
+    '<div class="transfer-main"><div class="transfer-map"><div class="transfer-viewport"></div>'+
+    '<div class="map-actions"><button type="button" data-follow></button><button type="button" data-reset>重置视角</button></div>'+
+    '<div class="transfer-key" aria-label="轨迹显示"></div></div>'+
+    '<div class="burn-timeline"></div></div>'+
+    '<div class="maneuver-inspector"><div class="maneuver-tabs" role="group" aria-label="变轨详情"></div>'+
+    '<div class="transfer-details"><h3>变轨评估</h3><dl class="transfer-metrics"></dl>'+
+    '<p class="transfer-navigation"></p><small>位置与速度均对比同一时刻的目标。实际轨迹仅显示当前窗口内已飞过的部分。</small></div>'+
+    '<div class="maneuver-attitude"><h3>三轴姿态</h3><dl class="transfer-metrics">'+
+    ['滚转','俯仰','偏航','指向误差'].map(name=>'<div><dt>'+name+'</dt><dd>—</dd></div>').join('')+
+    '</dl><small>惯性系 · ZYX 欧拉角</small></div></div></section>'+
     '<div class="maneuver-grid"><section class="maneuver-block" aria-label="推进器遥测">' +
     '<h3>实际发力</h3><dl class="maneuver-readings">' +
     '<div><dt>推力器推力之和</dt><dd data-maneuver-thrust>—</dd></div>' +
@@ -82,6 +142,7 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
   const item = name => panel.querySelector('[data-maneuver-' + name + ']');
   const figure = panel.querySelector('figure');
   const canvas = panel.querySelector('canvas');
+  const inspect=mountInspector(panel,figure);
   const thrusters = panel.querySelector('.maneuver-thrusters');
   const details = panel.querySelector('.maneuver-plan');
   let plotted = null, priorPlan;
@@ -89,25 +150,35 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
     if (plotted && !panel.hidden && !figure.hidden) drawManeuver(canvas, plotted);
   });
   watcher.observe(canvas);
-  const dispose = () => watcher.disconnect();
+  const insight=mountTransferView(panel.querySelector('.transfer-insight'));
+  const dispose = () => {watcher.disconnect();insight.clear()};
   signal?.addEventListener('abort', dispose, {once: true});
 
   return {
-    select(visible) { panel.hidden = !visible; },
+    select(visible) { panel.hidden = !visible;if(!visible)insight.clear(); },
     dispose,
     paint({values, time, history = [], plan = null, canCommand = false}) {
       item('state').textContent = propulsionState(values);
       command.hidden = !openCommand || !canCommand;
       const phase=values?.['transfer.phase'];
       transfer.hidden=command.hidden||!finite(phase);
+      if(!panel.hidden)insight.paint(values,time,history);
+      const hasScene=!panel.querySelector('.transfer-insight').hidden;
       const state=item('transfer');
       state.hidden=!phase;
       if(phase){
-        const stage=['待命','出发调姿','出发点火阶段','入轨调姿','入轨点火阶段','两次点火结束','未满足点火条件或错过窗口','已取消','已规划，等待执行','调姿已暂停','姿态越限，已停止点火'][phase];
-        state.textContent=stage+' · 目标高度 '+reading(values['transfer.target_altitude_m']/1000,'km');
-        if([1,2,3,4,8,9].includes(phase))state.textContent+=' · 计划点火 '+reading(values['transfer.first_start_s'],'s')+' / '+reading(values['transfer.second_start_s'],'s');
+        const stage=transferStage(values,time);
+        const target=values['transfer.elements_mode']?'目标半长轴 '+reading(values['transfer.target_orbit']?.[0]/1000,'km'):
+          '目标高度 '+reading(values['transfer.target_altitude_m']/1000,'km');
+        if(hasScene){
+          item('state').textContent=values['propulsion.total_thrust_n']>0?
+            '点火中 · '+reading(values['propulsion.total_thrust_n'],'N'):propulsionState(values);
+          state.textContent=target;
+        }else state.textContent=stage+' · '+target;
+        if(!hasScene&&[1,2,3,4,8,9].includes(phase))state.textContent+=' · 出发 '+reading(values['transfer.first_start_s'],'s')+' · 入轨点火 '+reading(values['transfer.second_start_s'],'s');
       }
       item('thrust').textContent = reading(values?.[thrustKey], 'N', 4);
+      item('fuel').parentElement.hidden=hasScene;
       item('fuel').textContent = reading(values?.['propulsion.fuel_mass_kg'], 'kg', 6);
       item('used').textContent = reading(values?.['propulsion.propellant_used_kg'], 'kg', 6);
       for (const [index, name, unit, digits, divisor] of [
@@ -119,7 +190,8 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
         if (finite(value)) {
           const numeral = document.createElement('span');
           numeral.className = 'maneuver-number';
-          numeral.textContent = number(value / divisor, digits);
+          numeral.textContent = number(value / divisor, unit==='km'?3:digits);
+          output.title=reading(value/divisor,unit,digits);
           output.replaceChildren(numeral, ...(unit ? [' ', unit] : []));
         } else output.textContent = '—';
       }
@@ -174,6 +246,7 @@ export function mountManeuverPanel(host, {openCommand, signal} = {}) {
         }));
       }
       figure.hidden = !frames.some(frame => finite(frame.values[thrustKey]) || finite(frame.values[axisKey]));
+      inspect(hasScene,values);
       plotted = {frames, offset, windows};
       if (!figure.hidden && !panel.hidden) drawManeuver(canvas, plotted);
     },

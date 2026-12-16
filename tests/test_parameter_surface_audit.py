@@ -62,7 +62,9 @@ def test_native_and_continuous_gaps_are_exposed_not_misreported_as_passed_physic
     assert whole["continuous_initial_field_count"] == 183
     assert len(whole["continuous_groups"]["propulsion"]) == 22
     assert len(whole["continuous_groups"]["thermal"]) == 17
-    assert whole["registered_parameter_count"] == 504
+    assert whole["registered_parameter_count"] == 505
+    assert "propulsion_transfer_j2" not in whole["native_source_keys_missing_whole_registry"]
+    assert "propulsion_transfer_j2" not in whole["whole_registry_keys_without_direct_lookup"]
     for key in ("imu_gyro_bias_random_walk_std_rad_s_sqrt_s",
                 "imu_accel_bias_random_walk_std_m_s2_sqrt_s"):
         assert key in whole["continuous_groups"]["adcs"]

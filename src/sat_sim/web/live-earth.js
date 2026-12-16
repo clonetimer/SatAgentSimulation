@@ -1,5 +1,7 @@
+import {craftFrame,transferProgress} from './transfer-view.js';
 import * as THREE from './vendor/globe/three.module.js';
 import { bindLiveCameraInput } from './live-camera-input.js';
+import { orbitRibbon,transferCraft } from './transfer-scene.js';
 
 const earthRadius = 6378137;
 const earthPolarScale = 6356752.3142 / earthRadius;
@@ -33,6 +35,21 @@ export function mountLiveEarth(host, onUnavailable){
   let azimuth=0,elevation=.18,distance=3.65,current=null,hasInitialView=false,disposed=false;
   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 
+  let craft=null,observation=null,following=false,fitRadius=0,overviewDirection;
+  const paths=[];
+  // Draw the enlarged model separately so its wings cannot intersect the globe.
+  // Occlusion is determined from the measured centre, never its display size.
+  const overlay=new THREE.Scene(),sight=new THREE.Line3();
+  const nearest=new THREE.Vector3(),centre=new THREE.Vector3();
+  const look=new THREE.Vector3(),eye=new THREE.Vector3();
+  function orbitalAxes(){
+    const radial=satellite.position.clone().normalize();
+    const normal=observation?.velocity?.every(Number.isFinite)
+      ? new THREE.Vector3().crossVectors(radial,new THREE.Vector3(...toScene(observation.velocity))).normalize()
+      : overviewDirection.clone();
+    const tangent=new THREE.Vector3().crossVectors(normal,radial).normalize();
+    return {radial,tangent};
+  }
   function draw(){
     if(disposed||host.clientWidth===0||host.clientHeight===0)return;
     const width=host.clientWidth,height=host.clientHeight;
@@ -42,10 +59,42 @@ export function mountLiveEarth(host, onUnavailable){
       camera.aspect=width/height;
       camera.updateProjectionMatrix();
     }
-    camera.position.set(distance*Math.cos(elevation)*Math.sin(azimuth),
-      distance*Math.sin(elevation),distance*Math.cos(elevation)*Math.cos(azimuth));
-    camera.lookAt(0,0,0);
+    for(const path of paths)path.material.uniforms.viewport.value.set(width,height);
+    const close=following&&current;
+    look.set(0,0,0);
+    if(close)look.copy(satellite.position);
+    const radius=distance/(fitRadius?Math.min(1,camera.aspect):1);
+    eye.set(Math.cos(elevation)*Math.sin(azimuth),Math.sin(elevation),Math.cos(elevation)*Math.cos(azimuth));
+    camera.up.set(0,1,0);
+    if(close){
+      // Rebuild the local orbital frame at each sample, even on backward seeks.
+      const {radial,tangent}=orbitalAxes();
+      camera.up.crossVectors(radial,tangent).normalize();
+      const {x,y,z}=eye;
+      eye.copy(radial).multiplyScalar(z).addScaledVector(tangent,x).addScaledVector(camera.up,y);
+    }
+    camera.position.copy(look).addScaledVector(eye,radius);
+    camera.lookAt(look);
+    if(craft&&current){
+      const state=craft.update(satellite.position,observation);
+      satellite.visible=state==='position'||state==='no-attitude';
+      sight.set(camera.position,satellite.position);
+      const behind=sight.closestPointToPoint(centre,true,nearest).length()<earthPolarScale;
+      overlay.visible=!behind;
+      const label=behind?'behind':state;
+      if(host.dataset.craft!==label)host.dataset.craft=label;
+      const depth=radius-eye.dot(satellite.position)+eye.dot(look);
+      const pixels=Math.min(width,height)*(close ? .69 : .245);
+      craft.scale(Math.max(.01,depth)*2*Math.tan(camera.fov*Math.PI/360)/height,pixels);
+      satellite.scale.setScalar(Math.max(.6,depth*.29));
+    }
     renderer.render(scene,camera);
+    if(craft&&current&&overlay.visible&&!satellite.visible){
+      renderer.autoClear=false;
+      renderer.clearDepth();
+      renderer.render(overlay,camera);
+      renderer.autoClear=true;
+    }
   }
 
   const textureUrl=new URL('./vendor/globe/textures/earth-blue-marble.jpg',import.meta.url);
@@ -58,7 +107,36 @@ export function mountLiveEarth(host, onUnavailable){
     draw();
   });
 
+  function pointCamera(v){
+    azimuth=Math.atan2(v.x,v.z);
+    elevation=clamp(Math.atan2(v.y,Math.hypot(v.x,v.z)),-1.55,1.55);
+  }
+  function follow(enabled){
+    following=enabled;
+    if(enabled&&current){
+      azimuth=-.32;elevation=.55;
+      const q=observation?.quaternion;
+      if(q?.length===4&&Math.abs(Math.hypot(...q)-1)<.01){
+        // Choose a broadside view once. Keep subsequent motion in the orbital
+        // frame, so an attitude slew remains visible and user rotation is retained.
+        const [w,x,y,z]=q;
+        const wing=new THREE.Vector3(1,0,0).applyQuaternion(new THREE.Quaternion(x,z,-y,w).normalize());
+        const {radial,tangent}=orbitalAxes();
+        const az=Math.atan2(wing.dot(tangent),wing.dot(radial));
+        azimuth=az-Math.sign(az||1)*1.32;
+        azimuth=clamp(azimuth,-1.32,1.32);
+      }
+      distance=.47;
+    }else{
+      pointCamera(overviewDirection);
+      distance=fitRadius*4.14;
+    }
+    host.dataset.following=String(enabled);
+    host.dispatchEvent(new Event('viewchange'));
+    draw();
+  }
   function reset(){
+    if(fitRadius)return follow(false);
     if(!current)return;
     const [x,y,z]=toScene(current);
     // An oblique view separates the station and satellite when their radii align.
@@ -67,13 +145,19 @@ export function mountLiveEarth(host, onUnavailable){
     distance=3.65;
     draw();
   }
-  function zoom(factor){distance=clamp(distance*factor,1.45,12);draw()}
-  function rotate(dx,dy){azimuth-=dx*.009;elevation=clamp(elevation+dy*.009,-1.52,1.52);draw()}
+  function zoom(factor){
+    distance=clamp(distance*factor,following ? .12 : 1.45,following?2:Math.max(12,fitRadius*7));draw()
+  }
+  function rotate(dx,dy){
+    azimuth-=dx*.009;
+    if(following)azimuth=clamp(azimuth,-1.57,1.57);
+    elevation=clamp(elevation+dy*.009,-1.52,1.52);draw()
+  }
 
   bindLiveCameraInput(canvas,{rotate,zoom,reset,onUnavailable,signal});
 
   const resize=new ResizeObserver(draw);resize.observe(host);
-  const paths=[];
+  let transferId='';
   function clearPaths(){
     for(const path of paths.splice(0)){
       scene.remove(path);
@@ -82,24 +166,55 @@ export function mountLiveEarth(host, onUnavailable){
     }
   }
   return {
-    setPaths(series){
-      clearPaths();
-      for(const {points,color,dashed} of series){
-        const geometry=new THREE.BufferGeometry().setFromPoints(points.map(p=>new THREE.Vector3(...toScene(p))));
-        const material=dashed?new THREE.LineDashedMaterial({color,dashSize:.035,gapSize:.023}):new THREE.LineBasicMaterial({color});
-        const path=new THREE.Line(geometry,material);
-        if(dashed)path.computeLineDistances();
-        paths.push(path);
-        scene.add(path);
+    updateOverview(position,track,ground,values,time){
+      const reference=values?.['transfer.reference_m'];
+      const active=values?.['transfer.phase']>0&&values['transfer.phase']!==7&&reference?.length>1;
+      if(active){
+        const id=[values['transfer.first_start_s'],values['transfer.navigation_status'],
+          ...reference[0],...reference.at(-1)].join('/');
+        if(id!==transferId){
+          this.setPaths([{points:reference,color:'#ffc368',width:3,dashed:true}],!transferId);
+          transferId=id;
+        }
+      }else if(transferId){
+        clearPaths();craft.dispose();craft=null;transferId='';
+        following=false;fitRadius=0;hasInitialView=false;distance=3.65;
+        satellite.scale.setScalar(1);overlay.visible=true;
+        delete host.dataset.craft;delete host.dataset.following;
       }
-      elevation=1.24;azimuth=0;hasInitialView=true;
-      const radius=series.reduce((r,s)=>s.points.reduce((m,p)=>Math.max(m,Math.hypot(...p)/earthRadius),r),1);
-      distance=radius*3.75/Math.min(1,host.clientWidth/host.clientHeight||1);
-      camera.far=Math.max(100,3*distance);camera.updateProjectionMatrix();
-      draw();
+      this.update(position,track,ground,active?craftFrame(values):null);
+      return values?.['transfer.phase']?transferProgress(values,time).status:'';
     },
-    showPath(index,visible){paths[index].visible=visible;draw()},
-    update(position,track,ground){
+    setPaths(series,fit=true){
+      if(!craft)craft=transferCraft(overlay,draw);
+      clearPaths();
+      for(const entry of series){
+        const path=orbitRibbon(entry,toScene);
+        path.setPoints(entry.points);
+        path.visible=entry.visible!==false;
+        path.renderOrder=paths.length+1;
+        paths.push(path);scene.add(path);
+      }
+      if(!fit){draw();return}
+      hasInitialView=true;
+      fitRadius=series.reduce((r,s)=>s.points.reduce((m,p)=>Math.max(m,Math.hypot(...p)/earthRadius),r),1);
+      camera.far=Math.max(100,20*fitRadius);camera.updateProjectionMatrix();
+      const orbit=series.find(s=>s.points.length>=8)?.points;
+      overviewDirection=new THREE.Vector3(0,1,.1);
+      if(orbit){
+        const a=new THREE.Vector3(...toScene(orbit[0]));
+        const b=new THREE.Vector3(...toScene(orbit[Math.floor(orbit.length/4)]));
+        const normal=new THREE.Vector3().crossVectors(a,b).normalize();
+        if(normal.y<0)normal.negate();
+        overviewDirection.copy(normal).addScaledVector(a.normalize(),.18).normalize();
+      }
+      follow(false);
+    },
+    follow,
+    showPath(index,visible){if(paths[index])paths[index].visible=visible;draw()},
+    updatePath(index,points){paths[index]?.setPoints(points)},
+    update(position,track,ground,frame=null){
+      observation=frame;
       current=position;
       satellite.visible=Boolean(position);
       if(position)satellite.position.set(...toScene(position));
@@ -124,7 +239,7 @@ export function mountLiveEarth(host, onUnavailable){
     dispose(){
       if(disposed)return;
       disposed=true;controller.abort();resize.disconnect();
-      clearPaths();
+      clearPaths();craft?.dispose();delete host.dataset.craft;delete host.dataset.following;
       for(const object of [earth,satellite,station,trailPoints,link]){object.geometry.dispose();object.material.dispose()}
       trail.material.dispose();texture.dispose();renderer.dispose();canvas.remove();
     },

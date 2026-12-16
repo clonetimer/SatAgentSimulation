@@ -105,7 +105,7 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
 
     corrected = plan.get("compensate_j2", False)
     propagate = partial(integrate, j2=corrected)
-    if corrected and not plan.get("from_navigation"):
+    if corrected and not (plan.get("from_navigation") or plan.get("live_departure")):
         from .transfer import kepler_state
         from .whole_transfer import LEAD_S
 
@@ -204,11 +204,13 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
     segments = arcs(solution.x)
     # Store the commanded arcs before execution, independent of recorded states.
     planned = []
+    planned_times = []
     state = initial
     for a, b, force, rate, index in segments:
         samples = np.linspace(a, b, 33 if index else 241)
         states, _ = propagate(state, a, b, force, rate, samples)
         planned.extend(states[:-1, :3].tolist())
+        planned_times.extend(samples[:-1].tolist())
         state = states[-1]
     planned.append(state[:3].tolist())
     budget = sum((b - a) * q for a, b, _, q, _ in segments)
@@ -219,8 +221,11 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
         if not index:
             continue
         if not engine.propulsion_min_pulse_s <= b - a <= 120:
+            label = f"第 {index} 次点火"
+            if plan.get("from_navigation"):
+                label = "中途修正" if index == 1 else "修正后入轨点火"
             raise ValueError(
-                f"第 {index} 次点火需 {b - a:.4f} s，允许范围为 {engine.propulsion_min_pulse_s} 至 120 s"
+                f"{label}需 {b - a:.4g} s，允许范围为 {engine.propulsion_min_pulse_s} 至 120 s"
             )
         dv = float(np.linalg.norm(solution.x.reshape(2, 3)[index - 1]))
         burns.append(
@@ -237,6 +242,7 @@ def finite_transfer(ideal, engine: Engine, *, preview=False, command_step=None):
         plan,
         engine=config,
         planned_positions_m=planned,
+        planned_times_s=planned_times + [segments[-1][1]],
         ideal_burns=plan["burns"],
         ideal_delta_v_m_s=reference,
         available_delta_v_m_s=available,

@@ -1964,17 +1964,19 @@ class UnifiedNativeRuntime:
         earth = gravity_factory.createEarth()
         if cfg.transfer_plan:
             earth.mu = cfg.transfer_plan["earth_mu_m3_s2"]
-            if cfg.transfer_plan.get("j2"):
-                from .orbital_environment import THIRD_PARTY_DIR
-                from pathlib import Path as AssetPath
-                from os import getenv
-                asset = AssetPath(getenv("SAT_SIM_ASSET_ROOT",str(THIRD_PARTY_DIR))) / "gravity" / "GGM03S-J2-only.txt"
-                if not asset.is_file() and not getenv("SAT_SIM_ASSET_ROOT"):
-                    # Lite distribution includes the same normalized GGM03S C20 only.
-                    asset = AssetPath(__file__).resolve().parents[1] / "orbit" / "earth-j2.txt"
-                if not asset.is_file():
-                    raise ValueError("缺少地球 J2 引力系数文件")
-                earth.useSphericalHarmonicsGravityModel(str(asset),2)
+        standalone_j2 = (cfg.transfer_plan.get("j2") if cfg.transfer_plan else
+                         not cfg.adcs_only and values.get("propulsion_transfer_j2", False))
+        if standalone_j2 and self._orbital_environment.profile == "simplified":
+            from .orbital_environment import THIRD_PARTY_DIR
+            from pathlib import Path as AssetPath
+            from os import getenv
+            asset = AssetPath(getenv("SAT_SIM_ASSET_ROOT",str(THIRD_PARTY_DIR))) / "gravity" / "GGM03S-J2-only.txt"
+            if not asset.is_file() and not getenv("SAT_SIM_ASSET_ROOT"):
+                # Lite distribution includes the same normalized GGM03S C20 only.
+                asset = AssetPath(__file__).resolve().parents[1] / "orbit" / "earth-j2.txt"
+            if not asset.is_file():
+                raise ValueError("缺少地球 J2 引力系数文件")
+            earth.useSphericalHarmonicsGravityModel(str(asset),2)
         earth.isCentralBody = True
         self._orbital_environment.configure_gravity(gravity_factory, earth, sc, add)
         elements = orbitalMotion.ClassicElements()
@@ -3514,8 +3516,8 @@ class UnifiedNativeRuntime:
                 if cfg.transfer_plan or cfg.execution_controller is not None:
                     from .transfer_guidance import TransferGuidance
                     guidance = TransferGuidance(sc, reference, propulsion_controller, cfg.step_s)
+                    guidance.tank_message = propulsion_graph.fuel_tank.fuelTankOutMsg
                     if cfg.transfer_plan:
-                        guidance.tank_message = propulsion_graph.fuel_tank.fuelTankOutMsg
                         guidance.arm(cfg.transfer_plan)
                     add(guidance, guidance.ModelTag, "basilisk_project_native", 104)
                     whole_modules["transfer_guidance"] = guidance
@@ -4774,7 +4776,9 @@ class UnifiedNativeRuntime:
             initial_status.storageLevel = battery.storedCharge_Init
             battery.batPowerOutMsg.write(initial_status, 0, battery.moduleID)
         orbital_environment_evidence = self._orbital_environment.evidence()
-        if self._orbital_environment.spice is not None:
+        if standalone_j2 and self._orbital_environment.spice is None:
+            orbital_environment_evidence["gravity"] = "earth_J2"
+        if standalone_j2 or self._orbital_environment.spice is not None:
             harmonics = earth.gravityModel
             orbital_environment_evidence["initialized_earth_gravity"] = {
                 "body_mu_m3_s2": earth.mu,
@@ -4975,14 +4979,9 @@ class UnifiedNativeRuntime:
                 if not cfg.adcs_only:
                     transfer = whole_modules.get("transfer_guidance")
                     if transfer is not None:
-                        # Negative values are outside every valid planning range.
-                        # Keep the stream schema stable before the first plan.
-                        plan = transfer.plan
-                        starts = [b["time_s"] for b in plan["burns"]] if plan else [-1., -1.]
-                        for row in live_rows:
-                            row["transfer.first_start_s"], row["transfer.second_start_s"] = starts[0],starts[-1]
-                            row["transfer.target_altitude_m"] = plan["target_altitude_m"] if plan else -1.
-                            row["transfer.planned_fuel_kg"] = plan["propellant_used_kg"] if plan else -1.
+                        from sat_sim.orbit.whole_transfer import overlay_live_transfer
+                        overlay_live_transfer(live_rows, transfer.plan,
+                                              standalone_j2 or self._orbital_environment.profile == "spice_wmm")
                     _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
                     _overlay_exact_thermal_trace(live_rows, whole_modules["thermal"], tolerance_s=max(cfg.step_s, cfg.sample_s) + 1.0e-9)
                 observe_mission_bounds(live_rows)
