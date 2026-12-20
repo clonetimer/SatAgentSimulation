@@ -1,0 +1,39 @@
+:host{display:block;min-width:0;container-type:inline-size;--ink:#153448;--label:#455f71;--grid:#d5e2e7;--raw:#426799;--est:#007367;--obs:#a24e08;--surface:#fff;--shade:#0089790d}
+:host([hidden]),[hidden]{display:none!important}
+:host([data-live]){--ink:#edf6fc;--label:#bdd0dc;--grid:#345365;--raw:#9fbef2;--est:#81ebd1;--obs:#ffcb7e;--surface:#0e2030;--shade:#81ebd10e}
+*{box-sizing:border-box;min-width:0}
+section{color:var(--ink);font:inherit;font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;padding:14px 0}
+.tools,.score,.controls,.values{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+button,input,select{border:1px solid var(--grid);border-radius:5px;padding:8px 12px;background:var(--surface);color:var(--ink);font:inherit;min-height:40px;max-width:100%}
+button,summary,select{cursor:pointer}
+button:hover:not(:disabled),button.import{border-color:var(--est);color:var(--est)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid var(--est);outline-offset:2px}
+.tools select{margin-right:auto}
+p,details{margin:10px 0;color:var(--label)}
+[role=alert]{color:var(--obs)}
+.values{padding:14px 0 8px;border-top:1px solid var(--grid);display:grid;grid-template-columns:repeat(3,1fr);align-items:start}
+.values div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px;color:var(--raw)}
+.values div:nth-child(2){color:var(--obs)}
+.values div:last-child{color:var(--est)}
+.values span:before{content:"";display:inline-block;width:1.2em;border-top:2px dashed;vertical-align:middle;margin-right:.5em}
+.values div:nth-child(2) span:before{border:3px solid;border-radius:50%;width:0}
+.values div:last-child span:before{border-top-style:solid}
+strong{font-size:clamp(17px,2.4cqw,24px);font-weight:600}
+canvas{display:block;width:100%;height:clamp(205px,29cqw,300px)}
+:host(:not([data-live])) canvas{cursor:crosshair}
+.score{margin-top:10px;justify-content:space-between}
+.score span{flex:1 1 260px}
+details{border-top:1px solid var(--grid);padding-top:12px;margin-bottom:0}
+summary{width:fit-content;color:var(--est)}
+.controls{margin-top:12px}
+label{display:grid;gap:4px;flex:1}
+@container(max-width:550px){
+  .tools select{width:100%}
+  .tools button{flex:1 0 auto;padding-inline:7px}
+  .values{font-size:13px;gap:4px}
+  .values div{display:block}
+  .values span:before{width:.8em;margin-right:.25em}
+  strong{display:block;font-size:clamp(14px,4.3cqw,19px);letter-spacing:-.03em}
+  input,select{padding-inline:6px;width:100%}
+}
