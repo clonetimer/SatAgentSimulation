@@ -1,3 +1,5 @@
+import {compareSamples} from './twin-compare.js';
+import {openSample} from './twin-sample.js';
 const $=id=>document.getElementById(id);
 const limits={
   soc:['最低荷电状态（%）',30,0,100],storage:['最高存储占用（%）',90,0,100],
@@ -11,7 +13,8 @@ const actions={pause:'暂停时间线',resume:'恢复时间线',cancel:'取消�
 const statuses=['未编排','已加载','执行中','已暂停','已完成','已取消'];
 const modes={standby:'待机',observation:'观测',downlink:'数传',safe:'安全',inertialPoint:'惯性指向'};
 const colors=['#ffce88','#89e1d2','#94bfff','#e69be8'];
-const name=i=>['基准','方案 A','方案 B','方案 C'][i];
+let retryNames=false;
+const name=i=>(retryNames?['终止变轨','继续变轨','延迟变轨']:['基准','方案 A','方案 B','方案 C'])[i];
 const metrics={
  'eps.battery_energy_j':['蓄电池储能（Wh）',1/3600],
  'eps.net_power_w':['电池净功率（W）'],
@@ -60,6 +63,8 @@ for(let i=1;i<=2;i++){
 for(let i=1;i<=2;i++)metrics['comm.data_queue.stream_'+i+'.waiting_ack_packets']=[i+' 号队列待确认包数'];
 Object.assign(metrics,{
  'transfer.phase':['变轨执行阶段'],
+ 'transfer.retry_attempt':['变轨中断次数'],
+ 'transfer.retry_reason':['变轨中断原因'],
  'payload.frame_count':['累计采集帧数'],'payload.dropped_frames':['累计丢帧数'],
  'payload.valid_frames':['累计保留帧数'],'payload.last_sample_s':['最近有效采样时刻（s）'],
  'payload.measurement_valid':['当前测量有效性'],'payload.last_truth_deg':['最近有效帧离轴角真值（°）'],
@@ -229,7 +234,177 @@ function longArc(arc){
  };
  slider.oninput();
 }
-function decision(cases,l){
+const riskMode=n=>n===30?'快速试算':n===120?'正式评估':'自定义评估';
+function renderSensitivity(host,data){
+ const names={duration_factor:'故障持续时间',loss_fraction:'额外推力退化',
+   bias_kg:'燃料测量偏差',settling_s:'额外姿态稳定时间'};
+ const percent=v=>v>0&&v<.000001?'<0.0001%':(100*v).toFixed(v<.001?4:2)+'%';
+ host.replaceChildren();
+ const add=(parent,tag,value)=>{
+   const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;
+ };
+ const primary=data.primary??data;
+ if(primary.message){add(host,'p',primary.message);return}
+ const showTerms=(parent,terms)=>{
+   for(const term of terms){
+     const row=add(parent,'div','');
+     row.className='sensitivity-term';
+     add(row,'span',term.keys.map(key=>names[key]).join(' × '));
+     add(row,'b',percent(term.share));
+   }
+ };
+ const score=m=>'留一验证 Q² '+m.q2.toFixed(3)+(m.rmse_m==null?'':' · 均方根误差 '+m.rmse_m.toFixed(4)+' m');
+ add(host,'strong',riskMode(data.samples)+' · '+data.samples+' 轮 · 到达位置误差');
+ add(host,'p',data.primary?'按主效应与两两交互之和排序。交互同时计入两个因素，总效应不可相加。':'按包含全部交互的总效应排序。');
+ for(const f of primary.factors){
+   const row=add(host,'div','');
+   row.className='sensitivity-row';
+   add(row,'b',f.active?f.rank+' · '+names[f.key]:names[f.key]+' · 未扰动');
+   if(!f.active)continue;
+   add(row,'span','总效应 '+percent(f.total)+'　主效应 '+percent(f.main));
+   add(row,'span','同名次 '+percent(f.stability)+'　排第一 '+percent(f.first));
+   add(row,'small','总效应中间 90% 范围 '+f.span.map(percent).join('～'));
+ }
+ const pairs=primary.terms.filter(t=>t.keys.length===2);
+ add(host,'p','主效应合计 '+percent(primary.orders[0])+' · 两两交互合计 '+percent(primary.orders[1]));
+ showTerms(host,pairs);
+ add(host,'p',score(primary));
+ if(primary.q2<=0)add(host,'p','预测未优于均值基准，排名不可靠。');
+ else if(primary.q2<primary.main_q2)add(host,'small','加入两两交互后预测能力下降，交互贡献需谨慎解读。');
+ add(host,'p','不放回抽取 '+primary.size+' 轮，完成 '+primary.repeats+' 次重拟合。同名次率表示排名稳定性，非成功概率。');
+ if(primary.factors.filter(f=>f.active).length<3)return;
+ const details=add(host,'details','');
+ details.className='sensitivity-high';
+ add(details,'summary','三阶、四阶交互 · 探索性分析');
+ if(data.message){add(details,'p',data.message);return}
+ const caution=data.samples<120?'小样本下高阶占比容易波动，建议用独立种子复核。':'正式评估仍需独立种子验证，高阶贡献不代表确定的物理规律。';
+ const quality=!data.primary?'':data.q2<=0?'全模型未优于均值基准。':
+   data.q2<primary.q2?'加入高阶项后留一预测误差增大，可信度有限。':'本批留一预测未变差，尚不能证明可推广。';
+ add(details,'p',quality+caution);
+ add(details,'small','以下贡献来自独立拟合的全阶模型，不能与上方二阶模型的占比相加。范围为重抽样第 5～95 百分位。');
+ for(const n of [3,4]){
+   const terms=data.terms.filter(t=>t.keys.length===n);
+   if(!terms.length)continue;
+   const span=data.order_ranges?.[n-1];
+   add(details,'p',(n===3?'三阶':'四阶')+'合计 '+percent(data.orders[n-1])+(span?' · 范围 '+span.map(percent).join('～'):''));
+   showTerms(details,terms);
+ }
+ add(details,'p','全阶模型 · '+score(data));
+
+}
+
+function riskSummary({stats,options:o,trials,telemetry,extension},load){
+ const pct=x=>(100*x).toFixed(1)+'%';
+ const range=(a,f=x=>x.toFixed(3))=>a.map(f).join('–');
+ const block=document.createElement('div');
+ function line(text){
+   const el=document.createElement('p');
+   el.textContent=text;
+   block.append(el);
+ }
+ line('蒙特卡洛 · '+riskMode(o.samples)+' · '+o.samples+' 轮 · 种子 '+o.seed+' · 到达位置误差 ≤ '+o.tolerance_m+' m · 最低成功率 '+o.minimum_pct+'%');
+ line('故障时长 ±'+o.duration_pct+'% · 推力下降 0–'+o.loss_pct+'% · 燃料偏差 ±'+o.bias_g+' g · 额外稳定 0–'+o.settling_s+' s');
+ const c=load.compute;
+ if(c){
+   const names=['','低内存','均衡','高性能'];
+   const request={auto:'自动选择',low:'低内存',balanced:'均衡',high:'高性能'}[c.requested];
+   const actual=names[c.parallelism];
+   line('计算策略 · '+(request===actual?'':request+' → ')+actual+' · '+c.parallelism+' 路 · 启动时可用内存 '+(c.available_mib/1024).toFixed(1)+' GiB'+(c.fallback?' · 已回退到串行计算':''));
+ }
+ if(telemetry&&o.samples===30){
+   const label=document.createElement('label'), select=document.getElementById('mcCompute').cloneNode(true);
+   select.id='mcExtendCompute';
+   select.value=document.getElementById('mcCompute').value;
+   label.append('追加计算策略',select);
+   block.append(label);
+   const action=document.createElement('button');
+   action.type='button';
+   action.textContent='追加至正式评估（120 轮）';
+   block.append(action);
+   line('沿用本次归档配置与种子，保留快速试算，只新增第 31～120 轮。');
+   action.onclick=async()=>{
+     action.disabled=true;
+     try{await load.extend(select.value)}
+     catch(e){line(e.message);action.disabled=false}
+   };
+ }
+ if(extension)line('由快速试算 '+extension.source.slice(0,5)+' 追加 · 复用 '+extension.reused+' 轮 · 新算 '+extension.simulated+' 轮 · 本次用时 '+load.elapsed.toFixed(1)+' s');
+ if(telemetry)line('展开方案，选择成功或失败样本进行三维回放。');
+ for(const i of [1,2,0]){
+   const s=stats[i], detail=document.createElement('details'), label=document.createElement('summary');
+   label.textContent=name(i)+(i?' · 成功率 ':' · 安全终止率 ')+pct(s.probability)+' · 耗油 '+range(s.fuel_g)+' g · 到达误差 '+range(s.error_m)+' m';
+   detail.append(label);
+   const body=document.createElement('p');
+   body.textContent='概率的 95% 置信区间 '+range(s.probability_ci,pct)+' · 位置误差均值 '+s.mean_m.toFixed(3)+' m（95% 置信区间 '+range(s.mean_ci_m)+' m）'+(i?' · 再次中断率 '+pct(s.repeat):'')+
+     Object.entries(s.failures).map(([k,v])=>' · '+k+' '+v+' 次').join('');
+   detail.append(body);
+   if(telemetry){
+     const tools=document.createElement('div');
+     tools.className='toolbar';
+     for(const passed of [true,false]){
+       const ids=trials.flatMap((t,j)=>t.plans[i].passed===passed?[j+1]:[]);
+       if(!ids.length)continue;
+       const button=document.createElement('button');
+       button.type='button';
+       button.textContent=(passed?(i?'成功':'安全'):'失败')+'样本回放（'+ids.length+'）';
+       button.onclick=()=>openSample(load,i,ids,trials);
+       tools.append(button);
+     }
+     if(i && s.probability>0 && s.probability<1){
+       const pair=document.createElement('button');
+       pair.type='button';
+       pair.textContent='成功与失败同步对比';
+       pair.onclick=()=>compareSamples(load,i,trials,o);
+       tools.prepend(pair);
+     }
+     const overall=document.createElement('button');
+     overall.type='button';
+     overall.textContent='全部样本敏感性';
+     const report=document.createElement('div');
+     report.className='risk-global';
+     report.hidden=true;
+     tools.prepend(overall);
+     detail.append(tools,report);
+     overall.onclick=async()=>{
+       report.hidden=!report.hidden;
+       overall.setAttribute('aria-expanded',String(!report.hidden));
+       if(report.hidden||report.dataset.loaded)return;
+       overall.disabled=true;
+       report.textContent='正在核对各轮到达帧…';
+       try{
+         const result=await load.overall(i);
+         renderSensitivity(report,result);
+         report.dataset.loaded='1';
+       }catch(e){report.textContent=e.message}
+       finally{overall.disabled=false}
+     };
+   }
+   block.append(detail);
+ }
+ line('耗油含泄漏，从预测起点算至 60 秒。耗油和到达位置误差展示全部样本的中央 95% 区间，含失败样本。成功需通过可行性检查且位置达标。终止只检查安全约束。小样本结果仅供试算。');
+ if(!telemetry)line('此归档仅保存统计摘要，重新评估后可逐样本回放。');
+ $('advice').append(block);
+}
+function decision(cases,l,assessment,load){
+ $('objective').parentElement.hidden=retryNames;
+ if(retryNames){
+   $('decision').hidden=false;
+   if(!assessment){
+     $('advice').textContent='此归档未保存恢复评估，请从中断帧重新预测。';
+     return;
+   }
+   const {chosen,earliest,deadline,reserve,available,plans}=assessment;
+   const reason=assessment.risk?(chosen?'通过基准检查，按成功率、再次中断率和平均位置误差择优':'没有恢复方案同时通过基准检查和成功率门限'):!chosen?'两种恢复方案均未通过检查':plans[3-chosen].reasons.length?'另一恢复方案未通过检查':
+     plans[1].events.length!==plans[2].events.length?'预计再次中断较少':
+     plans[1].score!==plans[2].score?'预计综合到达误差较小':'预计消耗较少或相同';
+   const title=document.createElement('strong');
+   title.textContent='建议'+name(chosen)+' · '+reason;
+   const note=document.createElement('small');
+   note.textContent='点火至完成窗口 '+fmt(earliest)+'–'+fmt(deadline)+' s，起点剩余 '+fmt(available*1000)+' g，需保留超过 '+fmt(reserve*1000)+' g。仅供决策，不自动执行。';
+   $('advice').replaceChildren(title,document.createElement('br'),note);
+   if(assessment.risk)riskSummary(assessment.risk,load);
+   return;
+ }
  $('decision').hidden=cases.length<2||!l;
  if($('decision').hidden)return;
  const risks=cases.map(c=>{
@@ -270,6 +445,7 @@ function radioReading(key,value){
  if(key.startsWith('eps.pdu.')&&key.endsWith('_enabled'))return value?'已供电':'未供电';
  if(key==='mission.timeline.status')return statuses[value];
  if(key==='mission.mode_code')return Object.values(modes)[value];
+ if(key==='transfer.retry_reason')return ['无','指向超限','许可中止','阀门卡闭'][value]??fmt(value);
  if(key==='transfer.phase')return ['未启用','首次调姿','首次点火','滑行调姿','二次点火','点火完成','点火中止','已取消','待执行','保持','指向超限'][value]??fmt(value);
  if(key==='propulsion.burn_permitted')return value?'允许':'禁止';
  if(key==='comm.transmitter.modcod_profile')return ['未选档','BPSK 1/2','QPSK 1/2','QPSK 3/4'][value]??fmt(value);
@@ -282,12 +458,48 @@ function radioReading(key,value){
  if(key==='thermal.heater.heater_on')return value?'开启':'关闭';
  return fmt(value);
 }
-function compare(cases){
+function signalPhase(r){
+ return ({1:'调姿',2:'点火',3:'滑行',4:'二次点火',5:'点火完成',6:'许可中止',10:'指向超限'})[r['transfer.phase']]??'未执行';
+}
+function compare(cases,assessment){
  const rows=[['最低荷电（%）','min_soc',100],['末态荷电（%）','final_soc',100],['最低电池温度（°C）','min_temp'],
  ['最高电池温度（°C）','max_temp'],['末态指向误差（°）','final_error'],['观测（秒）','observed_s'],
  ['生成（Mbit）','generated',1e-6],['交付（Mbit）','delivered',1e-6],['末态存储（Mbit）','final_storage',1e-6],['低电保护（秒）','safe_s']];
  const comparison=rows.filter(([,k])=>cases.every(c=>k in c.summary))
    .map(([label,k,m=1])=>[label,...cases.map(c=>fmt(c.summary[k]*m))]);
+ if(retryNames){
+   const value=v=>v>=0?fmt(v):'—';
+   const attempts=[...new Set(cases.flatMap(c=>c.rows.map(r=>r['transfer.retry_attempt']).filter(n=>n>0)))].sort((a,b)=>a-b);
+   const details=[];
+   for(const n of attempts.length?attempts:[null]){
+     const groups=cases.map(c=>c.rows.filter(r=>!n||r['transfer.retry_attempt']===n));
+     const label=n?'第 '+n+' 次':'';
+     if(n)details.push([label+'中断',...groups.map(g=>{
+       const r=g[0];
+       return r?value(r['transfer.retry_interrupted'])+' s · '+(['','指向超限','许可中止','阀门卡闭'][r['transfer.retry_reason']]??'中止'):'—';
+     })]);
+     details.push([label+'满足条件（s）',...groups.map(g=>value(g.at(-1)?.['transfer.retry_ready']))],
+       [label+'重新点火（s）',...groups.map(g=>value(g.at(-1)?.['transfer.retry_start']))],
+       [label+'恢复推力（s）',...groups.map((g,i)=>{
+         const start=g.at(-1)?.['transfer.retry_start'];
+         if(!(start>0))return '—';
+         // Thrust describes the completed interval, including the interruption frame.
+         const rows=cases[i].rows;
+         const end=rows.find(r=>n&&r['transfer.retry_attempt']>n)?.['transfer.retry_interrupted']??Infinity;
+         return value(rows.find(r=>r.native_time_s>start&&r.native_time_s<=end&&r['propulsion.total_thrust_n']>0)?.native_time_s);
+       })]);
+   }
+   if(assessment){
+     const plans=assessment.plans;
+     details.unshift([assessment.risk?'无扰动基准可行性':'可行性',...plans.map(p=>p.reasons.join('、')||'通过')],
+       ['预计再次中断',...plans.map((p,i)=>!i?'不再点火':p.events.map(e=>fmt(e.time)+' s · '+(['','指向超限','许可中止','阀门卡闭'][e.reason]||'中止')).join('、')||'未发现')],
+       ['点火完成（s）',...plans.map(p=>p.finish==null?'—':fmt(p.finish))],
+       ['起点后消耗（g）',...plans.map(p=>fmt(1000*p.used))],
+       ['最低剩余（g）',...plans.map(p=>fmt(1000*p.fuel))],
+       ['综合到达误差（m）',...plans.map(p=>fmt(p.score))]);
+   }
+   comparison.unshift(...details);
+ }
  const arrivals=cases.map(c=>c.rows.find(r=>r['transfer.arrival_s']>0&&r.native_time_s===r['transfer.arrival_s']));
  if(arrivals.every(r=>r&&Number.isFinite(r['propulsion.impulse_ns']))){
    for(const [label,k,m] of [
@@ -305,9 +517,20 @@ function compare(cases){
  }
  $('ranking').innerHTML=table(['指标',...cases.map((_,i)=>name(i))],comparison);
  $('receipts').replaceChildren();
+ if(assessment){
+   const rule=document.createElement('small');
+   rule.textContent='通过检查后，优先选择预计再次中断少的方案，再比较综合到达误差和消耗。综合误差为位置误差与速度误差乘 30 秒后的平方和开方。风险依据本次预测事件。';
+   $('receipts').append(rule);
+ }
  for(const [i,c] of cases.entries()){
    if(!i)continue;
    const s=c.request;
+   if(s.recovery){
+     const note=document.createElement('p'), last=c.rows.at(-1);
+     note.textContent=name(i)+' · '+(['未触发','等待姿态稳定','等待供电或推进许可','等待延时','已重新规划','中止或无可行解'][last['transfer.retry_status']]??'未执行')+' · '+signalPhase(last);
+     $('receipts').append(note);
+     continue;
+   }
    const params=[actions[s.timeline],modes[s.mode],s.attitude?.join('° / ')+'°',s.heater_w+' W'].filter((_,j)=>[s.timeline,s.mode,s.attitude,s.heater_w][j]!=null);
    const p=document.createElement('p');
    p.textContent=name(i)+' · '+s.at_s+' s · '+params.join(' · ')+' ｜ '+c.receipts.map(r=>
@@ -410,7 +633,33 @@ export function createAnalysis(api){
  $('startup').onchange();
  let key,frame,tab='aligned',ticket=0,timer;
  const tabs=[...document.querySelectorAll('#analysisHost [data-tab]')];
+ let allowRetry=false;
  const boxes=[1,2,3].map(scenario);
+ $('retryChoice').onchange=()=>{
+   const checked=$('retryChoice').checked;
+   $('mcMode').onchange=()=>{
+     const mode=$('mcMode').value;
+     const input=$('mcCount').querySelector('input');
+     $('mcCount').hidden=mode!=='custom';
+     $('mcModeHint').textContent=mode==='30'?'用于快速筛查，排名和高阶贡献可能随种子变化。':
+       mode==='120'?'用于复核贡献与排名，计算量约为快速试算的四倍。':'可设置 5～200 轮，轮次过少时无法估计全部交互。';
+     if(mode!=='custom')input.value=mode;
+     input.disabled=!checked||$('mcPanel').hidden||mode!=='custom';
+   };
+   $('mcEnable').onchange=()=>{
+     $('mcPanel').hidden=!$('mcEnable').checked;
+     for(const el of document.querySelectorAll('[data-risk]'))el.disabled=!checked||$('mcPanel').hidden;
+     $('mcMode').onchange();
+   };
+   $('mcEnable').onchange();
+   $('retryHint').hidden=$('retryWindow').hidden=!checked;
+   $('retryEarliest').disabled=$('retryDeadline').disabled=!checked;
+   $('variants').disabled=$('horizon').readOnly=checked;
+   if(checked){
+     $('variants').value='0';$('variants').onchange();
+     $('orbits').value='0';$('horizon').value=Math.ceil(60-frame.t);
+   }
+ };
  $('variants').onchange=()=>boxes.forEach((b,i)=>b.disabled=b.hidden=i>=+$('variants').value);
  $('variants').onchange();
  $('thresholds').querySelector('.grid').innerHTML=Object.entries(fields).map(([k,[title,v,min,max]])=>
@@ -430,6 +679,11 @@ export function createAnalysis(api){
      api('/'+key+'/snapshots').then(cache=>{if(current===key)showCache(cache)}).catch(()=>{});
    }
    const current=f.simulation;
+   $('retryCompare').hidden=!(allowRetry&&[6,10].includes(current['transfer.phase'])&&f.t<=58);
+   if($('retryChoice').checked){
+     $('retryChoice').checked=!$('retryCompare').hidden;
+     $('retryChoice').onchange();
+   }
    $('eventStatus').hidden=!events.length;
    $('eventStatus').textContent=events.map(e=>{
      if(['shutdown','rate_loss','angle_bias','drop'].includes(e.kind)){
@@ -520,23 +774,29 @@ export function createAnalysis(api){
      runs.replaceChildren();
      runs.hidden=!list.length;
      $('preheat').disabled=$('predict').disabled=list.some(r=>r.state==='running');
-     for(const {id,request:r} of list)runs.add(new Option((r.prepare_only?'预热':startupLabels[r.startup]??'冷启动')+' #'+r.sequence+(r.prepare_only?'':' · '+r.horizon+' s · '+r.scenarios.length+' 个备选')+' · '+id.slice(0,5),id));
+     for(const {id,request:r} of list)runs.add(new Option((r.prepare_only?'预热':startupLabels[r.startup]??'冷启动')+' #'+r.sequence+(r.prepare_only?'':' · '+r.horizon+' s · '+r.scenarios.length+' 个备选')+(r.risk?' · '+riskMode(r.risk.samples)+' '+r.risk.samples+' 轮':'')+' · '+id.slice(0,5),id));
      if(selected)runs.value=selected;
      if(!runs.value){status.textContent='';return}
      const cur=list.find(v=>v.id===runs.value);
      if(cur.state==='running'){
        status.textContent=cur.request.prepare_only?'正在预热…':'正在推演…';
+       if(cur.request.risk&&cur.completed_trials!=null){
+         const n=cur.request.risk.samples;
+         status.textContent=riskMode(n)+' · 已完成 '+cur.completed_trials+' / '+n+' 轮';
+       }
        timer=setTimeout(()=>history(cur.id,Math.min(1200,delay*2)),delay);return;
      }
      if(cur.state==='interrupted'){status.textContent='服务重启，推演已中断';return}
      const {result,request:r}=await api('/'+key+'/forecasts/'+cur.id);
      if(t!==ticket)return;
      if(result.error)throw Error(result.error);
+     retryNames=r.scenarios?.[0]?.recovery==='continue';
      status.textContent='已归档 · 起点 #'+r.sequence+' · '+r.sequence*.5+' s';
      if(result.cases[0].timing){
        $('stageTimes').hidden=false;
        $('stageTimes').textContent=result.cases.map((c,i)=>{
          const m=c.timing;
+         if(result.advice?.risk?.extension)return name(i)+' · 复用快速试算基准';
          if(m.reused_from)return name(i)+' · 复用同帧同方案结果 · 读取 '+(1000*m.startup_s).toFixed(1)+' ms';
          return name(i)+' · '+(m.energy_restored?'从当前状态预测':m.loop_restored?'仅姿控快照':r.startup==='history'?'全历史重放':m.hit?'命中 '+m.from_s+(m.rolling?' s 滚动快照':' s 快照'):m.schedule_verified?'已重建历史、核对调度并恢复动力学状态':m.native_restored?'已重建历史并恢复动力学状态':m.parameter_rebuild?'未命中，按校准记录重建':r.startup==='incremental'?'未命中':'')+
            ' 补算 '+m.replayed_s+' s · '+(r.prepare_only?'预热':'启动')+' '+(1000*m.startup_s).toFixed(1)+' ms'+
@@ -554,8 +814,23 @@ export function createAnalysis(api){
      }
      if(r.prepare_only)return;
      currentRun={result,request:r};updateAudit();
-     longArc(result.arc);decision(result.cases,result.limits);
-     compare(result.cases.map((c,i)=>({...c,request:r.scenarios[i-1]})));
+     const samples='/'+key+'/forecasts/'+cur.id+'/samples/';
+     const load=(j,i)=>api(samples+j+'/'+i);
+     load.elapsed=result.checkpoint.total_s;
+     load.compute=result.checkpoint.compute;
+     load.extend=async compute=>{
+       const current=key;
+       const next=await api('/'+current+'/forecasts/'+cur.id+'/extend',{compute});
+       if(current===key&&runs.value===cur.id)history(next.id);
+     };
+     load.overall=i=>api(samples.slice(0,-8)+'sensitivity/'+i);
+     load.factors=(i,pass,fail,factor)=>{
+       const path=samples.slice(0,-8)+'factors/'+i+'/'+pass+'/'+fail;
+       if(factor==='joint'||factor==='higher')return api(path+'?'+factor+'=true',{});
+       return factor?api(path+'/'+factor):api(path,{});
+     };
+     longArc(result.arc);decision(result.cases,result.limits,result.advice,load);
+     compare(result.cases.map((c,i)=>({...c,request:r.scenarios[i-1]})),result.advice);
      $('comparison').hidden=false;
    }catch(e){if(t===ticket){status.textContent=e.message;$('preheat').disabled=$('predict').disabled=false}}
  }
@@ -573,7 +848,12 @@ export function createAnalysis(api){
      const fast=frame.sequence>0&&!$('startup').querySelector('[value=energy]').hidden&&
        +$('horizon').value<=60&&!+$('orbits').value&&(planned||!+$('variants').value);
      const startup=choice==='auto'?(fast&&!prep?'energy':'incremental'):choice;
-     const r=await api('/'+key+'/forecasts',{startup,sequence:frame.sequence,prepare_only:prep,horizon:prep?2:+$('horizon').value,orbits:prep?0:+$('orbits').value,scenarios:prep?[]:boxes.filter(b=>!b.disabled).map(request)});
+     const windowLimits=!prep&&$('retryChoice').checked?{
+       compute:$('mcEnable').checked?$('mcCompute').value:'auto',
+       risk:$('mcEnable').checked?Object.fromEntries([...document.querySelectorAll('[data-risk]')].map(el=>[el.dataset.risk,+el.value])):null,
+       earliest_restart_s:+$('retryEarliest').value,finish_by_s:+$('retryDeadline').value
+     }:{};
+     const r=await api('/'+key+'/forecasts',{...windowLimits,startup,sequence:frame.sequence,prepare_only:prep,horizon:prep?2:+$('horizon').value,orbits:prep?0:+$('orbits').value,scenarios:prep?[]:$('retryChoice').checked?[{recovery:"continue"},{recovery:"delay"}]:boxes.filter(b=>!b.disabled).map(request)});
      if(t===ticket)history(r.id);
    }catch(e){if(t===ticket){status.textContent=e.message;$('preheat').disabled=$('predict').disabled=false}}
  };
@@ -583,6 +863,10 @@ export function createAnalysis(api){
      $('startup').querySelector('[value=energy]').hidden=!hasEnergy||!demand||!!cfg?.simulation?.multi_pass||!!cfg?.simulation?.propellant_kg&&!cfg?.simulation?.short_transfer;
      $('startup').querySelector('[value=cold]').hidden=!!cfg?.simulation?.short_transfer;
      queueHint=cfg?.simulation?.short_transfer?'恢复贮箱、阀门、推力过渡、累计冲量和制导阶段。以 60 秒为到达时刻，误差相对独立双脉冲目标轨道。':cfg?.simulation?.radio_pass?'恢复选站、过境窗口、发射机启动计时和调制档位，同时保留队列、电源和热控状态。最长预测 60 秒，无新增指令。':cfg?.simulation?.ack_queue?'恢复分区、轮询位置、待确认包、重传计时和地面缓存，同时恢复电源与热控。仅支持 60 秒内的无指令预测。':cfg?.simulation?.dual_queue?'恢复分区、轮询位置和未发完的包，同时恢复电源与热控。仅支持 60 秒内的无指令预测。':'';
+     allowRetry=cfg?.simulation?.short_transfer&&(!cfg.simulation.recovery_policy||cfg.simulation.recovery_policy==='stop');
+     $('mcEnable').checked=false;
+     $('retryEarliest').value='0';$('retryDeadline').value='60';
+     $('retryChoice').checked=false;$('retryChoice').onchange();
      planned=!!(cfg?.simulation?.timeline?.length||cfg?.simulation?.commands?.length);
      for(const box of boxes){
        const el=box.querySelector('[name=timeline]');

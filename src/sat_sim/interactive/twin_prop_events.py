@@ -53,6 +53,7 @@ class PropEvents:
                 row["propulsion.isp_s"] *= 1-progress*e.percent/100
             elif e.kind == "leak" and active:
                 row["propulsion.leak_rate_kg_s"] = e.grams_s/1000
+        row["propulsion.rating_n"] *= getattr(self, "rating_scale", 1.)
         return row
 
     def install(self, add, sc, tank, interval):

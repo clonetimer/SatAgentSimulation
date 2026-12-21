@@ -74,6 +74,8 @@ class Domain(WheelParameters):
     ack_queue: bool = False
     radio_pass: bool = False
     short_transfer: bool = False
+    repeated_recovery: bool = False  # Missing in single-retry archives.
+    recovery_policy: Literal["stop","continue","delay"] = "stop"
     payload_events: list[PayloadEvent] = Field(default_factory=list, max_length=4)
     prop_events: list[PropEvent] = Field(default_factory=list, max_length=4)
     comm_events: list[CommEvent] = Field(default_factory=list, max_length=3)
@@ -133,7 +135,7 @@ class Domain(WheelParameters):
         if self.short_transfer:
             from .twin_propulsion import installation
             propulsion.update(installation(self))
-        return dict(**propulsion, **self.model_dump(exclude={"multi_pass","dual_queue","ack_queue","radio_pass","short_transfer","wheel_events","payload_events","prop_events","comm_events","thermal_events","power_events","sensor_events","timeline","commands","propellant_kg","altitude_km", "soc_percent", "temperature_c", *WheelParameters.model_fields}),
+        return dict(**propulsion, **self.model_dump(exclude={"multi_pass","dual_queue","ack_queue","radio_pass","short_transfer","repeated_recovery","recovery_policy","wheel_events","payload_events","prop_events","comm_events","thermal_events","power_events","sensor_events","timeline","commands","propellant_kg","altitude_km", "soc_percent", "temperature_c", *WheelParameters.model_fields}),
                     rw_friction_mode="coulomb_viscous" if self.rw_viscous_friction_nms else "disabled",
                     orbit_radius_m=6378137 + self.altitude_km * 1000, eccentricity=0,
                     initial_soc=self.soc_percent / 100, initial_battery_temp_k=self.temperature_c + 273.15)
@@ -181,6 +183,7 @@ class Design(BaseModel):
     measurement: Measurement | None = None
     wheel_ramp: WheelRamp | None = None
     on_demand: bool = False
+    continuous_handoff: bool = False  # Missing in legacy archives.
     wheel_tracking: Literal["off","once","continuous"] | None = None
     attitude_ramp: AttitudeRamp | None = None
     attitude_tracking: Literal["off","once","continuous"] | None = None
@@ -243,6 +246,10 @@ def engine(key, config, duration, profile=None):
         runtime.config = replace(runtime.config, twin_power_profile=profile)
     if config.short_transfer:
         from .twin_propulsion import plan
+        from .twin_recovery import RecoveryGuidance
+        profile.guidance_factory = RecoveryGuidance
+        profile.policy = config.recovery_policy
+        profile.repeated = config.repeated_recovery
         runtime.config = replace(runtime.config, transfer_plan=plan(config))
     runtime.prepare()
     return runtime
@@ -308,6 +315,14 @@ class TwinStore:
         with closing(self.db()) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY,task TEXT,created REAL,request TEXT,state TEXT,result TEXT);
+                CREATE TABLE IF NOT EXISTS forecast_factors(
+                    forecast TEXT, strategy INTEGER, success INTEGER, failure INTEGER, payload BLOB NOT NULL,
+                    PRIMARY KEY(forecast,strategy,success,failure));
+                CREATE TABLE IF NOT EXISTS forecast_samples(
+                    forecast TEXT, trial INTEGER, strategy INTEGER, payload BLOB NOT NULL,
+                    PRIMARY KEY(forecast,trial,strategy));
+                DELETE FROM forecast_samples WHERE NOT EXISTS (
+                    SELECT 1 FROM forecasts WHERE id=forecast_samples.forecast AND state='done');
                 UPDATE forecasts SET state='interrupted' WHERE state='running';
                 CREATE TABLE IF NOT EXISTS stream_state(task TEXT PRIMARY KEY, next_seq INTEGER DEFAULT 0,
                     received INTEGER DEFAULT 0, duplicates INTEGER DEFAULT 0, reordered INTEGER DEFAULT 0,
@@ -417,6 +432,9 @@ class TwinStore:
         return factors
 
     def save(self, cfg: Design):
+        cfg = cfg.model_copy(deep=True, update={"continuous_handoff": cfg.on_demand})
+        for domain in (cfg.physical, cfg.simulation):
+            domain.repeated_recovery = domain.short_transfer
         for domain in (cfg.physical, cfg.simulation):
             if domain.radio_pass and (not domain.dual_queue or not domain.ack_queue or domain.multi_pass):
                 raise HTTPException(422,"双站自适应过境需要普通步长和双队列确认重传")
@@ -431,10 +449,10 @@ class TwinStore:
                     or any(e.start >= cfg.duration for e in domain.prop_events)):
                 raise HTTPException(422,"推进故障需双脉冲变轨，每类限一次且早于结束")
             if domain.comm_events:
-                if (not cfg.on_demand or not domain.radio_pass or domain.short_transfer
+                if (not cfg.on_demand or not domain.radio_pass
                         or len({e.kind for e in domain.comm_events}) != len(domain.comm_events)
                         or any(e.start >= cfg.duration for e in domain.comm_events)):
-                    raise HTTPException(422,"通信故障需双站自适应过境、按需重建且不启用变轨，每类限一次且早于结束")
+                    raise HTTPException(422,"通信故障需双站自适应过境、按需重建，每类限一次且早于结束")
             if domain.thermal_events:
                 if (not cfg.on_demand or domain.multi_pass or (domain.propellant_kg and not domain.short_transfer)
                         or len({e.kind for e in domain.thermal_events}) != len(domain.thermal_events)

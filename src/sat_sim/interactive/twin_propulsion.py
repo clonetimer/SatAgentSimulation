@@ -54,7 +54,7 @@ def plan(domain):
     angle = math.radians(elements["initial_arg_perigee_deg"])
     a, b = math.cos(angle), math.sin(angle)
     target = np.array([[a,b],[-b,a]]) @ basis
-    return dict(earth_mu_m3_s2=mu, burns=burns, departure_s=BURNS[0],
+    return dict(recovery_target=arc[-1].tolist(), recovery_axis=basis[1].tolist(), earth_mu_m3_s2=mu, burns=burns, departure_s=BURNS[0],
                 flight_time_s=ARRIVAL-BURNS[0], target_semi_major_axis_m=axis,
                 target_altitude_m=axis-6378137., target_basis=target.tolist(),
                 target_eccentricity=elements["initial_eccentricity"],
@@ -64,6 +64,8 @@ def plan(domain):
                 planned_positions_m=path, tolerance_deg=1., rate_deg_s=.1, settle_s=1.)
 
 
+RETRY_FIELDS = ("transfer.retry_ready", "transfer.retry_start", "transfer.retry_status",
+                "transfer.retry_attempt", "transfer.retry_interrupted", "transfer.retry_reason")
 FIELDS = (
     "propulsion.fuel_mass_kg", "propulsion.propellant_used_kg", "propulsion.burn_active",
     "propulsion.burn_permitted", "propulsion.total_thrust_n", "propulsion.burn_command_on_time_s",
@@ -97,6 +99,7 @@ def capture(sc, modules):
     def command(msg):
         return [msg.timeWritten(), list(msg().OnTimeRequest)[:len(c.on_time_s)]]
     return dict(
+        **({"retry": dict(g.retry)} if hasattr(g,"retry") and (g.profile.policy != "stop" or g.profile.repeated) else {}),
         mass=mass, impulse=modules["prop_events"].impulse if "prop_events" in modules else impulse(g.plan["engine"]["propulsion_initial_propellant_kg"]-mass),
         control={k:getattr(c,k) for k in CONTROL}, widths=list(c.on_time_s),
         start=c.burn_start_s if math.isfinite(c.burn_start_s) else None,
@@ -113,6 +116,10 @@ def restore(clock, state, sc, modules):
     from components.thruster.model import ThrusterTransient
     from components.thruster.native_valve import ValveWindow
     c, valve, interval, tank, g = components(modules)
+    if "retry" in state:
+        g.retry = dict(state["retry"])
+        if g.retry["start"] >= 0 or g.retry.get("attempt", 0) > 1:
+            g.plan = dict(g.plan, burns=state["burns"])
     if state["previous"] != clock or g.plan["burns"] != state["burns"]:
         raise ValueError("变轨时钟或点火计划与快照不一致")
     sc.dynManager.getStateObject(tank.getNameOfMassState()).setState([[state["mass"]]])

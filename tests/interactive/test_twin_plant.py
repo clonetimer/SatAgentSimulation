@@ -541,17 +541,25 @@ def test_thermal_event_restore(epoch):
         main.abort()
 
 
-@pytest.mark.parametrize("epoch", [8., 11., 15.])
-def test_comm_event_jump(epoch):
+@pytest.mark.parametrize("epoch,combined", [(8., False), (11., False), (15., False), (16., True)])
+def test_comm_event_jump(epoch, combined):
     from uuid import uuid4
     from sat_sim.interactive import twin_native
     from sat_sim.interactive.twin import Domain, engine
     from sat_sim.interactive.twin_forecast import DrivenWheelProfile, HISTORY_FIELDS
-    d = Domain(dual_queue=True, ack_queue=True, radio_pass=True, comm_events=[
+    options = dict(dual_queue=True, ack_queue=True, radio_pass=True, comm_events=[
         dict(kind="tx_loss", start=6, rise=4, duration=13, percent=75),
         dict(kind="outage", start=9, duration=4),
         dict(kind="storage", start=12, duration=6, partition="1"),
     ])
+    if combined:
+        options.update(
+            short_transfer=True, propellant_kg=1, initial_pointing_error_deg=.2,
+            power_events=[dict(kind="trip", branch="comm", start=8, duration=5, delay=3)],
+            wheel_events=[dict(kind="jam", wheel=3, start=15, duration=2)],
+            prop_events=[dict(kind="valve_closed", start=17, duration=1.5)],
+        )
+    d = Domain(**options)
     a = DrivenWheelProfile(d)
     a.save_native = a.save_schedule = a.save_energy = True
     a.native_hook = twin_native.checkpoint
@@ -568,6 +576,10 @@ def test_comm_event_jump(epoch):
             assert b.jumped
             for x, y in zip(branch.advance_to(epoch+8), main.advance_to(epoch+8), strict=True):
                 t = x["time_s"]
+                if combined:
+                    for key in ("adcs.pointing_error_deg", "label.power_safe_mode_engaged",
+                                "eps.pdu.comm_enabled", "propulsion.burn_permitted", "propulsion.total_thrust_n"):
+                        assert x[key] == y[key], (t, key)
                 assert x["comm.partition_1.readable"] == int(not 12<=t<18)
                 if 9<=t<13:
                     assert not x["comm.link_budget.link_active"]
@@ -696,6 +708,114 @@ def test_payload_event_jump(epoch):
                         assert x[key] == pytest.approx(y[key],abs=1e-5)
                         continue
                     assert x.get(key) == y.get(key), (epoch, x["time_s"], key)
+        finally:
+            branch.abort()
+    finally:
+        main.abort()
+
+
+def test_history_reader_releases_lock_between_native_steps(tmp_path):
+    import sqlite3
+    from contextlib import closing
+    from types import SimpleNamespace
+    from sat_sim.interactive.twin_forecast import history_frames
+
+    path = tmp_path / "frames.sqlite"
+    store = SimpleNamespace(db=lambda: sqlite3.connect(path, timeout=0))
+    with closing(store.db()) as writer:
+        writer.execute("CREATE TABLE frames(task, seq, pair)")
+        writer.executemany("INSERT INTO frames VALUES ('a', ?, ?)", [(i, str(i)) for i in range(70)])
+        writer.commit()
+        rows = history_frames(store, "a", -1, 65)
+        assert next(rows) == 0
+        writer.execute("INSERT INTO frames VALUES ('b', 0, '0')")
+        writer.commit()
+        assert list(rows) == list(range(1, 66))
+
+
+@pytest.mark.parametrize("strategy,epoch", [("continue", 16.), ("delay", 23.), ("continue", 24.)])
+def test_recovery_keeps_interlock_and_resumes_once(strategy, epoch):
+    from uuid import uuid4
+    from sat_sim.interactive import twin_native
+    from sat_sim.interactive.twin import Domain, engine
+    from sat_sim.interactive.twin_forecast import DrivenWheelProfile
+
+    domain = Domain(short_transfer=True, propellant_kg=1, initial_pointing_error_deg=.2,
+                    recovery_policy=strategy,
+                    wheel_events=[dict(kind="jam", wheel=3, start=15, duration=2)],
+                    prop_events=[dict(kind="valve_closed", start=17, duration=1.5)])
+    profile = DrivenWheelProfile(domain)
+    profile.save_native = profile.save_schedule = profile.save_energy = True
+    profile.native_hook = twin_native.checkpoint
+    main = engine(uuid4().hex, domain, 100, profile)
+    try:
+        prefix = main.advance_to(epoch)
+        restored = DrivenWheelProfile(domain)
+        restored.jump_data = profile.native[1]
+        restored.jump_hook = twin_native.jump
+        restored.restore_energy = True
+        branch = engine(uuid4().hex, domain, 100, restored)
+        try:
+            branch.advance_to(epoch)
+            expected = [row for i in range(int(epoch*2)+1,121) for row in main.advance_to(i/2)]
+            predicted = branch.advance_to(60.)
+            rows = [*prefix, *expected]
+            assert any(x["transfer.phase"] == 10 for x in rows)
+            start = rows[-1]["transfer.retry_start"]
+            ready = rows[-1]["transfer.retry_ready"]
+            assert ready >= 18.5 and start >= ready + (6 if strategy == "delay" else 1)
+            assert rows[-1]["transfer.phase"] == 5
+            assert all(x["propulsion.total_thrust_n"] == 0 for x in rows if 17 <= x["time_s"] < start)
+            for x, y in zip(predicted, expected, strict=True):
+                for key in ("transfer.retry_start", "transfer.first_start_s", "transfer.remaining_delta_v_m_s", "transfer.phase", "propulsion.total_thrust_n",
+                            "propulsion.propellant_used_kg", "transfer.position_error_m"):
+                    assert x[key] == pytest.approx(y[key], abs=1e-8)
+        finally:
+            branch.abort()
+    finally:
+        main.abort()
+
+
+@pytest.mark.parametrize("policy,epoch", [("continue", 16.), ("continue", 28.), ("delay", 33.)])
+def test_repeated_transfer_recovery(policy, epoch):
+    from uuid import uuid4
+    from sat_sim.interactive import twin_native, twin_propulsion
+    from sat_sim.interactive.twin import Domain, engine
+    from sat_sim.interactive.twin_forecast import DrivenWheelProfile
+
+    domain = Domain(short_transfer=True, propellant_kg=1, initial_pointing_error_deg=.2,
+                    repeated_recovery=True, recovery_policy=policy,
+                    wheel_events=[dict(kind="jam", wheel=3, start=15, duration=2)],
+                    prop_events=[dict(kind="valve_closed", start=27.5, duration=3)])
+    profile = DrivenWheelProfile(domain)
+    profile.save_native = profile.save_schedule = profile.save_energy = True
+    profile.native_hook = twin_native.checkpoint
+    main = engine(uuid4().hex, domain, 100, profile)
+    try:
+        prefix = main.advance_to(epoch)
+        restored = DrivenWheelProfile(domain)
+        restored.jump_data = profile.native[1]
+        restored.jump_hook = twin_native.jump
+        restored.restore_energy = True
+        branch = engine(uuid4().hex, domain, 100, restored)
+        try:
+            branch.advance_to(epoch)
+            expected = [row for i in range(int(epoch*2)+1, 121) for row in main.advance_to(i/2)]
+            predicted = branch.advance_to(60.)
+            rows = {r["time_s"]: r for r in (*prefix, *expected)}
+            assert rows[16]["transfer.retry_reason"] == 1
+            assert rows[27.5]["transfer.retry_reason"] == 3
+            assert rows[28]["transfer.retry_attempt"] == 2
+            assert rows[28]["transfer.retry_ready"] == -1
+            assert rows[60]["transfer.retry_attempt"] == 2
+            assert rows[60]["transfer.retry_ready"] >= 31.4
+            start = rows[60]["transfer.retry_start"]
+            assert start >= rows[60]["transfer.retry_ready"] + (6 if policy == "delay" else 1)
+            assert all(r["propulsion.total_thrust_n"] == 0 for t,r in rows.items() if 28 <= t < start)
+            assert rows[60]["transfer.phase"] == 5
+            for x,y in zip(predicted, expected, strict=True):
+                for key in (*twin_propulsion.RETRY_FIELDS, *twin_propulsion.FIELDS):
+                    assert x[key] == pytest.approx(y[key], abs=1e-8), (x["time_s"], key)
         finally:
             branch.abort()
     finally:

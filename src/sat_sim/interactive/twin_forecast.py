@@ -9,6 +9,7 @@ import threading
 import time
 import logging
 from contextlib import closing, ExitStack
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import uuid4
@@ -57,7 +58,7 @@ MISSION_FIELDS = (
 HISTORY_FIELDS = (
     *PAYLOAD_EVENT_FIELDS, *PROP_EVENT_FIELDS, *COMM_EVENT_FIELDS, *TH_FIELDS, *EPS_FIELDS, *EVENT_FIELDS, *SENSOR_FIELDS, *VECTOR_FIELDS,
     *MISSION_FIELDS,
-    *COMM_FIELDS, *RADIO_FIELDS, *twin_propulsion.FIELDS,
+    *COMM_FIELDS, *RADIO_FIELDS, *twin_propulsion.FIELDS, *twin_propulsion.RETRY_FIELDS,
     "adcs.imu_1.sample_time_s", "data.cumulative_offered_bits", "data.cumulative_admitted_bits",
     "data.cumulative_withdrawn_bits", "comm.data_queue.packet_delivered_bps",
     *(f"adcs.control.applied_torque_nm_{i}" for i in range(3)),
@@ -70,6 +71,7 @@ OUTPUT = (*twin_energy.FIELDS,ANGLE,*LOOP,*CHANNELS,*st.FIELDS,*st.ATTITUDE,*HIS
 
 
 class Scenario(BaseModel):
+    recovery: Literal["continue","delay"] | None = None
     model_config = ConfigDict(extra="forbid",allow_inf_nan=False)
     timeline: Literal["pause","resume","cancel"] | None = None
     mode: Literal["standby","observation","downlink","safe","inertialPoint"] | None = None
@@ -78,13 +80,24 @@ class Scenario(BaseModel):
     at_s: float = Field(.5,ge=.5,multiple_of=.5)
 
 
-class Request(BaseModel):
+from .twin_risk import Risk, evaluate, perturb
+
+
+class ComputeOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    compute: Literal["auto", "low", "balanced", "high"] = "auto"
+
+
+class Request(ComputeOptions):
+    risk: Risk | None = None
     model_config = ConfigDict(extra="forbid")
     startup: Literal["history","cold","incremental","loop","energy"] = "history"
     prepare_only: bool = False
     sequence: int = Field(ge=0,le=57600)
     horizon: int = Field(ge=2,le=3600)
     orbits: int = Field(0,ge=0,le=3)
+    earliest_restart_s: float = Field(0, ge=0, le=60)
+    finish_by_s: float = Field(60, ge=0, le=60)
     scenarios: list[Scenario] = Field(default_factory=list,max_length=3)
 
 
@@ -215,6 +228,18 @@ def model_barrier(cfg,key,session):
         fit = twin.OnlineFit(cfg,start)
     return Barrier(key,session,start(cfg.simulation,profile),None,fit,
                    twin.HeaterFit() if cfg.calibrate_heater else None)
+
+
+def history_frames(store, key, after, end):
+    """Release SQLite readers before native integration can block a live writer."""
+    for start in range(after, end, 32):
+        with closing(store.db()) as db:
+            rows = db.execute(
+                "SELECT pair FROM frames WHERE task=? AND seq>? AND seq<=? ORDER BY seq",
+                (key, start, min(start + 32, end)),
+            ).fetchall()
+        for row in rows:
+            yield json.loads(row[0])
 
 
 def advance_observer(b,cfg,frame,records):
@@ -728,7 +753,7 @@ def advance_barrier(b,frame):
                 raise ValueError("快照与仿真域不一致，请复核模型版本 · "+k)
 
 
-def project_case(cfg,frame,case,horizon,prefix=None,*,store=None,key=None,request=None,shared=None,siblings=None):
+def project_case(cfg,frame,case,horizon,prefix=None,*,store=None,key=None,request=None,shared=None,siblings=None,draw=None,snapshot=None):
     started=time.perf_counter()
     session="forecast-"+uuid4().hex
     rows=[]
@@ -744,8 +769,10 @@ def project_case(cfg,frame,case,horizon,prefix=None,*,store=None,key=None,reques
         if fast:
             from . import twin_native
             from .twin import engine
-            with closing(store.db()) as db:
-                _,data=twin_native.load(db,key,request.sequence)
+            data = snapshot
+            if data is None:
+                with closing(store.db()) as db:
+                    _,data=twin_native.load(db,key,request.sequence)
             profile=DrivenWheelProfile(cfg.simulation)
             profile.restore_energy=energy
             profile.jump_hook=twin_native.jump
@@ -788,10 +815,8 @@ def project_case(cfg,frame,case,horizon,prefix=None,*,store=None,key=None,reques
                 runtime=b.runtime
                 advance_barrier(b,frame)
             else:
-                with closing(store.db()) as db:
-                    delta=db.execute("SELECT pair FROM frames WHERE task=? AND seq>? AND seq<=? ORDER BY seq",
-                                     (key,b.sequence,frame["sequence"]))
-                    runtime=advance_observer(b,cfg,frame,(json.loads(r[0]) for r in delta))
+                records = history_frames(store, key, b.sequence, frame["sequence"])
+                runtime = advance_observer(b, cfg, frame, records)
             origin=b.origin
         elif prefix:
             b=model_barrier(cfg,key,session)
@@ -847,6 +872,10 @@ def project_case(cfg,frame,case,horizon,prefix=None,*,store=None,key=None,reques
         mission = getattr(getattr(runtime.config, "twin_attitude_profile", None), "mission", None)
         if mission:
             state["mission_at_origin"] = mission.snapshot()
+        if case.recovery:
+            runtime.config.twin_attitude_profile.policy = case.recovery
+        if draw is not None:
+            perturb(runtime.config.twin_attitude_profile, epoch, draw)
         advance(case.at_s)
         def issue(op,params):
             cmd=Telecommand(command_id=uuid4().hex,session_id=session,session_revision=0,operation=op,
@@ -911,7 +940,109 @@ def long_arc(state,count):
              position_m=r[:3].tolist(),velocity_m_s=r[3:].tolist()) for t,r in zip(times,states)])
 
 
-def run(store,pk,key,cfg,frame,request):
+def copy_quick_trials(store, source, target, original, request, limits, frame):
+    from .twin_risk import judge
+
+    advice = original["advice"]
+    prefix = advice["risk"]["trials"]
+    initial = original["cases"][0]["rows"][0]
+    if (len(prefix) != 30 or original["limits"] != limits.model_dump()
+            or initial["native_time_s"] != frame["t"]
+            or any(frame["simulation"].get(k) != v for k,v in initial.items()
+                   if k not in ("time_s","native_time_s"))):
+        raise ValueError("快速试算起点或约束与当前归档不一致")
+    with closing(store.db()) as db:
+        for number, trial in enumerate(prefix, 1):
+            branches = []
+            for strategy, payload in db.execute(
+                    "SELECT strategy,payload FROM forecast_samples WHERE forecast=? AND trial=? ORDER BY strategy",
+                    (source, number)):
+                sample = json.loads(zlib.decompress(payload))
+                rows = sample["rows"]
+                if (strategy != len(branches) or sample["strategy"] != strategy or sample["trial"] != number
+                        or sample["draw"] != trial["draw"] or rows[0] != initial
+                        or len(rows) != 2*math.ceil(60-frame["t"])+1
+                        or any(r["native_time_s"] != frame["t"]+i*.5 or r["time_s"] != i*.5
+                               for i,r in enumerate(rows))):
+                    raise ValueError(f"第 {number} 轮归档不完整或扰动不一致")
+                branches.append(dict(rows=rows,receipts=[]))
+            if len(branches)!=3 or judge(request.risk,advice,limits,branches,trial["draw"]) != trial["plans"]:
+                raise ValueError(f"第 {number} 轮原始帧与判定不一致，无法追加")
+        with db:
+            db.execute("BEGIN")
+            copied = db.execute("""INSERT INTO forecast_samples(forecast,trial,strategy,payload)
+                SELECT ?,trial,strategy,payload FROM forecast_samples WHERE forecast=?""", (target,source))
+            if copied.rowcount != 90:
+                raise ValueError("快速试算分支数量异常")
+    return prefix
+
+
+def _risk_trial(cfg, frame, plans, key, request, snapshot, draw):
+    # A worker never receives a live engine or DB. One draw at a time per process.
+    return [project_case(cfg, frame, plan, math.ceil(60-frame["t"]), key=key,
+                         request=request, draw=draw, snapshot=snapshot) for plan in plans]
+
+
+def _compute_plan(mode, available, cpus):
+    # Keep room for the host and the main simulation. Each spawned engine
+    # previously peaked near 2 GiB of private commit on Windows.
+    capacity = min(cpus or 1, 3 if available >= 6*2**30 else 2 if available >= 4*2**30 else 1)
+    requested = {"auto": 3, "high": 3, "balanced": 2, "low": 1}[mode]
+    return dict(requested=mode, available_mib=available//2**20, parallelism=min(capacity, requested))
+
+
+def _risk_pool(stack, workers=1):
+    import multiprocessing
+    import os
+    import sys
+    from concurrent.futures import ProcessPoolExecutor
+
+    if (os.cpu_count() or 1) < 2 or not sys.executable or multiprocessing.current_process().daemon:
+        return None
+    try:
+        return stack.enter_context(ProcessPoolExecutor(
+            max_workers=workers, mp_context=multiprocessing.get_context("spawn")))
+    except OSError:
+        logging.warning("Cannot create V3 risk worker, running serially", exc_info=True)
+        return None
+
+
+class _TrialPair:
+    """Overlap the next draw with the current draw, committing both in RNG order."""
+
+    def __init__(self, pool, *args):
+        self.pool, self.args = pool, args
+        self.pending = {}
+        self.completed = 0
+        self.fallback = False
+
+    def disable(self):
+        logging.warning("V3 worker unavailable, continuing serially", exc_info=True)
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        self.pending.clear()
+        self.pool = None
+        self.fallback = True
+
+    def prefetch(self, draw):
+        if self.pool:
+            try:
+                self.pending[id(draw)] = self.pool.submit(_risk_trial, *self.args, draw)
+            except (BrokenProcessPool, OSError):
+                self.disable()
+
+    def simulate(self, draw):
+        if id(draw) in self.pending:
+            future = self.pending.pop(id(draw))
+            try:
+                result = future.result()
+                self.completed += 1
+                return result
+            except (BrokenProcessPool, OSError):
+                self.disable()
+        return _risk_trial(*self.args, draw)
+
+
+def run(store,pk,key,cfg,frame,request,source=None,original=None):
     try:
         started=time.perf_counter()
         cases=[]
@@ -922,6 +1053,12 @@ def run(store,pk,key,cfg,frame,request):
         identities=[(key,request.sequence,request.horizon,case.model_dump_json()) for case in plans]
         cacheable=wave and request.horizon<=60
         cached=[memo.lookup(k) if cacheable else None for k in identities]
+        prefix = ()
+        if source:
+            prefix = copy_quick_trials(store,source,pk,original,request,cfg.limits,frame)
+            cached = original["cases"]
+            for case in cached:
+                case["timing"].update(reused_from=source,startup_s=0.,compute_s=0.)
         missing=cached.count(None)
         try:
             if wave and missing:
@@ -958,8 +1095,53 @@ def run(store,pk,key,cfg,frame,request):
                 arc=long_arc(cases[0]["rows"][0],request.orbits)
             except ValueError as exc:
                 arc={"error":str(exc)}
-        result=json.dumps(dict(cases=cases,startup=request.startup,
-                               checkpoint=dict(shared_restore_s=shared_s,sequence=request.sequence,epoch_s=frame["t"],
+        advice = None
+        compute = None
+        if any(c.recovery for c in request.scenarios):
+            from .twin_advice import assess
+            advice = assess(cases, cfg.limits, max(frame["t"], request.earliest_restart_s), request.finish_by_s)
+            if request.risk:
+                trial = len(prefix)
+
+                with ExitStack() as stack:
+                    pool = snapshot = None
+                    import psutil
+                    compute = _compute_plan(request.compute, psutil.virtual_memory().available,
+                                            psutil.cpu_count())
+                    if compute["parallelism"] > 1:
+                        from . import twin_native
+                        with closing(store.db()) as db:
+                            _, snapshot = twin_native.load(db, key, request.sequence)
+                        pool = _risk_pool(stack, compute["parallelism"]-1)
+                        if not pool:
+                            compute["parallelism"] = 1
+                            compute["fallback"] = True
+
+                    pair = _TrialPair(pool, cfg, frame, plans, key, request, snapshot) if pool else None
+
+                    def simulate(draw):
+                        nonlocal trial
+                        trial += 1
+                        if pair:
+                            branches = pair.simulate(draw)
+                        else:
+                            branches = [project_case(cfg, frame, plan, math.ceil(60-frame["t"]), store=store,
+                                                     key=key, request=request, draw=draw) for plan in plans]
+                        save_samples(store, pk, trial, draw, branches)
+                        return branches
+
+                    evaluate(request.risk, advice, cfg.limits, simulate, prefix=prefix,
+                             prefetch=pair.prefetch if pair else None, width=compute["parallelism"])
+                    compute["worker_trials"] = pair.completed if pair else 0
+                    if pair and pair.fallback:
+                        compute["fallback"] = True
+                if source:
+                    advice["risk"]["extension"] = dict(source=source, reused=len(prefix),
+                        simulated=trial-len(prefix), worker_trials=pair.completed if pair else 0,
+                        worker_fallback=bool(pair and pair.fallback), quick_s=original["checkpoint"]["total_s"])
+                advice["risk"]["telemetry"] = True
+        result=json.dumps(dict(cases=cases,advice=advice,startup=request.startup,
+                               checkpoint=dict(compute=compute,shared_restore_s=shared_s,sequence=request.sequence,epoch_s=frame["t"],
                                                replayed_frames=round(cases[0]["timing"]["replayed_s"]*2),
                                                total_s=time.perf_counter()-started,
                                                initial=None if request.prepare_only else cases[0]["rows"][0]),analysis=frame["analysis"],arc=arc,limits=cfg.limits.model_dump()),allow_nan=False)
@@ -971,12 +1153,168 @@ def run(store,pk,key,cfg,frame,request):
         logging.exception("Forecast failed")
         status,result="failed",json.dumps({"error":str(exc)[:200]})
     with closing(store.db()) as db:
+        if status == "failed":
+            db.execute("DELETE FROM forecast_samples WHERE forecast=?", (pk,))
         db.execute("UPDATE forecasts SET state=?,result=? WHERE id=?",(status,result,pk))
 
 
+def save_samples(store, ident, trial, draw, branches):
+    # Compress outside the write transaction. Only one paired draw is held at a time.
+    records = []
+    for i, branch in enumerate(branches):
+        raw = json.dumps(dict(trial=trial, strategy=i, draw=draw, rows=branch["rows"]),
+                         allow_nan=False, separators=(",", ":")).encode()
+        records.append((ident, trial, i, zlib.compress(raw, 3)))
+    with closing(store.db()) as db, db:
+        db.execute("BEGIN")
+        db.executemany("INSERT INTO forecast_samples VALUES(?,?,?,?)", records)
+
+
+def load_sample(store, key, ident, trial, strategy):
+    with closing(store.db()) as db:
+        row = db.execute("""SELECT s.payload FROM forecast_samples s JOIN forecasts f ON f.id=s.forecast
+                            WHERE f.task=? AND f.id=? AND f.state='done' AND s.trial=? AND s.strategy=?""",
+                         (key, ident, trial, strategy)).fetchone()
+    if not row:
+        raise HTTPException(404, "未找到该样本的归档遥测")
+    return json.loads(zlib.decompress(row[0]))
+
+
+def replay_factors(store, design, key, ident, strategy, success, failure, joint=False, higher=False):
+    from .twin_risk import substitutions
+    ids = (ident, strategy, success, failure)
+    with closing(store.db()) as db:
+        run_row = db.execute("SELECT request,result FROM forecasts WHERE task=? AND id=? AND state='done'",
+                             (key, ident)).fetchone()
+        if not run_row:
+            raise HTTPException(404, "未找到已完成的评估")
+        request = Request.model_validate_json(run_row[0])
+        advice = json.loads(run_row[1]).get("advice") or {}
+        risk = advice.get("risk", {})
+        trials = risk.get("trials", [])
+        if (not risk.get("telemetry") or not request.risk or strategy not in (1, 2)
+                or not 1 <= success <= len(trials) or not 1 <= failure <= len(trials)
+                or not trials[success-1]["plans"][strategy]["passed"]
+                or trials[failure-1]["plans"][strategy]["passed"]):
+            raise HTTPException(422, "请在同一恢复策略下选择成功和失败样本")
+        cached = db.execute("""SELECT payload FROM forecast_factors
+            WHERE forecast=? AND strategy=? AND success=? AND failure=?""", ids).fetchone()
+        existing = json.loads(zlib.decompress(cached[0])) if cached else []
+        if len(existing) >= (15 if higher else 10 if joint else 4):
+            return existing
+        origin = db.execute("SELECT pair FROM frames WHERE task=? AND seq=?", (key,request.sequence)).fetchone()
+        if not origin:
+            raise HTTPException(409, "缺少复算起点帧")
+        frame = json.loads(origin[0])
+    cfg = design(**store.get(key)["config"])
+    for number in (success, failure):
+        original = load_sample(store, key, ident, number, strategy)
+        trial = trials[number-1]
+        if (original["draw"] != trial["draw"] or original["rows"][-1]["transfer.position_error_m"]
+                != trial["plans"][strategy]["error_m"]):
+            raise HTTPException(409, "样本摘要与原始帧不一致")
+
+    def simulate(draw):
+        return [project_case(cfg, frame, plan, math.ceil(60-frame["t"]), store=store,
+                             key=key, request=request, draw=draw) for plan in [Scenario(), *request.scenarios]]
+
+    args = (request.risk, advice, cfg.limits, strategy, trials[success-1], trials[failure-1], simulate)
+    results = existing or substitutions(*args)
+    for order in range(2, 5 if higher else 3 if joint else 2):
+        if not any(len(item.get("factors", ())) == order for item in results):
+            results.extend(substitutions(*args, singles=results, order=order))
+    payload = zlib.compress(json.dumps(results, allow_nan=False, separators=(",", ":")).encode(), 3)
+    with closing(store.db()) as db:
+        db.execute("INSERT OR REPLACE INTO forecast_factors VALUES(?,?,?,?,?)", (*ids, payload))
+    return results
+
+
 def install(router,store,design):
+    factors_lock = threading.Lock()
+
+    @router.get("/{key}/forecasts/{ident}/sensitivity/{strategy}")
+    def overall(key: str, ident: str, strategy: int):
+        from .twin_risk import sensitivity_report
+        with closing(store.db()) as db:
+            record = db.execute("SELECT result FROM forecasts WHERE task=? AND id=? AND state='done'",
+                                (key, ident)).fetchone()
+            if not record or strategy not in (0,1,2):
+                raise HTTPException(404, "未找到该策略的预测归档")
+            risk = (json.loads(record[0]).get("advice") or {}).get("risk", {})
+            if not risk.get("telemetry"):
+                raise HTTPException(422, "归档缺少随机分支遥测")
+            options = Risk.model_validate(risk["options"])
+            observations = []
+            for trial, payload in db.execute("""SELECT trial,payload FROM forecast_samples
+                    WHERE forecast=? AND strategy=? ORDER BY trial""", (ident,strategy)):
+                sample = json.loads(zlib.decompress(payload))
+                if trial != len(observations)+1 or trial > len(risk["trials"]):
+                    raise HTTPException(409, "样本序号不连续")
+                source = risk["trials"][trial-1]
+                last = sample["rows"][-1]
+                if (sample["trial"] != trial or sample["strategy"] != strategy
+                        or sample["draw"] != source["draw"] or last["native_time_s"] != 60
+                        or last["transfer.position_error_m"] != source["plans"][strategy]["error_m"]):
+                    raise HTTPException(409, "第 %d 轮扰动或到达帧与摘要不一致" % trial)
+                observations.append(dict(trial=trial, draw=sample["draw"], error_m=last["transfer.position_error_m"]))
+        if len(observations) != options.samples:
+            raise HTTPException(409, "缺少样本原始帧，无法分析全部轮次")
+        try:
+            return dict(samples=options.samples, **sensitivity_report(options, observations))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.post("/{key}/forecasts/{ident}/factors/{strategy}/{success}/{failure}")
+    def factors(key: str, ident: str, strategy: int, success: int, failure: int, joint: bool = False, higher: bool = False):
+        with factors_lock:
+            with store.lock, closing(store.db()) as db:
+                if db.execute("SELECT 1 FROM forecasts WHERE state='running'").fetchone():
+                    raise HTTPException(409, "预测运行中，请稍后重试")
+            results = replay_factors(store, design, key, ident, strategy, success, failure, joint, higher)
+            orders = (3, 4) if higher else (2,) if joint else (1,)
+            results = [item for item in results if len(item.get("factors", [item["factor"]])) in orders]
+            results.sort(key=lambda item: -abs(item["improvement_m"]))
+            return [{k:v for k,v in item.items() if k not in ("rows","stop_rows")} for item in results]
+
+    @router.get("/{key}/forecasts/{ident}/factors/{strategy}/{success}/{failure}/{factor}")
+    def factor_frames(key: str, ident: str, strategy: int, success: int, failure: int, factor: str):
+        with closing(store.db()) as db:
+            row = db.execute("""SELECT s.payload FROM forecast_factors s JOIN forecasts f ON f.id=s.forecast
+                WHERE f.task=? AND f.id=? AND s.strategy=? AND s.success=? AND s.failure=?""",
+                (key,ident,strategy,success,failure)).fetchone()
+        if row:
+            for item in json.loads(zlib.decompress(row[0])):
+                if item["factor"] == factor:
+                    return {k:v for k,v in item.items() if k != "stop_rows"}
+        raise HTTPException(404, "未找到对应的复算记录")
+
+    @router.get("/{key}/forecasts/{ident}/samples/{trial}/{strategy}")
+    def sample(key: str, ident: str, trial: int, strategy: int):
+        return load_sample(store, key, ident, trial, strategy)
+
+
     @router.post("/{key}/forecasts")
     def submit(key:str,request:Request):
+        return enqueue(key,request)
+
+    @router.post("/{key}/forecasts/{ident}/extend")
+    def extend(key:str,ident:str, options: ComputeOptions | None = None):
+        with closing(store.db()) as db:
+            row=db.execute("SELECT request,result FROM forecasts WHERE task=? AND id=? AND state='done'",
+                           (key,ident)).fetchone()
+        if not row:
+            raise HTTPException(404,"找不到已完成的快速试算")
+        request=Request.model_validate_json(row[0])
+        original=json.loads(row[1])
+        risk=(original.get("advice") or {}).get("risk",{})
+        if (not request.risk or request.risk.samples!=30 or not risk.get("telemetry")
+                or request.risk.model_dump()!=risk.get("options") or request.startup!="energy"):
+            raise HTTPException(422,"仅完整归档的 30 轮快速试算可追加")
+        request.compute = options.compute if options else "auto"
+        request.risk=request.risk.model_copy(update={"samples":120})
+        return enqueue(key,request,ident,original)
+
+    def enqueue(key,request,source=None,original=None):
         for case in request.scenarios:
             if case.at_s>=request.horizon or case.attitude and any(abs(a)>180 for a in case.attitude):
                 raise HTTPException(422,"执行时间须早于预测终点，姿态角范围为 ±180°")
@@ -986,6 +1324,11 @@ def install(router,store,design):
             raise HTTPException(422,"此方式无法保留故障、退化或任务计划，请使用直接恢复或全历史重放")
         if any(c.timeline for c in request.scenarios) and not cfg.simulation.timeline:
             raise HTTPException(422,"当前任务未编排时间线")
+        if any(c.recovery for c in request.scenarios):
+            if (not cfg.simulation.short_transfer or cfg.simulation.recovery_policy != "stop"
+                    or request.startup not in ("energy", "history")
+                    or any(not c.recovery or c.timeline or c.mode or c.attitude or c.heater_w is not None for c in request.scenarios)):
+                raise HTTPException(422,"请在默认中止的变轨任务中单独比较恢复策略")
         if cfg.simulation.short_transfer and request.startup=="cold":
             raise HTTPException(422,"冷启动无法延续双脉冲计划，请选择直接恢复或全历史重放")
         if request.startup=="loop" and not task.get("loop_snapshot"):
@@ -1002,8 +1345,8 @@ def install(router,store,design):
                                      (not request.sequence and not fixed_model(cfg))):
             raise HTTPException(422,"请在第 1 帧及以后预热单个增量快照")
         with store.lock,closing(store.db()) as db:
-            if db.execute("SELECT 1 FROM forecasts WHERE state='running'").fetchone():
-                raise HTTPException(409,"已有预测任务正在计算")
+            if factors_lock.locked() or db.execute("SELECT 1 FROM forecasts WHERE state='running'").fetchone():
+                raise HTTPException(409,"已有预测或复算正在运行")
             r=db.execute("SELECT pair FROM frames WHERE task=? AND seq=?",(key,request.sequence)).fetchone()
             if not r:
                 raise HTTPException(422,"请选择已有的同步帧")
@@ -1013,6 +1356,18 @@ def install(router,store,design):
                 if count!=request.sequence+1:
                     raise HTTPException(422,"历史帧不连续，无法恢复")
             frame=json.loads(r[0])
+            if request.risk and (request.startup != "energy" or request.prepare_only
+                    or not any(c.recovery for c in request.scenarios)
+                    or not any(e.duration and e.start+e.duration > frame["t"] for e in cfg.simulation.prop_events)):
+                raise HTTPException(422, "风险评估需直接恢复、比较中断方案，且有未结束的定时推进故障")
+            if any(c.recovery for c in request.scenarios) and (
+                    request.finish_by_s <= max(frame["t"], request.earliest_restart_s)
+                    or frame["t"]+request.horizon < 60):
+                raise HTTPException(422, "完成时限须晚于起点和允许点火时刻，预测须覆盖 60 秒")
+            if any(c.recovery for c in request.scenarios) and (
+                [c.recovery for c in request.scenarios] != ["continue","delay"]
+                or frame["simulation"].get("transfer.phase") not in (6,10)):
+                raise HTTPException(422, "请从变轨中断帧比较继续、延迟和终止策略")
             if frame.get("sequence")!=request.sequence or frame.get("t")!=request.sequence*.5:
                 raise HTTPException(422,"快照时刻与归档不一致")
             if not all(k in frame["simulation"] for k in (*st.VELOCITY,*st.OMEGA,st.STORAGE)):
@@ -1022,7 +1377,7 @@ def install(router,store,design):
             ident=uuid4().hex
             db.execute("INSERT INTO forecasts VALUES(?,?,?,?,?,NULL)",
                        (ident,key,time.time(),request.model_dump_json(),"running"))
-            store.forecast_thread=threading.Thread(target=run,args=(store,ident,key,cfg,frame,request),daemon=True)
+            store.forecast_thread=threading.Thread(target=run,args=(store,ident,key,cfg,frame,request,source,original),daemon=True)
             store.forecast_thread.start()
             return {"id":ident}
 
@@ -1033,8 +1388,15 @@ def install(router,store,design):
     @router.get("/{key}/forecasts")
     def history(key:str):
         with closing(store.db()) as db:
-            return [dict(id=r[0],state=r[1],request=json.loads(r[2])) for r in db.execute(
+            entries = [dict(id=r[0],state=r[1],request=json.loads(r[2])) for r in db.execute(
                 "SELECT id,state,request FROM forecasts WHERE task=? ORDER BY created DESC",(key,))]
+            for entry in entries:
+                if entry["state"] == "running" and entry["request"].get("risk"):
+                    # A trial is committed atomically with its three branches.
+                    entry["completed_trials"] = db.execute(
+                        "SELECT COALESCE(MAX(trial),0) FROM forecast_samples WHERE forecast=?",
+                        (entry["id"],)).fetchone()[0]
+            return entries
 
     @router.get("/{key}/forecasts/{ident}")
     def detail(key:str,ident:str):

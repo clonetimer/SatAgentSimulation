@@ -36,6 +36,10 @@ class WheelProfile(AttitudeProfile):
 
     def recorded(self, t):
         row = super().recorded(t)
+        if hasattr(self, "retry_samples"):
+            info = self.retry_samples.pop(round(t*1e9), None)
+            if info and (self.policy != "stop" or self.repeated):
+                row.update({"transfer.retry_"+k:v for k,v in info.items() if k != "count"})
         if hasattr(self,"payload_events"):
             self.payload_events.annotate(row,t)
         if hasattr(self,"prop_events"):

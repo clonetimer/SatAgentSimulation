@@ -44,12 +44,34 @@
 <label>预测时长（秒） <input required id="horizon" type="number" min="2" max="3600" value="120"></label>
 <label>附加轨道外推 <select id="orbits"><option value="0">关闭</option><option value="1">1 圈</option><option value="2">2 圈</option><option value="3">3 圈</option></select></label>
 <label>对比方式 <select id="variants"><option value="0">仅基准</option><option value="1" selected>基准与方案 A</option><option value="2">基准与两种方案</option><option value="3">基准与三种方案</option></select></label></div>
+<label id="retryCompare" hidden><input type="checkbox" id="retryChoice">比较变轨中断后的三种策略</label>
+<div id="retryWindow" class="grid" hidden>
+<label>最早允许重新点火（s）<input id="retryEarliest" type="number" step="0.1" min="0" max="60" required disabled value="0"></label>
+<label>最晚完成变轨（s）<input id="retryDeadline" type="number" step="0.1" min="0" max="60" required disabled value="60"></label>
+<label><input type="checkbox" id="mcEnable"> 蒙特卡洛风险评估</label>
+<div style="grid-column:1/-1" id="mcPanel" hidden>
+<small>每轮对三种策略使用同一组独立均匀抽样。推力下降和额外稳定时间从零起算。需直接恢复，逐轮仿真可能耗时数分钟。</small>
+<div class="grid"><label>评估模式<select id="mcMode">
+<option value="30">快速试算 · 30 轮</option><option value="120">正式评估 · 120 轮</option><option value="custom">自定义轮次</option>
+</select><small id="mcModeHint"></small></label><label>计算策略<select id="mcCompute">
+<option value="auto">自动选择</option><option value="low">低内存</option><option value="balanced">均衡</option><option value="high">高性能</option>
+</select><small>最多同时计算 1、2、3 轮。可用内存不足时自动降档。</small></label><label id="mcCount" hidden>抽样次数<input data-risk="samples" type="number" step="1" min="5" max="200" value="30" disabled required></label>
+<label>随机种子<input data-risk="seed" type="number" step="1" min="0" max="2147483647" value="42" disabled required></label>
+<label>推进故障剩余时长（±%）<input data-risk="duration_pct" type="number" step="any" min="0" max="100" value="30" disabled required></label>
+<label>额外推力下降上限（%）<input data-risk="loss_pct" type="number" step="any" min="0" max="100" value="10" disabled required></label>
+<label>燃料测量偏差（±g）<input data-risk="bias_g" type="number" step="any" min="0" max="1000" value="5" disabled required></label>
+<label>额外姿态稳定时间上限（s）<input data-risk="settling_s" type="number" step="any" min="0" max="60" value="2" disabled required></label>
+<label>到达位置误差上限（m）<input data-risk="tolerance_m" type="number" step="any" min="1e-06" max="1000000" value="5" disabled required></label>
+<label>最低成功率（%）<input data-risk="minimum_pct" type="number" step="any" min="1e-06" max="100" value="80" disabled required></label>
+</div></div>
+</div>
+<small id="retryHint" hidden>每次中断均重新检查姿态、供电和推进许可。延迟方案每次额外等待 5 秒。窗口按仿真时刻填写，0 表示可立即恢复。仅评估方案，不改变点火计划。统一在 60 秒比较到达误差。</small>
 <div id="variantsBody"></div>
 <div class="toolbar"><button class="primary" id="predict">从当前状态预测</button><button id="preheat" type="submit" formnovalidate>预热快照</button><span id="origin"></span><small id="hotTimes"></small></div>
 </form>
 <div class="toolbar"><select aria-label="历史推演" hidden id="runs"></select><output id="progress" role="status"></output></div>
 <p id="stageTimes" hidden></p>
-<div id="comparison" hidden><div id="decision"><label>方案优先目标 <select id="objective"><option value="delivered">交付量最大</option><option value="observed_s">观测时间最长</option><option value="min_soc">电量余量最大</option><option value="final_error">末态指向误差最小</option></select></label><p id="advice"></p></div>
+<div id="comparison" hidden><div id="decision"><label>方案优先目标 <select id="objective"><option value="delivered">交付量最大</option><option value="observed_s">观测时间最长</option><option value="min_soc">电量余量最大</option><option value="final_error">末态指向误差最小</option></select></label><div id="advice"></div></div>
 <details id="audit"><summary>与后续原始帧核对</summary>
 <label>对照来源 <select id="reference"><option value="physical">物理域</option><option value="simulation">仿真域</option></select></label>
 <div id="accuracy"></div></details><div id="ranking"></div>
@@ -82,6 +104,7 @@
 <fieldset id="inputs"><div class="grid">
 <label>任务名称<input name="name" required maxlength="64" value="整星虚实对照"></label>
 <label>推进与变轨<select id="transferMode"><option value="off">沿用装机，不点火</option><option value="pair">双脉冲变轨示例</option></select></label>
+<label id="retryConfig" hidden>变轨中断后<select id="retryPolicy"><option value="stop">终止变轨</option><option value="continue">满足条件后重新规划</option><option value="delay">满足条件后延迟 5 秒重新规划</option></select></label>
 <small id="transferHint" hidden>两域各预填 1 kg 推进剂，初始指向误差 0.2°。两台 2 N 推力器在 15 秒、40 秒各请求点火 5 秒，60 秒核对目标轨道。采用逐轮持续辨识与按需重建。</small>
 <label id="branchPolicy" hidden>预测分支<select name="branchPolicy"><option value="pool">滚动副本</option><option value="demand">按需重建（节省后台计算）</option></select></label>
 <label>运行时长（s）<input name="duration" type="number" min="2" max="3600" required value="60"><small hidden id="longWheelHint">最多 28800 秒。超过 3600 秒时加速运行，积分步长仍为 0.1 秒。</small></label>

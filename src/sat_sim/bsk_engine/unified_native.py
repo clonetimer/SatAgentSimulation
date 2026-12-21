@@ -3539,7 +3539,10 @@ class UnifiedNativeRuntime:
                 propulsion_controller.schedule = schedule_rows(values, "pulse_schedule", cfg.duration_s, cfg.step_s)
                 if cfg.transfer_plan or cfg.execution_controller is not None:
                     from .transfer_guidance import TransferGuidance
-                    guidance = TransferGuidance(sc, reference, propulsion_controller, cfg.step_s)
+                    factory = getattr(cfg.twin_attitude_profile, "guidance_factory", TransferGuidance)
+                    guidance = factory(sc, reference, propulsion_controller, cfg.step_s)
+                    if factory is not TransferGuidance:
+                        guidance.bind(cfg.twin_attitude_profile)
                     guidance.tank_message = propulsion_graph.fuel_tank.fuelTankOutMsg
                     if cfg.transfer_plan:
                         guidance.arm(cfg.transfer_plan)
@@ -5054,7 +5057,8 @@ class UnifiedNativeRuntime:
                     transfer = whole_modules.get("transfer_guidance")
                     if transfer is not None:
                         from sat_sim.orbit.whole_transfer import overlay_live_transfer
-                        overlay_live_transfer(live_rows, transfer.plan,
+                        overlay = getattr(transfer, "overlay", overlay_live_transfer)
+                        overlay(live_rows, transfer.plan,
                                               standalone_j2 or self._orbital_environment.profile == "spice_wmm")
                     if cfg.twin_attitude_profile is not None and cfg.transfer_plan:
                         from sat_sim.interactive.twin_propulsion import impulse

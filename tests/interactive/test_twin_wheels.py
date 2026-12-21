@@ -99,3 +99,54 @@ def test_invalid_design(tmp_path):
             store.save(design("continuous").model_copy(update=patch))
         assert err.value.status_code==422
     assert not store.tasks()
+
+
+def test_first_handoff_preserves_published_wheel_history():
+    pytest.importorskip("Basilisk")
+    cfg = design("continuous")
+    cfg.on_demand = cfg.continuous_handoff = True
+
+    def start(domain, profile):
+        return twin.engine("handoff", domain, cfg.duration, profile)
+
+    fit = WheelFit(cfg, start)
+    physical = start(cfg.physical, WheelProfile(cfg.physical, cfg.wheel_ramp))
+    baseline = start(cfg.simulation, WheelProfile(cfg.simulation))
+    profile = WheelProfile(cfg.simulation)
+    reference = start(cfg.simulation, profile)
+    try:
+        for i in range(1, 11):
+            for p, b in zip(physical.advance_to(i*.5), baseline.advance_to(i*.5), strict=True):
+                t = p["time_s"]
+                pair = dict(t=t, baseline=twin.project(b), simulation=twin.project(b), physical=twin.project(p))
+                fit.update(pair)
+                if not t:
+                    continue
+                if fit.confirmed is not None:
+                    profile.values = tuple(previous[k] for k in KEYS)
+                expected = list(reference.advance_to(t))[-1]
+                for key in (*SPEED, *DRAG, *SIGMA, *CHANNELS):
+                    assert pair["simulation"][key] == pytest.approx(expected[key], abs=1e-12)
+                previous = pair["calibration"]["estimate"]
+        assert fit.confirmed == 4
+    finally:
+        fit.close()
+        for runtime in (physical, baseline, reference):
+            runtime.abort()
+
+
+def test_transfer_with_radio_fault_requires_radio_pass(tmp_path):
+    cfg = design("continuous")
+    cfg.on_demand = True
+    cfg.duration = 65
+    for domain in (cfg.physical, cfg.simulation):
+        domain.short_transfer = True
+        domain.propellant_kg = 1
+        domain.dual_queue = domain.ack_queue = domain.radio_pass = True
+        domain.comm_events = twin.Domain(comm_events=[dict(kind="outage", start=9, duration=4)]).comm_events
+    store = twin.TwinStore(tmp_path)
+    store.save(cfg)
+    cfg.simulation.radio_pass = False
+    with pytest.raises(HTTPException) as exc:
+        store.save(cfg)
+    assert exc.value.status_code == 422

@@ -194,7 +194,7 @@ $('example').onclick=()=>{
 function multiMode(changed){
   const fast=$('multiPass').value==='multi';
   $('transferMode').disabled=fast;
-  if(fast){$('transferMode').value='off';$('transferHint').hidden=true}
+  if(fast){$('transferMode').value='off';$('transferHint').hidden=$('retryConfig').hidden=true}
   $('multiHint').hidden=!fast;
   $('queueMode').querySelector('[value=radio]').disabled=fast;
   input('duration').max=fast?14400:3600;
@@ -213,7 +213,7 @@ function multiMode(changed){
 $('multiPass').onchange=()=>multiMode(true);
 $('transferMode').onchange=()=>{
   const pair=$('transferMode').value==='pair';
-  $('transferHint').hidden=!pair;
+  $('transferHint').hidden=$('retryConfig').hidden=!pair;
   if(!pair)return;
   mode.value='wheel_ramp';mode.onchange();
   input('tracking').value='continuous';
@@ -480,7 +480,8 @@ function configure(existing=false){
   loadPowerEvents(cfg?.simulation?.power_events);
   $("multiPass").value=cfg?.simulation.multi_pass?"multi":"normal";multiMode(false);
   $("transferMode").value=cfg?.simulation.short_transfer?"pair":"off";
-  $("transferHint").hidden=!cfg?.simulation.short_transfer;
+  $("transferHint").hidden=$("retryConfig").hidden=!cfg?.simulation.short_transfer;
+  $("retryPolicy").value=cfg?.simulation.recovery_policy??"stop";
   const queue=$("queueMode");
   queue.querySelector('[value="radio"]').disabled=$("multiPass").value==="multi";
   if(!$("ackHint")){
@@ -566,6 +567,7 @@ form.onsubmit=async e=>{
     cfg[side].power_events=readEventsFrom('epsRows');
     cfg[side].short_transfer=$("transferMode").value==="pair";
     cfg[side].dual_queue=$("queueMode").value!=="single";
+    cfg[side].recovery_policy=cfg[side].short_transfer?$('retryPolicy').value:'stop';
     cfg[side].radio_pass=$("queueMode").value==="radio";
     cfg[side].ack_queue=cfg[side].radio_pass||$("queueMode").value==="ack";
   }

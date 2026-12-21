@@ -60,6 +60,7 @@ class TrackingFit:
         self.domain = config.simulation
         self.mode = getattr(config, self.group+"_tracking")
         self.factory = factory
+        self.continuous_handoff = getattr(config, "continuous_handoff", False)
         self.profile = self.trial = None
         self.windows = [deque(maxlen=4), deque(maxlen=4)]
         self.proposal = {}
@@ -72,6 +73,27 @@ class TrackingFit:
         if self.trial is not None:
             self.trial.abort()
             self.trial = None
+
+    def _handoff(self, t):
+        """Keep the validator's coefficients, never its counterfactual history."""
+        from .twin import project
+        profile = self.profile_type(self.domain)
+        runtime = self.factory(self.domain, profile)
+        try:
+            # Once per run, reconstruct the published prefix at nominal settings.
+            for _ in runtime.advance_to(t - 0.5):
+                pass
+            profile.values = self.profile.values
+            row, = runtime.advance_to(t)
+            if abs(row["time_s"] - t) > 1e-8:
+                raise ValueError("handoff clock mismatch")
+            result = project(row)
+        except BaseException:
+            runtime.abort()
+            raise
+        self.close()
+        self.profile, self.trial = profile, runtime
+        return result
 
     def received(self, pair, trial):
         return pair["physical"], pair["baseline"], trial
@@ -111,6 +133,8 @@ class TrackingFit:
                 elif self.phase != "watching" or (self.confidence or 0) >= .5:
                     self.phase = "active"
                     if self.confirmed is None:
+                        if self.continuous_handoff:
+                            trial = self._handoff(t)
                         self.confirmed = t
                     pair["simulation"] = trial
 
