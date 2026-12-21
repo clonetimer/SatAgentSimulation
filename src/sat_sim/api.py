@@ -921,6 +921,7 @@ def create_app(
         embedded_worker = os.getenv("SAT_SIM_EMBEDDED_WORKER", "1").strip().lower() not in {"0", "false", "no", "off"}
     queue_worker = ExecutionQueueWorker(execution_queue) if embedded_worker else None
     interactive_manager = None
+    twins = None
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -937,6 +938,8 @@ def create_app(
         finally:
             if interactive_manager is not None:
                 interactive_manager.shutdown()
+            if twins is not None:
+                twins.shutdown()
             if queue_worker is not None:
                 queue_worker.stop()
 
@@ -997,6 +1000,9 @@ def create_app(
             max_sessions=int(os.getenv("SAT_SIM_INTERACTIVE_MAX_SESSIONS", "4")),
             workspace_root=artifact_root / "interactive_sessions",
         )
+        from .interactive.twin import TwinStore, twin_router
+        twins = TwinStore(artifact_root)
+        app.include_router(twin_router(twins))
         app.state.interactive_manager = interactive_manager
         app.include_router(create_interactive_router(interactive_manager, auth_manager, audit_logger))
     request_limit = int(max_request_bytes or os.getenv("SAT_SIM_MAX_REQUEST_BYTES", 16 * 1024 * 1024))

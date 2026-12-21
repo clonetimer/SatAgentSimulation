@@ -2345,6 +2345,7 @@ class WholeSpacecraftParameterEventController(sysModel.SysModel):
         self.solar_panel = solar_panel
         self.thermal = thermal
         self.nominal_capacity = float(battery.storageCapacity)
+        self.twin_power_profile = None
         self.nominal_efficiency = float(solar_panel.panelEfficiency)
         self.nominal_emissivity = float(getattr(thermal, "sensorEmissivity", 0.0))
         self.nominal_radiator_factors = {
@@ -2387,8 +2388,14 @@ class WholeSpacecraftParameterEventController(sysModel.SysModel):
                 efficiency_ratio = min(efficiency_ratio, self._remaining_ratio(event, 0.5))
             elif event.effect == "thermal_radiator_rejection_loss":
                 rejection_ratio = min(rejection_ratio, self._remaining_ratio(event, 0.5))
+        if self.twin_power_profile is not None:
+            capacity_wh, efficiency = self.twin_power_profile.at(current_sim_nanos * 1e-9)
+            self.nominal_capacity = capacity_wh * 3600
+            self.nominal_efficiency = efficiency
         self.battery.storageCapacity = self.nominal_capacity * capacity_ratio
         self.solar_panel.panelEfficiency = self.nominal_efficiency * efficiency_ratio
+        if self.twin_power_profile is not None:
+            self.twin_power_profile.record(current_sim_nanos, float(self.solar_panel.panelEfficiency))
         if self.nominal_radiator_factors:
             for name, nominal in self.nominal_radiator_factors.items():
                 radiator = self.thermal.radiators.get(name)

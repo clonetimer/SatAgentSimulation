@@ -1795,6 +1795,11 @@ class UnifiedRuntimeConfig:
     # parameter or HTTP API path. Disabled in persistent/interactive sessions.
     vizard_save_file: str | None = None
     transfer_plan: dict | None = None
+    # In-process V3 only. Never accepted from task values or command payloads.
+    twin_power_profile: Any = None
+    twin_thermal_profile: Any = None
+    twin_attitude_profile: Any = None
+    twin_initial_state: Any = None
 
     def __post_init__(self) -> None:
         validate_native_sampling(self.step_s, self.sample_s)
@@ -1987,10 +1992,14 @@ class UnifiedNativeRuntime:
         elements.omega = math.radians(float(values.get('arg_perigee_deg', 0.0)))
         elements.f = float(values.get("initial_true_anomaly_rad", 0.0))
         position, velocity = orbitalMotion.elem2rv(earth.mu, elements)
+        if cfg.twin_initial_state is not None:
+            position, velocity = cfg.twin_initial_state.position, cfg.twin_initial_state.velocity
         sc.hub.r_CN_NInit = position
         sc.hub.v_CN_NInit = velocity
         initial_error_deg = float(values.get("initial_pointing_error_deg", 8.0))
         sc.hub.sigma_BNInit = [math.tan(math.radians(initial_error_deg) / 4.0), 0.0, 0.0]
+        if cfg.twin_initial_state is not None:
+            sc.hub.sigma_BNInit = cfg.twin_initial_state.mrp
         initial_body_rate = [
             values.get("initial_body_rate_x_rad_s", 0.01),
             values.get("initial_body_rate_y_rad_s", -0.004),
@@ -2698,6 +2707,9 @@ class UnifiedNativeRuntime:
         fusion.imuInMsg.subscribeTo(imu_fault.imuOutMsg)
         fusion.imuValidInMsg.subscribeTo(imu_fault.imuValidOutMsg)
         mag_secondary = selected["mag"] == (2,)
+        vector_events = getattr(cfg.twin_attitude_profile, "injection", None)
+        if getattr(vector_events, "vectors", False):
+            mag_outputs[0] = vector_events.install_vectors(mag_outputs[0], sun_fault, add)
         fusion.magInMsg.subscribeTo(mag_outputs[int(mag_secondary)])
         if mag_secondary:
             fusion.magMountDcmSB = RigidBodyKinematics.euler3212C(second_angles)
@@ -2780,6 +2792,9 @@ class UnifiedNativeRuntime:
         controller.rwParamsInMsg.subscribeTo(rw_config)
         controller.rwSpeedsInMsg.subscribeTo(rw_speed_fault.speedOutMsg)
         add(controller, "mrp_feedback", "basilisk_official_native", 65)
+        if cfg.twin_attitude_profile is not None:
+            cfg.twin_attitude_profile.attach(sim, task_name, rw, controller, tracking.attGuidOutMsg,
+                                             vehicle_msg, rw_config, rw_speed_fault.speedOutMsg)
         connected("attitude_error.attGuidOutMsg", "mrp_feedback")
         connected("project_rw_speed_fault_injector.speedOutMsg", "mrp_feedback")
 
@@ -2981,7 +2996,7 @@ class UnifiedNativeRuntime:
             # Integrate after the heater (priority 0) and all other electrical
             # nodes. Decisions earlier in the tick read the last battery state.
             add(battery, "battery", "project_deterministic_model" if isinstance(battery, ComponentBatteryStorage) else "basilisk_official_native",
-                -2 if branch_limiters else -1)
+                -2 if branch_limiters or hasattr(cfg.twin_attitude_profile,"eps_events") else -1)
             connected("solar_panel.nodePowerOutMsg", "battery")
 
             from components.pdu.builder import ConstantDeviceRequest, PduLoadSheddingConfig, PduLoadSheddingSysModel
@@ -3063,11 +3078,15 @@ class UnifiedNativeRuntime:
 
             timing_options = observation_timing(values, "payload_")
             sensor_options = sensor_acquisition(values, "payload_sensor_")
+            payload_faults = getattr(cfg.twin_attitude_profile, "payload_events", None)
+            if payload_faults:
+                sensor_options = sensor_acquisition(dict(frame_rate_hz=4., bits_per_frame=625000))
             payload_timing = None
             if timing_options is not None or sensor_options is not None:
                 from components.payload.native_timing import NativeObservationTiming
 
-                payload_timing = NativeObservationTiming(
+                timing_class = payload_faults.timing_class(NativeObservationTiming) if payload_faults else NativeObservationTiming
+                payload_timing = timing_class(
                     timing_options or (0., 0., math.inf),
                     instrument, pdu_requests["payload"].deviceCmdOutMsg, gate.payloadStatusOutMsg,
                     pdu.payloadStatusOutMsg, gate.modeCodeOutMsg, float(values.get("payload_power_w", 38.)),
@@ -3296,6 +3315,8 @@ class UnifiedNativeRuntime:
             else:
                 balance = StorageBalanceObserver(instrument.nodeDataOutMsg, native_downlink.nodeDataOutMsg,
                                                  storage.storageUnitDataOutMsg)
+                if payload_faults:
+                    payload_faults.balance = balance
                 add(balance, "project_storage_balance_observer", "basilisk_project_native", 34)
                 connected("payload_instrument.nodeDataOutMsg", balance.ModelTag)
                 connected("native_downlink_handling.nodeDataOutMsg", balance.ModelTag)
@@ -3479,6 +3500,9 @@ class UnifiedNativeRuntime:
                 sc.addStateEffector(propulsion_graph.fuel_tank)
                 from components.thruster.native_interval import NativePulseInterval, RestorePulseRatings
                 interval = NativePulseInterval(propulsion_graph.thruster_effector, geometry.valve_transients)
+                if hasattr(cfg.twin_attitude_profile, "prop_events"):
+                    cfg.twin_attitude_profile.prop_events.install(add, sc, propulsion_graph.fuel_tank, interval)
+                    whole_modules["prop_events"] = cfg.twin_attitude_profile.prop_events
                 restore_interval = RestorePulseRatings(interval)
                 add(interval, interval.ModelTag, "basilisk_project_native", 105)
                 add(restore_interval, restore_interval.ModelTag, "basilisk_project_native", 98)
@@ -3515,7 +3539,10 @@ class UnifiedNativeRuntime:
                 propulsion_controller.schedule = schedule_rows(values, "pulse_schedule", cfg.duration_s, cfg.step_s)
                 if cfg.transfer_plan or cfg.execution_controller is not None:
                     from .transfer_guidance import TransferGuidance
-                    guidance = TransferGuidance(sc, reference, propulsion_controller, cfg.step_s)
+                    factory = getattr(cfg.twin_attitude_profile, "guidance_factory", TransferGuidance)
+                    guidance = factory(sc, reference, propulsion_controller, cfg.step_s)
+                    if factory is not TransferGuidance:
+                        guidance.bind(cfg.twin_attitude_profile)
                     guidance.tank_message = propulsion_graph.fuel_tank.fuelTankOutMsg
                     if cfg.transfer_plan:
                         guidance.arm(cfg.transfer_plan)
@@ -3717,6 +3744,8 @@ class UnifiedNativeRuntime:
                 thermal_network_cfg=thermal_cfg,
             )
             attach_thermal_network_graph_to_task(sim, task_name, thermal_graph, power_sampling_task_name=task_name)
+            if cfg.twin_thermal_profile is not None:
+                cfg.twin_thermal_profile.attach(sim, task_name, thermal_graph.network)
             from .thermal_environment import NativeThermalEnvironment
             thermal_graph.network.radiative_environment = NativeThermalEnvironment(
                 spacecraft_msg=sc.scStateOutMsg, sun_msg=sun_msg, earth_msg=earth_msg,
@@ -3746,9 +3775,16 @@ class UnifiedNativeRuntime:
             connected("project_eps_pdu.heaterStatusOutMsg", "thermal_network.heaters")
             connected("thermal_network.heaters.electricalPowerOutMsg", "battery")
 
+            if hasattr(cfg.twin_attitude_profile,"comm_events"):
+                cfg.twin_attitude_profile.comm_events.install(add, rf_gate, storage)
+            if hasattr(cfg.twin_attitude_profile,"thermal_events"):
+                cfg.twin_attitude_profile.thermal_events.install(add, thermal_graph)
+            if hasattr(cfg.twin_attitude_profile,"eps_events"):
+                cfg.twin_attitude_profile.eps_events.install(add,panel,battery,branch_actual,pdu)
             parameter_events = WholeSpacecraftParameterEventController(
                 cfg.events, battery=battery, solar_panel=panel, thermal=thermal_graph.network
             )
+            parameter_events.twin_power_profile = cfg.twin_power_profile
             add(parameter_events, "project_whole_parameter_event_controller", "basilisk_project_native", 58)
             connected("project_whole_parameter_event_controller", "solar_panel.parameters")
             connected("project_whole_parameter_event_controller", "battery.parameters")
@@ -3789,7 +3825,16 @@ class UnifiedNativeRuntime:
             # An empty timeline is a real native state, not missing telemetry.
             # Keep whole-spacecraft trace schemas identical for single, segmented
             # and persistent execution, even when no mission rows are configured.
-            timeline_controller = MissionTimeline(timeline, apply_mission_mode)
+            injection = getattr(cfg.twin_attitude_profile, "injection", None)
+            if hasattr(injection, "bind"):
+                injection.bind(star_fault, imu_fault)
+            if hasattr(cfg.twin_attitude_profile, "timed_commands"):
+                from sat_sim.interactive.twin_mission import TwinTimeline
+                timeline_controller = TwinTimeline(timeline, apply_mission_mode,
+                                                   cfg.twin_attitude_profile.timed_commands, whole_modules)
+                cfg.twin_attitude_profile.mission = timeline_controller
+            else:
+                timeline_controller = MissionTimeline(timeline, apply_mission_mode)
             add(timeline_controller, "mission_timeline", "basilisk_project_native", 130)
             whole_modules["mission_timeline"] = timeline_controller
 
@@ -4766,6 +4811,8 @@ class UnifiedNativeRuntime:
                 raise ValueError(f"operation has no unified runtime adapter: {operation}")
 
         sim.InitializeSimulation()
+        if cfg.twin_initial_state is not None and cfg.twin_initial_state.bits:
+            whole_modules["storage"].setDataBuffer(cfg.twin_initial_state.bits)
         if "battery" in whole_modules:
             # First-tick load decisions need a previous battery state. Leave
             # independent permission and safe-mode reset interlocks intact.
@@ -4948,6 +4995,14 @@ class UnifiedNativeRuntime:
                         trace = getattr(module, "trace", None)
                         if isinstance(trace, list):
                             trace.clear()
+                    # V3 wheel experiments archive each segment and abort the
+                    # graph without a final health report. Only these traces
+                    # duplicate the exported data. Leave control states intact.
+                    if getattr(cfg.twin_attitude_profile, "compact_traces", False):
+                        for name in ("pdu", "rf_gate", "payload_status_adapter", "comm_status_adapter"):
+                            trace = getattr(whole_modules.get(name), "trace", None)
+                            if isinstance(trace, list):
+                                trace.clear()
                     emitted_count = 0
                 if stop_time_s <= previous_stop_s or (not cfg.interactive_unbounded and stop_time_s > cfg.duration_s):
                     raise ValueError("controlled execution stop must increase and remain within duration_s")
@@ -4956,8 +5011,30 @@ class UnifiedNativeRuntime:
                         apply_interactive_command(command, previous_stop_s, stop_time_s - previous_stop_s)
                     except CommandExecutionRejected as exc:
                         cfg.execution_controller.record_command_rejection(command.command_id, str(exc))
+                jump = getattr(cfg.twin_attitude_profile,"jump_hook",None)
+                if not segment_count and jump:
+                    sim.ConfigureStopTime(0)
+                    sim.ExecuteSimulation()
+                    jump(cfg.twin_attitude_profile,sim,sc,rw,controller,fusion,rw_speed_fault,rw_fault,reference,imu_timing+mag_timing+css_timing, energy=(battery, thermal_graph, panel, branch_actual, storage, native_downlink, instrument, whole_modules.get("ground_station_selector"), rf_gate), propulsion=whole_modules if cfg.transfer_plan else None)
+                    if sim.TotalSim.CurrentNanos!=macros.sec2nano(stop_time_s):
+                        raise ValueError("姿控恢复时刻错误")
+                    for recorder in recorder_map.values():
+                        if hasattr(recorder, "_next_update_time"):
+                            recorder.Reset(sim.TotalSim.CurrentNanos)
+                        recorder.UpdateState(sim.TotalSim.CurrentNanos)
+                    for group in recorder_groups.values():
+                        for recorder in group.recorders.values():
+                            recorder.UpdateState(sim.TotalSim.CurrentNanos)
+                    previous_stop_s=stop_time_s
+                    segment_count=1
+                    emitted_count=len(recorder_map["state"].times())
+                    cfg.execution_controller.runtime_advanced(stop_time_s, ())
+                    continue
                 sim.ConfigureStopTime(macros.sec2nano(stop_time_s))
                 sim.ExecuteSimulation()
+                native_hook = getattr(cfg.twin_attitude_profile, "native_hook", None)
+                if native_hook:
+                    native_hook(cfg.twin_attitude_profile, sim, sc, rw, controller, fusion, rw_speed_fault, rw_fault, reference, imu_timing+mag_timing+css_timing, energy=(battery, thermal_graph, panel, branch_actual, storage, native_downlink, instrument, whole_modules.get("ground_station_selector"), rf_gate), propulsion=whole_modules if cfg.transfer_plan else None)
                 if interactive_one_shot["reset_instrument_rate"]:
                     setattr(instrument_rate_source, instrument_rate_attribute, nominal_instrument_rate)
                     interactive_one_shot["reset_instrument_rate"] = False
@@ -4980,10 +5057,26 @@ class UnifiedNativeRuntime:
                     transfer = whole_modules.get("transfer_guidance")
                     if transfer is not None:
                         from sat_sim.orbit.whole_transfer import overlay_live_transfer
-                        overlay_live_transfer(live_rows, transfer.plan,
+                        overlay = getattr(transfer, "overlay", overlay_live_transfer)
+                        overlay(live_rows, transfer.plan,
                                               standalone_j2 or self._orbital_environment.profile == "spice_wmm")
+                    if cfg.twin_attitude_profile is not None and cfg.transfer_plan:
+                        from sat_sim.interactive.twin_propulsion import impulse
+                        for row in live_rows:
+                            row["propulsion.impulse_ns"] = impulse(row["propulsion.propellant_used_kg"])
                     _overlay_pdu_decisions(live_rows, whole_modules["pdu"])
                     _overlay_exact_thermal_trace(live_rows, whole_modules["thermal"], tolerance_s=max(cfg.step_s, cfg.sample_s) + 1.0e-9)
+                if cfg.twin_power_profile is not None:
+                    for row in live_rows:
+                        row["eps.panel_efficiency"] = cfg.twin_power_profile.recorded(row["time_s"])
+                if cfg.twin_thermal_profile is not None:
+                    for row in live_rows:
+                        row.update(cfg.twin_thermal_profile.recorded(row["time_s"]))
+                if cfg.twin_attitude_profile is not None:
+                    for row in live_rows:
+                        row.update(cfg.twin_attitude_profile.recorded(row["time_s"]))
+                        if hasattr(cfg.twin_attitude_profile, "mission"):
+                            cfg.twin_attitude_profile.mission.annotate(row)
                 observe_mission_bounds(live_rows)
                 observe_propulsion_power()
                 if live_rows:

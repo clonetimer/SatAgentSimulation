@@ -236,6 +236,8 @@ export function mountLiveEarth(host, onUnavailable){
       if(!hasInitialView&&position){hasInitialView=true;reset()}else draw();
     },
     zoom,reset,
+    cameraView(){return [azimuth,elevation,distance]},
+    setCameraView(view){[azimuth,elevation,distance]=view;draw()},
     dispose(){
       if(disposed)return;
       disposed=true;controller.abort();resize.disconnect();

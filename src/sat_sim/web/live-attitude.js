@@ -140,6 +140,8 @@ export async function mountLiveAttitude(host,onUnavailable,ownerSignal,display=f
       return pose.visible;
     },
     zoom,reset,
+    cameraView(){return [azimuth,elevation,distance]},
+    setCameraView(view){[azimuth,elevation,distance]=view;draw()},
     dispose(){
       if(disposed)return;
       disposed=true;controller.abort();resize.disconnect();plumes?.dispose();disposeModel();

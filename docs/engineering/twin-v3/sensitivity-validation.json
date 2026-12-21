@@ -1,0 +1,6558 @@
+{
+  "runs": [
+    {
+      "id": "da22dd4b0af24d00a269a6f60842bdd5",
+      "seed": 42,
+      "n": 30,
+      "frames": 8010
+    },
+    {
+      "id": "608b848c47db400ca45667d1c296a118",
+      "seed": 173,
+      "n": 60,
+      "frames": 16020
+    },
+    {
+      "id": "4c31541a2bc447118311610d8ded6332",
+      "seed": 947,
+      "n": 60,
+      "frames": 16020
+    }
+  ],
+  "stop": {
+    "42/30": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.9999999999999898,
+          "total": 0.9999999999999981,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999798,
+            0.999999999999999
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 3.170967239082027e-17,
+          "total": 8.227211491962443e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.23792364266347e-15,
+            3.9712354663533445e-14
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 1.2534791466611978e-17,
+          "total": 4.383998495584747e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.4345980578018147e-15,
+            5.016341839243054e-14
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 2.3662104888260426e-16,
+          "total": 4.058588462504926e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.899125471271628e-15,
+            4.2379833299196075e-14
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.9999999999999898
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 3.593919684498816e-15
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 1.5710403589706658e-15
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.3430764720840973e-15
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 7.802723626931085e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 6.426044907200588e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 6.051414360925166e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 4.033841657705552e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 3.6575830510831056e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 2.9774545683610692e-16
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 2.3662104888260426e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 2.312264716494886e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 7.082503358292954e-17
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 3.170967239082027e-17
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 1.2534791466611978e-17
+        }
+      ],
+      "orders": [
+        0.9999999999999901,
+        5.511905008489827e-15,
+        3.78794779342431e-15,
+        6.051414360925166e-16
+      ],
+      "q2": 0.9999999999999873,
+      "main_q2": 0.9999999999999946,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 120,
+      "held_out": {
+        "main": {
+          "rmse": 3.055304484137159e-10,
+          "mae": 2.474991767087431e-10
+        },
+        "pair": {
+          "rmse": 3.2400845794379414e-10,
+          "mae": 2.6731085493262677e-10
+        },
+        "third": {
+          "rmse": 4.500913254710246e-10,
+          "mae": 3.5006078036303736e-10
+        },
+        "no_third": {
+          "rmse": 3.1740591584458185e-10,
+          "mae": 2.623408305405898e-10
+        },
+        "full": {
+          "rmse": 4.887903875287887e-10,
+          "mae": 3.953568435595874e-10
+        }
+      },
+      "third_span": [
+        1.6702189208608912e-15,
+        6.1735269911670295e-15,
+        2.786707443752006e-14
+      ],
+      "third_coef": [
+        -1.755027234651152e-10,
+        1.1224310370039348e-10,
+        6.733436030970097e-11,
+        -1.6227694188408748e-10
+      ]
+    },
+    "173/30": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.9999999999999941,
+          "total": 0.9999999999999993,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999827,
+            0.9999999999999994
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 9.310715262622915e-18,
+          "total": 3.655763865399906e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            3.16452632928449e-15,
+            3.4992483552603046e-14
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 1.6430435399116605e-16,
+          "total": 3.3772133744078846e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.587214082023652e-15,
+            3.48559831089833e-14
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 5.540525899192068e-17,
+          "total": 2.6931967170402675e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.183430756049365e-15,
+            2.3521465253877138e-14
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.9999999999999941
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 1.7491856388284614e-15
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 1.1618254634340401e-15
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 1.1397731550096543e-15
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 8.454480826815934e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.5847549039877173e-16
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.8106518525956944e-16
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 1.6430435399116605e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 1.525910255271859e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 6.971919800950364e-17
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 5.540525899192068e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.176142851321829e-17
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.1548918176036122e-17
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 9.310715262622915e-18
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 5.728156457984093e-18
+        }
+      ],
+      "orders": [
+        0.9999999999999943,
+        2.7107021836979374e-15,
+        2.637944068199309e-15,
+        3.5847549039877173e-16
+      ],
+      "q2": 0.9999999999999715,
+      "main_q2": 0.9999999999999925,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 3.569532314966077e-10,
+          "mae": 2.816606207526699e-10
+        },
+        "pair": {
+          "rmse": 3.0403429051231784e-10,
+          "mae": 2.488143617066877e-10
+        },
+        "third": {
+          "rmse": 3.581217860314655e-10,
+          "mae": 2.89486301596753e-10
+        },
+        "no_third": {
+          "rmse": 2.726711585002426e-10,
+          "mae": 2.2626096551903175e-10
+        },
+        "full": {
+          "rmse": 4.196103244892588e-10,
+          "mae": 3.381440905059208e-10
+        }
+      },
+      "third_span": [
+        1.5518600955820826e-15,
+        6.169349814480442e-15,
+        2.2587377874909487e-14
+      ],
+      "third_coef": [
+        1.287484563405883e-10,
+        1.8519596967081497e-10,
+        2.495559314752427e-11,
+        1.5052403767867872e-11
+      ]
+    },
+    "173/60": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.9999999999999981,
+          "total": 0.9999999999999996,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999981,
+            0.9999999999999999
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 2.1428142343502516e-17,
+          "total": 1.3786341731025778e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            1.0132375900188146e-15,
+            4.949277691355801e-15
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 2.566964388814627e-16,
+          "total": 1.3502423895708764e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            1.0424461461976982e-15,
+            3.952852851117415e-15
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 4.278134891639295e-18,
+          "total": 7.163546220547105e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.349248224440911e-16,
+            3.694810998529893e-15
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.9999999999999981
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 8.406041446001193e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 3.180695522828642e-16
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 2.566964388814627e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.605834009732702e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 1.3600866731180666e-16
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.2802629700844463e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 5.528198466156363e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 2.7138753540434286e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 2.223462818910715e-17
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 2.1428142343502516e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 2.0008524689988407e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.4466908014763803e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 8.509590681730436e-18
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 4.278134891639295e-18
+        }
+      ],
+      "orders": [
+        0.9999999999999984,
+        6.328572601639415e-16,
+        9.37491790816881e-16,
+        1.605834009732702e-16
+      ],
+      "q2": 0.9999999999999885,
+      "main_q2": 0.9999999999999929,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 3.1254455113422353e-10,
+          "mae": 2.5590895328756837e-10
+        },
+        "pair": {
+          "rmse": 2.921094930701357e-10,
+          "mae": 2.4179633110558523e-10
+        },
+        "third": {
+          "rmse": 3.2853282894196925e-10,
+          "mae": 2.487971902572402e-10
+        },
+        "no_third": {
+          "rmse": 2.7680882222152497e-10,
+          "mae": 2.3146130937827062e-10
+        },
+        "full": {
+          "rmse": 3.063079904190743e-10,
+          "mae": 2.322527355621181e-10
+        }
+      },
+      "third_span": [
+        5.531147040668169e-16,
+        1.1957718490116805e-15,
+        2.9886093177092236e-15
+      ],
+      "third_coef": [
+        2.3068214005661503e-11,
+        1.2837975127411028e-10,
+        1.6845080885730113e-11,
+        3.292588424130827e-11
+      ]
+    },
+    "947/30": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.9999999999999936,
+          "total": 0.9999999999999972,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999561,
+            0.9999999999999973
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 9.058289075304147e-16,
+          "total": 3.917474518348387e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.2009500727059094e-15,
+            6.063307783756249e-14
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 2.400674343749844e-16,
+          "total": 2.98364182708713e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.3925529827057316e-15,
+            7.22324826625402e-14
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 2.3901681620609187e-16,
+          "total": 2.6497412668800627e-15,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.350574236488778e-15,
+            7.40441925457047e-14
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.9999999999999936
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 1.003935130878812e-15
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 9.058289075304147e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 8.019955046047393e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 7.280181102317226e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 6.37636073386008e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 5.521604268113767e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 5.039605661866249e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.317839028465422e-16
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 2.400674343749844e-16
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 2.3901681620609187e-16
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.0382549501033294e-16
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 9.687654616563082e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 8.448144026745528e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 2.891440704180122e-17
+        }
+      ],
+      "orders": [
+        0.9999999999999949,
+        3.226216247179687e-15,
+        1.6504948100857281e-15,
+        9.687654616563082e-17
+      ],
+      "q2": 0.9999999999999447,
+      "main_q2": 0.9999999999999949,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 2.865901791594512e-10,
+          "mae": 2.406595219402637e-10
+        },
+        "pair": {
+          "rmse": 3.445125504667137e-10,
+          "mae": 2.7847910644140936e-10
+        },
+        "third": {
+          "rmse": 5.002607202142521e-10,
+          "mae": 3.7423154945296725e-10
+        },
+        "no_third": {
+          "rmse": 3.9776073147131637e-10,
+          "mae": 3.161383451318519e-10
+        },
+        "full": {
+          "rmse": 5.089455087593982e-10,
+          "mae": 3.814578874994368e-10
+        }
+      },
+      "third_span": [
+        1.900964728031578e-15,
+        8.760880127264899e-15,
+        4.7455031793225e-14
+      ],
+      "third_coef": [
+        2.3813617744394833e-11,
+        -1.1181033876539459e-10,
+        -9.201350792409357e-11,
+        -1.0404915817829874e-10
+      ]
+    },
+    "947/60": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.999999999999999,
+          "total": 0.9999999999999998,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999978,
+            0.9999999999999999
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 5.56994443981935e-17,
+          "total": 8.55459168290951e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            6.905382054594442e-16,
+            3.7594539484005885e-15
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 3.4132679590072145e-17,
+          "total": 8.147761877858761e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            4.995010424164164e-16,
+            3.566608295800089e-15
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 1.134433470232483e-16,
+          "total": 4.0890124415161897e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            3.330418789812465e-16,
+            2.81952051066786e-15
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.999999999999999
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 6.263263350886155e-16
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 1.134433470232483e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 1.0359670079421779e-16
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 7.735487236805933e-17
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 5.56994443981935e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.674475256347238e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 4.1819905860180587e-17
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 3.4132679590072145e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 3.2579115047983903e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 1.8767552761071638e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 1.0104287875959289e-17
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 9.580536043257342e-18
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.301558998520536e-18
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 2.8725537828483952e-18
+        }
+      ],
+      "orders": [
+        0.9999999999999992,
+        2.519830648905493e-16,
+        7.177635472951169e-16,
+        4.301558998520536e-18
+      ],
+      "q2": 0.9999999999999943,
+      "main_q2": 0.9999999999999959,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 2.7543565342879396e-10,
+          "mae": 2.2629702556287156e-10
+        },
+        "pair": {
+          "rmse": 2.7431466998240657e-10,
+          "mae": 2.2618067418989084e-10
+        },
+        "third": {
+          "rmse": 3.046018136488347e-10,
+          "mae": 2.590759014727458e-10
+        },
+        "no_third": {
+          "rmse": 2.702388163749711e-10,
+          "mae": 2.2313138003937639e-10
+        },
+        "full": {
+          "rmse": 3.0694077170026126e-10,
+          "mae": 2.6045050560696837e-10
+        }
+      },
+      "third_span": [
+        3.302048529824926e-16,
+        9.542097449023227e-16,
+        2.5313893071999272e-15
+      ],
+      "third_coef": [
+        -1.1081024986481225e-10,
+        -2.86332069165951e-11,
+        -3.027089690021967e-11,
+        7.506884003305458e-12
+      ]
+    },
+    "pooled": {
+      "factors": [
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 1,
+          "main": 0.9999999999999997,
+          "total": 1.0,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.9999999999999996,
+            1.0
+          ]
+        },
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 2,
+          "main": 5.796201408944465e-17,
+          "total": 3.769009823308409e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.7345761103547455e-16,
+            8.474268213107112e-16
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 2.8344415115718575e-17,
+          "total": 3.604125780783147e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            2.86739288803946e-16,
+            7.956149566118822e-16
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 2,
+          "main": 1.9812319907534744e-18,
+          "total": 1.978843199355613e-16,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            1.5145775450561842e-16,
+            6.418565236740078e-16
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.9999999999999997
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 2.2581418853091735e-16
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 8.072922583224107e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 6.7111425057785e-17
+        },
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 5.796201408944465e-17
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 2.8344415115718575e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 2.7711219722556067e-17
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.082501119479485e-17
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 6.392133374456684e-18
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.920008205406225e-18
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.652064954327886e-18
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 1.9812319907534744e-18
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 9.54132977696715e-19
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 4.3299834485637642e-19
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 2.241369237082593e-19
+        }
+      ],
+      "orders": [
+        0.9999999999999998,
+        9.365263565836533e-17,
+        2.6800248440259614e-16,
+        6.7111425057785e-17
+      ],
+      "q2": 0.9999999999999939,
+      "main_q2": 0.9999999999999949,
+      "repeats": 500,
+      "size": 96,
+      "n": 120,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 2.9079810945874117e-10,
+          "mae": 2.371737769143086e-10
+        },
+        "pair": {
+          "rmse": 2.819710582605287e-10,
+          "mae": 2.3265294875803495e-10
+        },
+        "third": {
+          "rmse": 3.012887653160213e-10,
+          "mae": 2.4272826711542924e-10
+        },
+        "no_third": {
+          "rmse": 2.748942801077576e-10,
+          "mae": 2.312293763869396e-10
+        },
+        "full": {
+          "rmse": 2.9043691000303624e-10,
+          "mae": 2.315334886778449e-10
+        }
+      },
+      "third_span": [
+        1.0981250937354966e-16,
+        3.094055494084497e-16,
+        6.837098289209989e-16
+      ],
+      "third_coef": [
+        -2.3311463870356874e-11,
+        6.653655404420533e-11,
+        8.460898648365855e-12,
+        -1.4565598727145357e-11
+      ]
+    }
+  },
+  "blind": {
+    "stop": {
+      "42/30": {
+        "factors": [
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 1,
+            "main": 0.9999999999999898,
+            "total": 0.9999999999999981,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.9999999999999798,
+              0.999999999999999
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 2,
+            "main": 3.170967239082027e-17,
+            "total": 8.227211491962443e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              4.23792364266347e-15,
+              3.9712354663533445e-14
+            ]
+          },
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 2,
+            "main": 1.2534791466611978e-17,
+            "total": 4.383998495584747e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              2.4345980578018147e-15,
+              5.016341839243054e-14
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 2.3662104888260426e-16,
+            "total": 4.058588462504926e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              2.899125471271628e-15,
+              4.2379833299196075e-14
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.9999999999999898
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 3.593919684498816e-15
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 1.5710403589706658e-15
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.3430764720840973e-15
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 7.802723626931085e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 6.426044907200588e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 6.051414360925166e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 4.033841657705552e-16
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 3.6575830510831056e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 2.9774545683610692e-16
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 2.3662104888260426e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 2.312264716494886e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 7.082503358292954e-17
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 3.170967239082027e-17
+          },
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 1.2534791466611978e-17
+          }
+        ],
+        "orders": [
+          0.9999999999999901,
+          5.511905008489827e-15,
+          3.78794779342431e-15,
+          6.051414360925166e-16
+        ],
+        "q2": 0.9999999999999873,
+        "main_q2": 0.9999999999999946,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 2.6289010070980843e-10,
+            "mae": 2.0670644455359858e-10
+          },
+          "pair": {
+            "rmse": 3.080945286966454e-10,
+            "mae": 2.5274946580111644e-10
+          },
+          "third": {
+            "rmse": 4.3451754148497445e-10,
+            "mae": 3.4122230966697015e-10
+          },
+          "no_third": {
+            "rmse": 3.038726817424364e-10,
+            "mae": 2.490732953219776e-10
+          },
+          "full": {
+            "rmse": 4.932933523171325e-10,
+            "mae": 4.0028401334287386e-10
+          }
+        },
+        "third_span": [
+          1.6702189208608912e-15,
+          6.1735269911670295e-15,
+          2.786707443752006e-14
+        ],
+        "third_coef": [
+          -1.755027234651152e-10,
+          1.1224310370039348e-10,
+          6.733436030970097e-11,
+          -1.6227694188408748e-10
+        ]
+      },
+      "173/30": {
+        "factors": [
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 1,
+            "main": 0.9999999999999941,
+            "total": 0.9999999999999993,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.9999999999999827,
+              0.9999999999999994
+            ]
+          },
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 2,
+            "main": 9.310715262622915e-18,
+            "total": 3.655763865399906e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              3.16452632928449e-15,
+              3.4992483552603046e-14
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 1.6430435399116605e-16,
+            "total": 3.3772133744078846e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              2.587214082023652e-15,
+              3.48559831089833e-14
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 2,
+            "main": 5.540525899192068e-17,
+            "total": 2.6931967170402675e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              2.183430756049365e-15,
+              2.3521465253877138e-14
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.9999999999999941
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 1.7491856388284614e-15
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 1.1618254634340401e-15
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 1.1397731550096543e-15
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 8.454480826815934e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.5847549039877173e-16
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.8106518525956944e-16
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 1.6430435399116605e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 1.525910255271859e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 6.971919800950364e-17
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 5.540525899192068e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.176142851321829e-17
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.1548918176036122e-17
+          },
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 9.310715262622915e-18
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 5.728156457984093e-18
+          }
+        ],
+        "orders": [
+          0.9999999999999943,
+          2.7107021836979374e-15,
+          2.637944068199309e-15,
+          3.5847549039877173e-16
+        ],
+        "q2": 0.9999999999999715,
+        "main_q2": 0.9999999999999925,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 2.9838038774388224e-10,
+            "mae": 2.3738187711804434e-10
+          },
+          "pair": {
+            "rmse": 3.873053085342275e-10,
+            "mae": 3.1119720134142883e-10
+          },
+          "third": {
+            "rmse": 4.471156033791112e-10,
+            "mae": 3.468756837321507e-10
+          },
+          "no_third": {
+            "rmse": 3.431830438571355e-10,
+            "mae": 2.8007924868234114e-10
+          },
+          "full": {
+            "rmse": 4.90178846539076e-10,
+            "mae": 3.822700970583052e-10
+          }
+        },
+        "third_span": [
+          1.5518600955820826e-15,
+          6.169349814480442e-15,
+          2.2587377874909487e-14
+        ],
+        "third_coef": [
+          1.287484563405883e-10,
+          1.8519596967081497e-10,
+          2.495559314752427e-11,
+          1.5052403767867872e-11
+        ]
+      },
+      "173/60": {
+        "factors": [
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 1,
+            "main": 0.9999999999999981,
+            "total": 0.9999999999999996,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.9999999999999981,
+              0.9999999999999999
+            ]
+          },
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 2,
+            "main": 2.1428142343502516e-17,
+            "total": 1.3786341731025778e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              1.0132375900188146e-15,
+              4.949277691355801e-15
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 2.566964388814627e-16,
+            "total": 1.3502423895708764e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              1.0424461461976982e-15,
+              3.952852851117415e-15
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 2,
+            "main": 4.278134891639295e-18,
+            "total": 7.163546220547105e-16,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              4.349248224440911e-16,
+              3.694810998529893e-15
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.9999999999999981
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 8.406041446001193e-16
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 3.180695522828642e-16
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 2.566964388814627e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.605834009732702e-16
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 1.3600866731180666e-16
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.2802629700844463e-16
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 5.528198466156363e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 2.7138753540434286e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 2.223462818910715e-17
+          },
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 2.1428142343502516e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 2.0008524689988407e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.4466908014763803e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 8.509590681730436e-18
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 4.278134891639295e-18
+          }
+        ],
+        "orders": [
+          0.9999999999999984,
+          6.328572601639415e-16,
+          9.37491790816881e-16,
+          1.605834009732702e-16
+        ],
+        "q2": 0.9999999999999885,
+        "main_q2": 0.9999999999999929,
+        "repeats": 500,
+        "size": 48,
+        "n": 60,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 2.819238821531845e-10,
+            "mae": 2.2983176843164681e-10
+          },
+          "pair": {
+            "rmse": 3.183475029593332e-10,
+            "mae": 2.536191701096868e-10
+          },
+          "third": {
+            "rmse": 3.5309164108147323e-10,
+            "mae": 2.863086656645919e-10
+          },
+          "no_third": {
+            "rmse": 3.10698481618097e-10,
+            "mae": 2.463012016562516e-10
+          },
+          "full": {
+            "rmse": 3.503828962068961e-10,
+            "mae": 2.827011513772959e-10
+          }
+        },
+        "third_span": [
+          5.531147040668169e-16,
+          1.1957718490116805e-15,
+          2.9886093177092236e-15
+        ],
+        "third_coef": [
+          2.3068214005661503e-11,
+          1.2837975127411028e-10,
+          1.6845080885730113e-11,
+          3.292588424130827e-11
+        ]
+      },
+      "pooled": {
+        "factors": [
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 1,
+            "main": 0.9999999999999984,
+            "total": 0.9999999999999999,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.9999999999999992,
+              1.0
+            ]
+          },
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 2,
+            "main": 5.09217133338609e-19,
+            "total": 1.0601844013356005e-15,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              7.012210695894993e-16,
+              2.196094469767962e-15
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 2,
+            "main": 3.501290601842617e-20,
+            "total": 9.960176535394098e-16,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              6.955165069349796e-16,
+              1.9418062137942894e-15
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 4.2745809531695917e-17,
+            "total": 9.84278567850731e-16,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              6.837762031580292e-16,
+              2.1410566265263456e-15
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.9999999999999984
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 5.549732370576812e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 5.012909188924718e-16
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.4372299811968317e-16
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 7.810288424052762e-17
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 5.714374901197126e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 5.4851140554351107e-17
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 4.2745809531695917e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 2.4742606639396745e-17
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 2.3217562330923232e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 1.3401013090783384e-17
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 2.1781499700152555e-18
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.3459310523337277e-18
+          },
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 5.09217133338609e-19
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 3.501290601842617e-20
+          }
+        ],
+        "orders": [
+          0.9999999999999984,
+          7.719917674739432e-16,
+          5.392554253665121e-16,
+          3.4372299811968317e-16
+        ],
+        "q2": 0.9999999999999933,
+        "main_q2": 0.9999999999999939,
+        "repeats": 500,
+        "size": 72,
+        "n": 90,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 2.677038730164233e-10,
+            "mae": 2.1651448041855777e-10
+          },
+          "pair": {
+            "rmse": 3.078182587210365e-10,
+            "mae": 2.4202891542775734e-10
+          },
+          "third": {
+            "rmse": 3.2481733265816053e-10,
+            "mae": 2.607030147316891e-10
+          },
+          "no_third": {
+            "rmse": 3.059165554457839e-10,
+            "mae": 2.436299458471088e-10
+          },
+          "full": {
+            "rmse": 3.3377449661266263e-10,
+            "mae": 2.6985433147312203e-10
+          }
+        },
+        "third_span": [
+          2.722032975099477e-16,
+          6.158430905651457e-16,
+          1.2545900765079265e-15
+        ],
+        "third_coef": [
+          1.6209020237134553e-11,
+          9.913515841564191e-11,
+          5.137945624511531e-12,
+          2.1340346156861756e-11
+        ]
+      }
+    },
+    "continue": {
+      "42/30": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.680284468436635,
+            "total": 0.773025436075432,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.7074467296666552,
+              0.8209742201119219
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 2,
+            "main": 0.20043331670412204,
+            "total": 0.2535703004587025,
+            "stability": 0.996,
+            "first": 0.0,
+            "span": [
+              0.23057250771140791,
+              0.38170677897461264
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 3,
+            "main": 0.02244744629082252,
+            "total": 0.08083218558660285,
+            "stability": 0.77,
+            "first": 0.0,
+            "span": [
+              0.052005839422642294,
+              0.2410545008070224
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.0013295001265412772,
+            "total": 0.06022351883544795,
+            "stability": 0.772,
+            "first": 0.0,
+            "span": [
+              0.03175964353356916,
+              0.17637868877895574
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.680284468436635
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.20043331670412204
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.027587350799981668
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.025293901237859615
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.02244744629082252
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.018700083207771973
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.012028869717335015
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0046643369218933506
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.0043573111699459904
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.0017272392990983826
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.0013295001265412772
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.0006882025621580323
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.00034660810067430644
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00010911458400934986
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 2.250841151371013e-06
+          }
+        ],
+        "orders": [
+          0.9044947315581209,
+          0.02346821051158214,
+          0.07192794334628756,
+          0.00010911458400934986
+        ],
+        "q2": 0.889159181011326,
+        "main_q2": 0.9447626682268895,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.07479389600171366,
+            "mae": 0.062188533358934366
+          },
+          "pair": {
+            "rmse": 0.08928323407451841,
+            "mae": 0.06761588099329548
+          },
+          "third": {
+            "rmse": 0.1324399555466011,
+            "mae": 0.09181867594280443
+          },
+          "no_third": {
+            "rmse": 0.093147407492926,
+            "mae": 0.06868814962112503
+          },
+          "full": {
+            "rmse": 0.1326794872558452,
+            "mae": 0.09258836882174327
+          }
+        },
+        "third_span": [
+          0.027908056419532288,
+          0.0674010538574171,
+          0.19678502325890454
+        ],
+        "third_coef": [
+          -0.007207098170874192,
+          -0.06429779537994382,
+          0.06156714186643016,
+          -0.052937429955500936
+        ]
+      },
+      "173/30": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.6933172802226413,
+            "total": 0.7669081041794436,
+            "stability": 0.996,
+            "first": 0.996,
+            "span": [
+              0.6138581604602205,
+              0.8328468841329548
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 2,
+            "main": 0.20029066211717922,
+            "total": 0.2591886148154652,
+            "stability": 0.926,
+            "first": 0.004,
+            "span": [
+              0.20819984878271847,
+              0.5025054662580468
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 3,
+            "main": 0.017224489428459028,
+            "total": 0.06604494637108323,
+            "stability": 0.766,
+            "first": 0.0,
+            "span": [
+              0.04101735456509601,
+              0.41375311420941596
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.0031911491196274532,
+            "total": 0.03305332615352159,
+            "stability": 0.836,
+            "first": 0.0,
+            "span": [
+              0.025647486544598887,
+              0.1899277975198438
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.6933172802226413
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.20029066211717922
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.02280378935347908
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.018853504687998693
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.017224489428459028
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.014456632993758595
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.013870551837685867
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.009167437379300628
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00331750639251668
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.0031911491196274532
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.0021034434817599427
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.0011143992512676712
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00015194904313210568
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.000136889648231245
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 3.150429626030469e-07
+          }
+        ],
+        "orders": [
+          0.914023580887907,
+          0.04690979574780487,
+          0.03891467432115613,
+          0.00015194904313210568
+        ],
+        "q2": 0.2971779515154137,
+        "main_q2": 0.907098037109272,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.08013577928111061,
+            "mae": 0.06705280327496362
+          },
+          "pair": {
+            "rmse": 0.0842160454855208,
+            "mae": 0.06879246411924878
+          },
+          "third": {
+            "rmse": 0.13073692458754596,
+            "mae": 0.09218883047529353
+          },
+          "no_third": {
+            "rmse": 0.08851861205765146,
+            "mae": 0.07107975013675258
+          },
+          "full": {
+            "rmse": 0.1291785244926604,
+            "mae": 0.09176829582504197
+          }
+        },
+        "third_span": [
+          0.013198458062560018,
+          0.0580648843392374,
+          0.20868128136425804
+        ],
+        "third_coef": [
+          0.016430027149075224,
+          -0.05409739688023511,
+          -0.0041913908518356885,
+          -0.04219099108802441
+        ]
+      },
+      "173/60": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.7565412463894178,
+            "total": 0.7735187896527533,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.7319949889474647,
+              0.8035488083915173
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 2,
+            "main": 0.20571037769646386,
+            "total": 0.21119231428474233,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.17945792011081163,
+              0.2632133234357006
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 3,
+            "main": 0.01815846170726816,
+            "total": 0.034495249487377685,
+            "stability": 0.994,
+            "first": 0.0,
+            "span": [
+              0.027446369434947687,
+              0.07836812099993694
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.00040355701365418295,
+            "total": 0.0031991287532860523,
+            "stability": 0.994,
+            "first": 0.0,
+            "span": [
+              0.00216449597102318,
+              0.027808142450134642
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.7565412463894178
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.20571037769646386
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.01815846170726816
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.013433929175629012
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0022991575540173646
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.0020313969108556023
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0006427601869972012
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00045927367657723885
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.00040355701365418295
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.00013070342919920924
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 8.042487048247714e-05
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 5.936312960656863e-05
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 3.1775052885024695e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 1.4938536920266983e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 2.6346700257483087e-06
+          }
+        ],
+        "orders": [
+          0.9808136428068039,
+          0.015969866878257445,
+          0.0032138556449125195,
+          2.6346700257483087e-06
+        ],
+        "q2": 0.8502310267166246,
+        "main_q2": 0.9291470022497829,
+        "repeats": 500,
+        "size": 48,
+        "n": 60,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.07432843017799784,
+            "mae": 0.06281138233587556
+          },
+          "pair": {
+            "rmse": 0.06651745737327364,
+            "mae": 0.05464136151583774
+          },
+          "third": {
+            "rmse": 0.07253764599007567,
+            "mae": 0.05860044663717241
+          },
+          "no_third": {
+            "rmse": 0.0669064164968876,
+            "mae": 0.05490415410682129
+          },
+          "full": {
+            "rmse": 0.0728302483433178,
+            "mae": 0.05867134569779358
+          }
+        },
+        "third_span": [
+          0.0016246568748663297,
+          0.006142289895492436,
+          0.023585424297820276
+        ],
+        "third_coef": [
+          0.016241267572442625,
+          -0.009135809008542356,
+          -0.0032316008418516243,
+          -0.007722506894538534
+        ]
+      },
+      "pooled": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.7462578057807125,
+            "total": 0.7590861389008571,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.739948978579,
+              0.7802808769262322
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 2,
+            "main": 0.2154508503404849,
+            "total": 0.21845126110370908,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.1988175054992093,
+              0.23926008909246857
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 3,
+            "main": 0.023664692649835062,
+            "total": 0.03749045513819608,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.030613748988049853,
+              0.05960188292276138
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.00026481011147607466,
+            "total": 0.0021446200845309698,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.0016670088460391216,
+              0.010146528573338705
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.7462578057807125
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.2154508503404849
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.023664692649835062
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.010837101331488854
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0013529766081724194
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.001170331026440924
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.00029172750752002273
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.00026481011147607466
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.0002619371862066743
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.00020240885021808618
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.00016054242343256699
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 5.998298635355806e-05
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 2.3825711824189178e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 7.817885788964246e-07
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 2.2569725516484877e-07
+          }
+        ],
+        "orders": [
+          0.9856381588825086,
+          0.011551988796268252,
+          0.002809070532644207,
+          7.817885788964246e-07
+        ],
+        "q2": 0.9121895780751721,
+        "main_q2": 0.9399359189275664,
+        "repeats": 500,
+        "size": 72,
+        "n": 90,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.07355091039048227,
+            "mae": 0.06185681172194656
+          },
+          "pair": {
+            "rmse": 0.06647252328407864,
+            "mae": 0.05532132511854934
+          },
+          "third": {
+            "rmse": 0.06997048760763686,
+            "mae": 0.0569625046362643
+          },
+          "no_third": {
+            "rmse": 0.06611226647069936,
+            "mae": 0.05503770649266387
+          },
+          "full": {
+            "rmse": 0.06986756311103265,
+            "mae": 0.05690087525273314
+          }
+        },
+        "third_span": [
+          0.0007743314407985532,
+          0.004220544182166314,
+          0.011452858304494133
+        ],
+        "third_coef": [
+          0.012141581491622621,
+          -0.013054674380199478,
+          0.00574406675840893,
+          -0.0017323827157464944
+        ]
+      }
+    },
+    "delay": {
+      "42/30": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.3945842129103346,
+            "total": 0.4112676895864821,
+            "stability": 0.944,
+            "first": 0.944,
+            "span": [
+              0.38280034019841186,
+              0.44869113389224097
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 0.3083082135724526,
+            "total": 0.3182257841071046,
+            "stability": 0.832,
+            "first": 0.054,
+            "span": [
+              0.28956660906467296,
+              0.39182055922885684
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 3,
+            "main": 0.2789515767368833,
+            "total": 0.2869341886816324,
+            "stability": 0.886,
+            "first": 0.002,
+            "span": [
+              0.26486575476611635,
+              0.3350706789445253
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.0002563449037337652,
+            "total": 0.01102493946815615,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.0031490722445887843,
+              0.06733532868261427
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.3945842129103346
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.3083082135724526
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.2789515767368833
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.004743221361426704
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.004475926873395825
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.004005907106810589
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0023570764262820917
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.0006239776090867672
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.000525100433179152
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.0004152959632966656
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 0.00035277781578414404
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.0002825957337275902
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.0002563449037337652
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 6.207133584891542e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 5.570121775743163e-05
+          }
+        ],
+        "orders": [
+          0.9821003481234042,
+          0.008408773245665468,
+          0.009428807295081493,
+          6.207133584891542e-05
+        ],
+        "q2": 0.9689514182770333,
+        "main_q2": 0.9910029074382756,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.02226557928260739,
+            "mae": 0.018006749940690063
+          },
+          "pair": {
+            "rmse": 0.02381027464307066,
+            "mae": 0.019479953804865276
+          },
+          "third": {
+            "rmse": 0.05441416121523192,
+            "mae": 0.03530979867274058
+          },
+          "no_third": {
+            "rmse": 0.023831452697853108,
+            "mae": 0.019489077065615514
+          },
+          "full": {
+            "rmse": 0.05443533967716276,
+            "mae": 0.03495855614686926
+          }
+        },
+        "third_span": [
+          0.0020915034588572536,
+          0.013028632384675214,
+          0.039218278238117354
+        ],
+        "third_coef": [
+          -0.002500308806878404,
+          0.021203704478749974,
+          -0.023072677845454526,
+          0.008368465084260368
+        ]
+      },
+      "173/30": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.4227102898300667,
+            "total": 0.4304558197916378,
+            "stability": 0.982,
+            "first": 0.982,
+            "span": [
+              0.4026754769901026,
+              0.4786373666186795
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 0.31418524894649397,
+            "total": 0.3216966573222609,
+            "stability": 0.978,
+            "first": 0.018,
+            "span": [
+              0.30248309176506677,
+              0.3602852402762766
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 3,
+            "main": 0.25440325761509275,
+            "total": 0.26032805815684834,
+            "stability": 0.996,
+            "first": 0.0,
+            "span": [
+              0.23979270359450797,
+              0.29016909306768335
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.00011561411458117634,
+            "total": 0.0033270694200299737,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.0022226134117690707,
+              0.02485776928752351
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.4227102898300667
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.31418524894649397
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.25440325761509275
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0026230393767761335
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.001896134739995114
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.0018555946155998347
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0008953594345105856
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.00049677250516512
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 0.0003300962844320149
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00030963009236860823
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 0.00016546795960934948
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.00011561411458117634
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 1.3049981167090115e-05
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.0374271150091234e-07
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 1.4076143004166203e-07
+          }
+        ],
+        "orders": [
+          0.9914144105062346,
+          0.0032597090367489164,
+          0.0034297457170213625,
+          0.001896134739995114
+        ],
+        "q2": 0.9783162187197844,
+        "main_q2": 0.9935921352423751,
+        "repeats": 500,
+        "size": 24,
+        "n": 30,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.02685269751708479,
+            "mae": 0.02195245443057173
+          },
+          "pair": {
+            "rmse": 0.029491581447382655,
+            "mae": 0.024374529859695276
+          },
+          "third": {
+            "rmse": 0.0344415046882324,
+            "mae": 0.027343366884363517
+          },
+          "no_third": {
+            "rmse": 0.028414106295874045,
+            "mae": 0.023528406257018606
+          },
+          "full": {
+            "rmse": 0.035552485437667404,
+            "mae": 0.028406479092141262
+          }
+        },
+        "third_span": [
+          0.0009601491521157659,
+          0.00415297085486287,
+          0.02238212703522162
+        ],
+        "third_coef": [
+          -0.007482267611620408,
+          0.017193206003731587,
+          0.005907123392768665,
+          0.00018501519359048757
+        ]
+      },
+      "173/60": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.40055328463221973,
+            "total": 0.40190213275889236,
+            "stability": 0.998,
+            "first": 0.998,
+            "span": [
+              0.39030811661668047,
+              0.4127910840101832
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 0.3374484913063914,
+            "total": 0.3388395667052821,
+            "stability": 0.998,
+            "first": 0.002,
+            "span": [
+              0.3300217662189065,
+              0.3515714695160142
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 3,
+            "main": 0.2596546445257039,
+            "total": 0.2613337628212343,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.2528779994704172,
+              0.27217377248573393
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 0.00015715870062638177,
+            "total": 0.00045281651766036264,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.0002796023252291734,
+              0.0027057241289012066
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.40055328463221973
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.3374484913063914
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.2596546445257039
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0007075129485349858
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 0.0006478034869104478
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.0004638201509114947
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 0.00015715870062638177
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.0001472468246453773
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 7.162643166760656e-05
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 4.1174032571985415e-05
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 3.977589169324189e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.3853320112210444e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 2.3978679506703366e-05
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 6.8825633675771206e-06
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 2.746505136885278e-06
+          }
+        ],
+        "orders": [
+          0.9978135791649414,
+          0.0018685415465546325,
+          0.0002939006089971797,
+          2.3978679506703366e-05
+        ],
+        "q2": 0.9922141513801116,
+        "main_q2": 0.9942319426734761,
+        "repeats": 500,
+        "size": 48,
+        "n": 60,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.024253494297854415,
+            "mae": 0.01995991274587301
+          },
+          "pair": {
+            "rmse": 0.025594756893564417,
+            "mae": 0.02043579086731902
+          },
+          "third": {
+            "rmse": 0.02686654782721213,
+            "mae": 0.0213177121122613
+          },
+          "no_third": {
+            "rmse": 0.02636489756534818,
+            "mae": 0.021009770854519293
+          },
+          "full": {
+            "rmse": 0.027859041328717953,
+            "mae": 0.021918800177265847
+          }
+        },
+        "third_span": [
+          0.00016025049416693715,
+          0.0005480807064446277,
+          0.0018995059798453669
+        ],
+        "third_coef": [
+          -0.004103250521549695,
+          -0.0028618160973615803,
+          0.0019674590336919984,
+          0.002169785318106937
+        ]
+      },
+      "pooled": {
+        "factors": [
+          {
+            "key": "settling_s",
+            "active": true,
+            "rank": 1,
+            "main": 0.4145906419128806,
+            "total": 0.41503193390926957,
+            "stability": 1.0,
+            "first": 1.0,
+            "span": [
+              0.4036683826056464,
+              0.42264677820078866
+            ]
+          },
+          {
+            "key": "duration_factor",
+            "active": true,
+            "rank": 2,
+            "main": 0.31913027395255184,
+            "total": 0.32004584511137457,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.31279044139401646,
+              0.3305001139165226
+            ]
+          },
+          {
+            "key": "loss_fraction",
+            "active": true,
+            "rank": 3,
+            "main": 0.26503529237111745,
+            "total": 0.26604467633269696,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.26076289417837567,
+              0.2742590318674206
+            ]
+          },
+          {
+            "key": "bias_kg",
+            "active": true,
+            "rank": 4,
+            "main": 5.99127286985695e-05,
+            "total": 0.00031792393439725376,
+            "stability": 1.0,
+            "first": 0.0,
+            "span": [
+              0.0002496896380763033,
+              0.001185947357223111
+            ]
+          }
+        ],
+        "terms": [
+          {
+            "keys": [
+              "settling_s"
+            ],
+            "share": 0.4145906419128806
+          },
+          {
+            "keys": [
+              "duration_factor"
+            ],
+            "share": 0.31913027395255184
+          },
+          {
+            "keys": [
+              "loss_fraction"
+            ],
+            "share": 0.26503529237111745
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction"
+            ],
+            "share": 0.00060462404961569
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 0.0001786915137235744
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 0.00012818909942433065
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "settling_s"
+            ],
+            "share": 0.0001255965070689533
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 8.053881027498866e-05
+          },
+          {
+            "keys": [
+              "bias_kg"
+            ],
+            "share": 5.99127286985695e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 3.081619553994696e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "settling_s"
+            ],
+            "share": 1.6955758644513285e-05
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "bias_kg"
+            ],
+            "share": 9.38935397765319e-06
+          },
+          {
+            "keys": [
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 8.693016585336282e-06
+          },
+          {
+            "keys": [
+              "loss_fraction",
+              "bias_kg"
+            ],
+            "share": 3.845353447795917e-07
+          },
+          {
+            "keys": [
+              "duration_factor",
+              "loss_fraction",
+              "bias_kg",
+              "settling_s"
+            ],
+            "share": 1.9455164895600242e-10
+          }
+        ],
+        "orders": [
+          0.9988161209652484,
+          0.0009273789763159868,
+          0.00025649986388377955,
+          1.9455164895600242e-10
+        ],
+        "q2": 0.9913670825617468,
+        "main_q2": 0.9935593518921786,
+        "repeats": 500,
+        "size": 72,
+        "n": 90,
+        "test_n": 60,
+        "held_out": {
+          "main": {
+            "rmse": 0.022280272034385807,
+            "mae": 0.018154990913590192
+          },
+          "pair": {
+            "rmse": 0.02316284478114989,
+            "mae": 0.018594564642240585
+          },
+          "third": {
+            "rmse": 0.02547090511548068,
+            "mae": 0.020497891536641003
+          },
+          "no_third": {
+            "rmse": 0.023394677020495903,
+            "mae": 0.018793475022521253
+          },
+          "full": {
+            "rmse": 0.025472375721492906,
+            "mae": 0.02049826562832069
+          }
+        },
+        "third_span": [
+          0.00014603610160723467,
+          0.0004042945418014824,
+          0.0009351863564555691
+        ],
+        "third_coef": [
+          -0.0038324111446912737,
+          -0.0013938150808310082,
+          -0.0018790401365955944,
+          -0.0030377298665970054
+        ]
+      }
+    }
+  },
+  "continue": {
+    "42/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.680284468436635,
+          "total": 0.773025436075432,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.7074467296666552,
+            0.8209742201119219
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.20043331670412204,
+          "total": 0.2535703004587025,
+          "stability": 0.996,
+          "first": 0.0,
+          "span": [
+            0.23057250771140791,
+            0.38170677897461264
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.02244744629082252,
+          "total": 0.08083218558660285,
+          "stability": 0.77,
+          "first": 0.0,
+          "span": [
+            0.052005839422642294,
+            0.2410545008070224
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.0013295001265412772,
+          "total": 0.06022351883544795,
+          "stability": 0.772,
+          "first": 0.0,
+          "span": [
+            0.03175964353356916,
+            0.17637868877895574
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.680284468436635
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.20043331670412204
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.027587350799981668
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.025293901237859615
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.02244744629082252
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.018700083207771973
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.012028869717335015
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0046643369218933506
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.0043573111699459904
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0017272392990983826
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.0013295001265412772
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.0006882025621580323
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.00034660810067430644
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00010911458400934986
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 2.250841151371013e-06
+        }
+      ],
+      "orders": [
+        0.9044947315581209,
+        0.02346821051158214,
+        0.07192794334628756,
+        0.00010911458400934986
+      ],
+      "q2": 0.889159181011326,
+      "main_q2": 0.9447626682268895,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 120,
+      "held_out": {
+        "main": {
+          "rmse": 0.07801804645899102,
+          "mae": 0.0614911794656687
+        },
+        "pair": {
+          "rmse": 0.08446416312909538,
+          "mae": 0.0637453604497655
+        },
+        "third": {
+          "rmse": 0.14419612509432186,
+          "mae": 0.09411262456636903
+        },
+        "no_third": {
+          "rmse": 0.08768959874520428,
+          "mae": 0.06445350092269496
+        },
+        "full": {
+          "rmse": 0.14331136761676663,
+          "mae": 0.09442681913775863
+        }
+      },
+      "third_span": [
+        0.027908056419532288,
+        0.0674010538574171,
+        0.19678502325890454
+      ],
+      "third_coef": [
+        -0.007207098170874192,
+        -0.06429779537994382,
+        0.06156714186643016,
+        -0.052937429955500936
+      ]
+    },
+    "173/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.6933172802226413,
+          "total": 0.7669081041794436,
+          "stability": 0.996,
+          "first": 0.996,
+          "span": [
+            0.6138581604602205,
+            0.8328468841329548
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.20029066211717922,
+          "total": 0.2591886148154652,
+          "stability": 0.926,
+          "first": 0.004,
+          "span": [
+            0.20819984878271847,
+            0.5025054662580468
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.017224489428459028,
+          "total": 0.06604494637108323,
+          "stability": 0.766,
+          "first": 0.0,
+          "span": [
+            0.04101735456509601,
+            0.41375311420941596
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.0031911491196274532,
+          "total": 0.03305332615352159,
+          "stability": 0.836,
+          "first": 0.0,
+          "span": [
+            0.025647486544598887,
+            0.1899277975198438
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.6933172802226413
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.20029066211717922
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.02280378935347908
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.018853504687998693
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.017224489428459028
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.014456632993758595
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.013870551837685867
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.009167437379300628
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00331750639251668
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.0031911491196274532
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0021034434817599427
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0011143992512676712
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00015194904313210568
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.000136889648231245
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 3.150429626030469e-07
+        }
+      ],
+      "orders": [
+        0.914023580887907,
+        0.04690979574780487,
+        0.03891467432115613,
+        0.00015194904313210568
+      ],
+      "q2": 0.2971779515154137,
+      "main_q2": 0.907098037109272,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.07178460984163336,
+          "mae": 0.05954265975732157
+        },
+        "pair": {
+          "rmse": 0.07628438239666434,
+          "mae": 0.0597451618437396
+        },
+        "third": {
+          "rmse": 0.10365563199760708,
+          "mae": 0.07352609069173047
+        },
+        "no_third": {
+          "rmse": 0.07985891876065604,
+          "mae": 0.06144968824223458
+        },
+        "full": {
+          "rmse": 0.10466670077841338,
+          "mae": 0.07377685077483337
+        }
+      },
+      "third_span": [
+        0.013198458062560018,
+        0.0580648843392374,
+        0.20868128136425804
+      ],
+      "third_coef": [
+        0.016430027149075224,
+        -0.05409739688023511,
+        -0.0041913908518356885,
+        -0.04219099108802441
+      ]
+    },
+    "173/60": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.7565412463894178,
+          "total": 0.7735187896527533,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.7319949889474647,
+            0.8035488083915173
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.20571037769646386,
+          "total": 0.21119231428474233,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.17945792011081163,
+            0.2632133234357006
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.01815846170726816,
+          "total": 0.034495249487377685,
+          "stability": 0.994,
+          "first": 0.0,
+          "span": [
+            0.027446369434947687,
+            0.07836812099993694
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.00040355701365418295,
+          "total": 0.0031991287532860523,
+          "stability": 0.994,
+          "first": 0.0,
+          "span": [
+            0.00216449597102318,
+            0.027808142450134642
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.7565412463894178
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.20571037769646386
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.01815846170726816
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.013433929175629012
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0022991575540173646
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0020313969108556023
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0006427601869972012
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00045927367657723885
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.00040355701365418295
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.00013070342919920924
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 8.042487048247714e-05
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 5.936312960656863e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 3.1775052885024695e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 1.4938536920266983e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 2.6346700257483087e-06
+        }
+      ],
+      "orders": [
+        0.9808136428068039,
+        0.015969866878257445,
+        0.0032138556449125195,
+        2.6346700257483087e-06
+      ],
+      "q2": 0.8502310267166246,
+      "main_q2": 0.9291470022497829,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.0678603417810952,
+          "mae": 0.05721144784920682
+        },
+        "pair": {
+          "rmse": 0.06476354709064149,
+          "mae": 0.05300490283840447
+        },
+        "third": {
+          "rmse": 0.06895901498119603,
+          "mae": 0.05449063428673046
+        },
+        "no_third": {
+          "rmse": 0.06501882648679143,
+          "mae": 0.053116129725790856
+        },
+        "full": {
+          "rmse": 0.06902459566150938,
+          "mae": 0.05440053575261375
+        }
+      },
+      "third_span": [
+        0.0016246568748663297,
+        0.006142289895492436,
+        0.023585424297820276
+      ],
+      "third_coef": [
+        0.016241267572442625,
+        -0.009135809008542356,
+        -0.0032316008418516243,
+        -0.007722506894538534
+      ]
+    },
+    "947/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.5386025497438068,
+          "total": 0.673376181313413,
+          "stability": 0.928,
+          "first": 0.928,
+          "span": [
+            0.4716153318756844,
+            0.7762284971387212
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.23305742300139468,
+          "total": 0.3568077661279901,
+          "stability": 0.914,
+          "first": 0.064,
+          "span": [
+            0.2643138807130622,
+            0.5893872513526884
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.04630988261508903,
+          "total": 0.13065942907543857,
+          "stability": 0.798,
+          "first": 0.008,
+          "span": [
+            0.07323192953980764,
+            0.3888973648419331
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.002138063480236404,
+          "total": 0.1060704209464773,
+          "stability": 0.814,
+          "first": 0.0,
+          "span": [
+            0.034730446578537896,
+            0.3896894082095443
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.5386025497438068
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.23305742300139468
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.04633217369963887
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.04630988261508903
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.03220830346746312
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.01788439679776818
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.017517527560501837
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.01526872355780117
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 0.01495025836885288
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.011283634296414413
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.01055046044902548
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.006692178870980235
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.005471090116806502
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.002138063480236404
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0017333339742204485
+        }
+      ],
+      "orders": [
+        0.8201079188405269,
+        0.09956254372660764,
+        0.07363735856188526,
+        0.006692178870980235
+      ],
+      "q2": 0.672627984590507,
+      "main_q2": 0.9525099748021807,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.06312924461051608,
+          "mae": 0.05172233509866069
+        },
+        "pair": {
+          "rmse": 0.07260032798655863,
+          "mae": 0.05979396192402482
+        },
+        "third": {
+          "rmse": 0.10297187164473007,
+          "mae": 0.07496920998905479
+        },
+        "no_third": {
+          "rmse": 0.07302967377917884,
+          "mae": 0.060151250400661375
+        },
+        "full": {
+          "rmse": 0.13044223070531982,
+          "mae": 0.091855982125167
+        }
+      },
+      "third_span": [
+        0.021943423822699013,
+        0.08618928851157778,
+        0.2812243011210499
+      ],
+      "third_coef": [
+        -0.03817144969699131,
+        -0.039475482623478324,
+        0.027487793617193175,
+        0.07999158185899954
+      ]
+    },
+    "947/60": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.665007349396595,
+          "total": 0.7159448037372009,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.6794051145628559,
+            0.7498631236904647
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.2418526092886914,
+          "total": 0.28387121967786416,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.24490278381402575,
+            0.3305084484348248
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.02998746883966495,
+          "total": 0.05611819232882588,
+          "stability": 0.998,
+          "first": 0.0,
+          "span": [
+            0.042665722915820874,
+            0.07621884895956185
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.0035733044888849198,
+          "total": 0.02718617888477759,
+          "stability": 0.998,
+          "first": 0.0,
+          "span": [
+            0.010559605659649328,
+            0.05161638759971875
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.665007349396595
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.2418526092886914
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.02998746883966495
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.021975061956550176
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.009768987026491925
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.008614431882554294
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.003929289175546211
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.0035733044888849198
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0032511362294788053
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0029708810670954927
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.0025712723064999854
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0023876941439147465
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0015679415694454634
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0012911090884531631
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 0.0012514635401337688
+        }
+      ],
+      "orders": [
+        0.9404207320138362,
+        0.03842583548757448,
+        0.018765738354674804,
+        0.0023876941439147465
+      ],
+      "q2": 0.9594062395262389,
+      "main_q2": 0.9560640892694506,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.0660781742803847,
+          "mae": 0.05482064123348482
+        },
+        "pair": {
+          "rmse": 0.07298310955345856,
+          "mae": 0.061814330251692674
+        },
+        "third": {
+          "rmse": 0.07685921489757902,
+          "mae": 0.0620479313937387
+        },
+        "no_third": {
+          "rmse": 0.07251548978243669,
+          "mae": 0.0622131552710253
+        },
+        "full": {
+          "rmse": 0.08920801069374289,
+          "mae": 0.0690383161216178
+        }
+      },
+      "third_span": [
+        0.006353328163899914,
+        0.01882629310646515,
+        0.034223186179393565
+      ],
+      "third_coef": [
+        -0.020872446931837152,
+        -0.01995255031768821,
+        0.022946305829475364,
+        0.03397575390430857
+      ]
+    },
+    "pooled": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.7417964694848639,
+          "total": 0.7544550002853552,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.733821942207824,
+            0.7694195838793964
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 2,
+          "main": 0.2213713455307289,
+          "total": 0.227022800660126,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.21368864963197906,
+            0.2483401441401661
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 3,
+          "main": 0.0233640531463002,
+          "total": 0.03227427936762519,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.028208030403029032,
+            0.04495698033727008
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 1.2248525750114824e-05,
+          "total": 0.0012944343167211512,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.0009033825127477153,
+            0.007527873466734655
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.7417964694848639
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.2213713455307289
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.0233640531463002
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.007643187782673408
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.004333460035825839
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0005085704066879002
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0004035375529783746
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0001936906750608434
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.000149551094817971
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.00014647651387817998
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 5.057318900818978e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.5146755957792474e-05
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 1.2248525750114824e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 8.329681280961732e-06
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.3596241871928916e-06
+        }
+      ],
+      "orders": [
+        0.9865441166876431,
+        0.012373822401573444,
+        0.0005734905040953087,
+        0.0005085704066879002
+      ],
+      "q2": 0.9482999489642431,
+      "main_q2": 0.9492242645681899,
+      "repeats": 500,
+      "size": 96,
+      "n": 120,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.06645265608600094,
+          "mae": 0.05550678595009098
+        },
+        "pair": {
+          "rmse": 0.06355236113760127,
+          "mae": 0.054192934208677566
+        },
+        "third": {
+          "rmse": 0.06289810521575288,
+          "mae": 0.05308871653012845
+        },
+        "no_third": {
+          "rmse": 0.06336746687129402,
+          "mae": 0.05425358629386237
+        },
+        "full": {
+          "rmse": 0.06371533867436187,
+          "mae": 0.05410491930453172
+        }
+      },
+      "third_span": [
+        0.0002758215230476729,
+        0.0013004440075585553,
+        0.004470186922427815
+      ],
+      "third_coef": [
+        0.007183720197452791,
+        -0.004328041615356215,
+        -0.0010320996303272573,
+        0.0013917692742263926
+      ]
+    }
+  },
+  "convergence": {
+    "continue": [
+      {
+        "n": 30,
+        "repeats": 500,
+        "third": [
+          0.0037703875931237468,
+          0.023957206480811878,
+          0.09940642819095535
+        ],
+        "rmse": [
+          0.07382930881056006,
+          0.10974002680178604,
+          0.19413927047882812
+        ],
+        "no_third": [
+          0.06756786525354475,
+          0.08325892131141052,
+          0.12009963699353648
+        ],
+        "difference": [
+          -0.006643095613053103,
+          0.02219078867870678,
+          0.0998797186179857
+        ],
+        "improved": 68,
+        "top_match": 0.992,
+        "full_match": 0.868
+      },
+      {
+        "n": 60,
+        "repeats": 500,
+        "third": [
+          0.0008653229159763921,
+          0.004395848322004656,
+          0.016870559082073633
+        ],
+        "rmse": [
+          0.0614139182658807,
+          0.07246190387738739,
+          0.0964429182079053
+        ],
+        "no_third": [
+          0.061189145987000045,
+          0.0680895351303719,
+          0.07929069870068647
+        ],
+        "difference": [
+          -0.005261205667728548,
+          0.003626491866228383,
+          0.025126535727422687
+        ],
+        "improved": 129,
+        "top_match": 1.0,
+        "full_match": 1.0
+      },
+      {
+        "n": 90,
+        "repeats": 500,
+        "third": [
+          0.00032666789221978,
+          0.0016247938384188598,
+          0.005698358566164082
+        ],
+        "rmse": [
+          0.059726602219570324,
+          0.06567707458661341,
+          0.07422329488370823
+        ],
+        "no_third": [
+          0.06110092768672727,
+          0.06474597593838352,
+          0.06994276709910724
+        ],
+        "difference": [
+          -0.0034272054533859555,
+          0.000979872482218959,
+          0.007464578134362896
+        ],
+        "improved": 180,
+        "top_match": 1.0,
+        "full_match": 1.0
+      },
+      {
+        "n": 120,
+        "repeats": 1,
+        "third": [
+          0.000573490504095288,
+          0.000573490504095288,
+          0.000573490504095288
+        ],
+        "rmse": [
+          0.06371533867436155,
+          0.06371533867436155,
+          0.06371533867436155
+        ],
+        "no_third": [
+          0.0633674668712939,
+          0.0633674668712939,
+          0.0633674668712939
+        ],
+        "difference": [
+          0.00034787180306765364,
+          0.00034787180306765364,
+          0.00034787180306765364
+        ],
+        "improved": 0,
+        "top_match": 1.0,
+        "full_match": 1.0
+      }
+    ],
+    "delay": [
+      {
+        "n": 30,
+        "repeats": 500,
+        "third": [
+          0.00045017235848699924,
+          0.002486867568864005,
+          0.015281709932562657
+        ],
+        "rmse": [
+          0.02854742461783652,
+          0.03841684315948812,
+          0.06434294495340376
+        ],
+        "no_third": [
+          0.026649889707378412,
+          0.03215070143575359,
+          0.040830612679594425
+        ],
+        "difference": [
+          -0.0013961503261952716,
+          0.005483723597396958,
+          0.029576033209136078
+        ],
+        "improved": 56,
+        "top_match": 0.986,
+        "full_match": 0.93
+      },
+      {
+        "n": 60,
+        "repeats": 500,
+        "third": [
+          0.0001784835023009354,
+          0.0005380413787694576,
+          0.001505842576064929
+        ],
+        "rmse": [
+          0.027151848115263964,
+          0.031104161964449283,
+          0.0363778088721823
+        ],
+        "no_third": [
+          0.026192381449708837,
+          0.02871136646200422,
+          0.03166174613189798
+        ],
+        "difference": [
+          -0.00028073194858486256,
+          0.0021888549507582105,
+          0.006813354823388325
+        ],
+        "improved": 40,
+        "top_match": 1.0,
+        "full_match": 1.0
+      },
+      {
+        "n": 90,
+        "repeats": 500,
+        "third": [
+          0.0001357208528873123,
+          0.00033053565872140047,
+          0.0005984882382200239
+        ],
+        "rmse": [
+          0.027619249341966655,
+          0.03022973404330441,
+          0.03288955016484416
+        ],
+        "no_third": [
+          0.026475929003849954,
+          0.028125480807971462,
+          0.029865963843192733
+        ],
+        "difference": [
+          0.00046693421963438914,
+          0.002060340284265919,
+          0.0038366053935296202
+        ],
+        "improved": 9,
+        "top_match": 1.0,
+        "full_match": 1.0
+      },
+      {
+        "n": 120,
+        "repeats": 1,
+        "third": [
+          0.0002589464188023096,
+          0.0002589464188023096,
+          0.0002589464188023096
+        ],
+        "rmse": [
+          0.029766631560555937,
+          0.029766631560555937,
+          0.029766631560555937
+        ],
+        "no_third": [
+          0.027639905308270412,
+          0.027639905308270412,
+          0.027639905308270412
+        ],
+        "difference": [
+          0.0021267262522855247,
+          0.0021267262522855247,
+          0.0021267262522855247
+        ],
+        "improved": 0,
+        "top_match": 1.0,
+        "full_match": 1.0
+      }
+    ]
+  },
+  "delay": {
+    "42/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.3945842129103346,
+          "total": 0.4112676895864821,
+          "stability": 0.944,
+          "first": 0.944,
+          "span": [
+            0.38280034019841186,
+            0.44869113389224097
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.3083082135724526,
+          "total": 0.3182257841071046,
+          "stability": 0.832,
+          "first": 0.054,
+          "span": [
+            0.28956660906467296,
+            0.39182055922885684
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.2789515767368833,
+          "total": 0.2869341886816324,
+          "stability": 0.886,
+          "first": 0.002,
+          "span": [
+            0.26486575476611635,
+            0.3350706789445253
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.0002563449037337652,
+          "total": 0.01102493946815615,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.0031490722445887843,
+            0.06733532868261427
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.3945842129103346
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.3083082135724526
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.2789515767368833
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.004743221361426704
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.004475926873395825
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.004005907106810589
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0023570764262820917
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0006239776090867672
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.000525100433179152
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.0004152959632966656
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 0.00035277781578414404
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.0002825957337275902
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.0002563449037337652
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 6.207133584891542e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 5.570121775743163e-05
+        }
+      ],
+      "orders": [
+        0.9821003481234042,
+        0.008408773245665468,
+        0.009428807295081493,
+        6.207133584891542e-05
+      ],
+      "q2": 0.9689514182770333,
+      "main_q2": 0.9910029074382756,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 120,
+      "held_out": {
+        "main": {
+          "rmse": 0.024487655570967,
+          "mae": 0.01966226604488432
+        },
+        "pair": {
+          "rmse": 0.026621895255567945,
+          "mae": 0.02114088686482498
+        },
+        "third": {
+          "rmse": 0.057811150770200596,
+          "mae": 0.034663136318297504
+        },
+        "no_third": {
+          "rmse": 0.02661220403235414,
+          "mae": 0.021154845233378523
+        },
+        "full": {
+          "rmse": 0.05846772318515834,
+          "mae": 0.03446058601108521
+        }
+      },
+      "third_span": [
+        0.0020915034588572536,
+        0.013028632384675214,
+        0.039218278238117354
+      ],
+      "third_coef": [
+        -0.002500308806878404,
+        0.021203704478749974,
+        -0.023072677845454526,
+        0.008368465084260368
+      ]
+    },
+    "173/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.4227102898300667,
+          "total": 0.4304558197916378,
+          "stability": 0.982,
+          "first": 0.982,
+          "span": [
+            0.4026754769901026,
+            0.4786373666186795
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.31418524894649397,
+          "total": 0.3216966573222609,
+          "stability": 0.978,
+          "first": 0.018,
+          "span": [
+            0.30248309176506677,
+            0.3602852402762766
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.25440325761509275,
+          "total": 0.26032805815684834,
+          "stability": 0.996,
+          "first": 0.0,
+          "span": [
+            0.23979270359450797,
+            0.29016909306768335
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.00011561411458117634,
+          "total": 0.0033270694200299737,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.0022226134117690707,
+            0.02485776928752351
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.4227102898300667
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.31418524894649397
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.25440325761509275
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0026230393767761335
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.001896134739995114
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.0018555946155998347
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0008953594345105856
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.00049677250516512
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.0003300962844320149
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00030963009236860823
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00016546795960934948
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.00011561411458117634
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 1.3049981167090115e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.0374271150091234e-07
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 1.4076143004166203e-07
+        }
+      ],
+      "orders": [
+        0.9914144105062346,
+        0.0032597090367489164,
+        0.0034297457170213625,
+        0.001896134739995114
+      ],
+      "q2": 0.9783162187197844,
+      "main_q2": 0.9935921352423751,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.030179274969949037,
+          "mae": 0.025064894514492956
+        },
+        "pair": {
+          "rmse": 0.03091647074425592,
+          "mae": 0.025431441062667984
+        },
+        "third": {
+          "rmse": 0.035093473920102654,
+          "mae": 0.02799272252532002
+        },
+        "no_third": {
+          "rmse": 0.0302639891144438,
+          "mae": 0.023451877601547263
+        },
+        "full": {
+          "rmse": 0.04295838071947931,
+          "mae": 0.0316900394725795
+        }
+      },
+      "third_span": [
+        0.0009601491521157659,
+        0.00415297085486287,
+        0.02238212703522162
+      ],
+      "third_coef": [
+        -0.007482267611620408,
+        0.017193206003731587,
+        0.005907123392768665,
+        0.00018501519359048757
+      ]
+    },
+    "173/60": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.40055328463221973,
+          "total": 0.40190213275889236,
+          "stability": 0.998,
+          "first": 0.998,
+          "span": [
+            0.39030811661668047,
+            0.4127910840101832
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.3374484913063914,
+          "total": 0.3388395667052821,
+          "stability": 0.998,
+          "first": 0.002,
+          "span": [
+            0.3300217662189065,
+            0.3515714695160142
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.2596546445257039,
+          "total": 0.2613337628212343,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.2528779994704172,
+            0.27217377248573393
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 0.00015715870062638177,
+          "total": 0.00045281651766036264,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.0002796023252291734,
+            0.0027057241289012066
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.40055328463221973
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.3374484913063914
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.2596546445257039
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0007075129485349858
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 0.0006478034869104478
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.0004638201509114947
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 0.00015715870062638177
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0001472468246453773
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 7.162643166760656e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.1174032571985415e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 3.977589169324189e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 3.3853320112210444e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 2.3978679506703366e-05
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 6.8825633675771206e-06
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 2.746505136885278e-06
+        }
+      ],
+      "orders": [
+        0.9978135791649414,
+        0.0018685415465546325,
+        0.0002939006089971797,
+        2.3978679506703366e-05
+      ],
+      "q2": 0.9922141513801116,
+      "main_q2": 0.9942319426734761,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.02868616238433192,
+          "mae": 0.023947722711835963
+        },
+        "pair": {
+          "rmse": 0.03018708387419432,
+          "mae": 0.023913004654290092
+        },
+        "third": {
+          "rmse": 0.03224560528040552,
+          "mae": 0.025042738632562248
+        },
+        "no_third": {
+          "rmse": 0.030422016985268835,
+          "mae": 0.024171681284907334
+        },
+        "full": {
+          "rmse": 0.032553883443098,
+          "mae": 0.025183381820403323
+        }
+      },
+      "third_span": [
+        0.00016025049416693715,
+        0.0005480807064446277,
+        0.0018995059798453669
+      ],
+      "third_coef": [
+        -0.004103250521549695,
+        -0.0028618160973615803,
+        0.0019674590336919984,
+        0.002169785318106937
+      ]
+    },
+    "947/30": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.4625025783170211,
+          "total": 0.47839769814765115,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.44008222801883645,
+            0.5379115920028007
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.2675528643453891,
+          "total": 0.2800794351270832,
+          "stability": 0.772,
+          "first": 0.0,
+          "span": [
+            0.25399096706022917,
+            0.30599615757091675
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.24568314602409813,
+          "total": 0.2610444807113612,
+          "stability": 0.772,
+          "first": 0.0,
+          "span": [
+            0.23394004178338387,
+            0.2932303740234888
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 2.7600115841814602e-05,
+          "total": 0.019216603248838796,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.006947306990238475,
+            0.06095262400073356
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.4625025783170211
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.2675528643453891
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.24568314602409813
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.005491770036663092
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0052681677741177775
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.003809430896040978
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0031749908934447075
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.00253918164444915
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 0.0014232931061269815
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.00089763304229854
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.0007249001039439688
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 0.000698728120285696
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 0.00018470027177813162
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 2.7600115841814602e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 2.10153085007605e-05
+        }
+      ],
+      "orders": [
+        0.9757661888023501,
+        0.013538836056406031,
+        0.006885544245202774,
+        0.003809430896040978
+      ],
+      "q2": 0.9902073384984411,
+      "main_q2": 0.992423532214087,
+      "repeats": 500,
+      "size": 24,
+      "n": 30,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.023726179651484294,
+          "mae": 0.019067099881773124
+        },
+        "pair": {
+          "rmse": 0.027475275920644027,
+          "mae": 0.022565048079060426
+        },
+        "third": {
+          "rmse": 0.0356992897153532,
+          "mae": 0.026747715279348865
+        },
+        "no_third": {
+          "rmse": 0.03884252773371589,
+          "mae": 0.03149628618709907
+        },
+        "full": {
+          "rmse": 0.047566150999752324,
+          "mae": 0.0376859923047141
+        }
+      },
+      "third_span": [
+        0.0017309342492937809,
+        0.007964283564031411,
+        0.030698710140910978
+      ],
+      "third_coef": [
+        0.008848308881742595,
+        0.010028952614504483,
+        -0.0015345252847757118,
+        -0.02429606622157862
+      ]
+    },
+    "947/60": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.40546171219360677,
+          "total": 0.4064971857425614,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.39664389570580594,
+            0.42035807822070886
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.3203911860351369,
+          "total": 0.3213099010936294,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.3135353095249716,
+            0.3305969998056495
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.2726256465979195,
+          "total": 0.2735668778858502,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.2589938655656106,
+            0.2847719473599392
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 2.203378043531343e-06,
+          "total": 0.0010955520015909364,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.000603699562287518,
+            0.0029220650113122464
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.40546171219360677
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.3203911860351369
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.2726256465979195
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.00048148596219800614
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.00033329786692132317
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00026516332305462776
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.0002595293564808023
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 8.484467589646288e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 8.094845733313845e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 1.0724626717116704e-05
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 2.203378043531343e-06
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 1.1103042738352386e-06
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 9.652425511333306e-07
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 9.322207744141372e-07
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 2.4975909253739076e-07
+        }
+      ],
+      "orders": [
+        0.9984807482047067,
+        0.0008285162234358287,
+        0.0004312062153767665,
+        0.0002595293564808023
+      ],
+      "q2": 0.9947193966204282,
+      "main_q2": 0.9952996012592816,
+      "repeats": 500,
+      "size": 48,
+      "n": 60,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.02517813830209531,
+          "mae": 0.020150354975541445
+        },
+        "pair": {
+          "rmse": 0.02667809519972947,
+          "mae": 0.01962881038798813
+        },
+        "third": {
+          "rmse": 0.029959765603223238,
+          "mae": 0.020224712178982505
+        },
+        "no_third": {
+          "rmse": 0.026951219714573007,
+          "mae": 0.019744735010953994
+        },
+        "full": {
+          "rmse": 0.028995791270185152,
+          "mae": 0.019562610849841913
+        }
+      },
+      "third_span": [
+        0.00026558310177437686,
+        0.000635451051142371,
+        0.0014452866891396553
+      ],
+      "third_coef": [
+        -0.00016500095879024013,
+        -0.002970503731503704,
+        0.0030411518898390555,
+        -0.0053762881887604586
+      ]
+    },
+    "pooled": {
+      "factors": [
+        {
+          "key": "settling_s",
+          "active": true,
+          "rank": 1,
+          "main": 0.40595028248559756,
+          "total": 0.40661998441645714,
+          "stability": 1.0,
+          "first": 1.0,
+          "span": [
+            0.40124872350434204,
+            0.4128982485850746
+          ]
+        },
+        {
+          "key": "duration_factor",
+          "active": true,
+          "rank": 2,
+          "main": 0.3228734551979079,
+          "total": 0.3234940325117787,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.31859463106768987,
+            0.32896167841106605
+          ]
+        },
+        {
+          "key": "loss_fraction",
+          "active": true,
+          "rank": 3,
+          "main": 0.27013112661151434,
+          "total": 0.2706717637117475,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.2654219652580674,
+            0.27608154966662024
+          ]
+        },
+        {
+          "key": "bias_kg",
+          "active": true,
+          "rank": 4,
+          "main": 7.21534371680448e-05,
+          "total": 0.00046304947904772357,
+          "stability": 1.0,
+          "first": 0.0,
+          "span": [
+            0.0003140468917594198,
+            0.0009410028841429535
+          ]
+        }
+      ],
+      "terms": [
+        {
+          "keys": [
+            "settling_s"
+          ],
+          "share": 0.40595028248559756
+        },
+        {
+          "keys": [
+            "duration_factor"
+          ],
+          "share": 0.3228734551979079
+        },
+        {
+          "keys": [
+            "loss_fraction"
+          ],
+          "share": 0.27013112661151434
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.00031906321540036125
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg"
+          ],
+          "share": 0.0002290099505023289
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "settling_s"
+          ],
+          "share": 0.0001258636151976234
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 0.00011122830049639438
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "settling_s"
+          ],
+          "share": 9.165124193918595e-05
+        },
+        {
+          "keys": [
+            "bias_kg"
+          ],
+          "share": 7.21534371680448e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction"
+          ],
+          "share": 4.550815339539385e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 1.989689692328703e-05
+        },
+        {
+          "keys": [
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 1.2989166976572348e-05
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg"
+          ],
+          "share": 8.865336131664204e-06
+        },
+        {
+          "keys": [
+            "duration_factor",
+            "loss_fraction",
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 8.450716208308547e-06
+        },
+        {
+          "keys": [
+            "bias_kg",
+            "settling_s"
+          ],
+          "share": 4.5567464112336643e-07
+        }
+      ],
+      "orders": [
+        0.9990270177321878,
+        0.0007055851328016804,
+        0.00025894641880225435,
+        8.450716208308547e-06
+      ],
+      "q2": 0.9947419804921045,
+      "main_q2": 0.9947818467901026,
+      "repeats": 500,
+      "size": 96,
+      "n": 120,
+      "test_n": 30,
+      "held_out": {
+        "main": {
+          "rmse": 0.02595034953632616,
+          "mae": 0.021132358774113947
+        },
+        "pair": {
+          "rmse": 0.027642117670797297,
+          "mae": 0.021327496551060456
+        },
+        "third": {
+          "rmse": 0.029683662929443987,
+          "mae": 0.02185062327044648
+        },
+        "no_third": {
+          "rmse": 0.02763990530826847,
+          "mae": 0.02132989147389265
+        },
+        "full": {
+          "rmse": 0.029766631560553307,
+          "mae": 0.021845685872086025
+        }
+      },
+      "third_span": [
+        0.00015185261018215674,
+        0.00031164191433136266,
+        0.0005073341806187363
+      ],
+      "third_coef": [
+        -0.0009967161198685126,
+        -0.0037555537303946562,
+        0.003530461904405105,
+        -0.0012064644480350994
+      ]
+    }
+  }
+}

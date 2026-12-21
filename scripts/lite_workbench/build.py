@@ -27,6 +27,8 @@ LITE_FILES = {
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
     "lite-archive.html", "lite-archive.js", "live-scenes.js", "live-object-view.js",
+    "workbench-v3.html", "workbench-v3.js", "workbench-v3.css", "twin-analysis.js", "twin-sample.js", "twin-compare.js",
+    "telemetry-twin.js", "telemetry-twin-view.js", "telemetry-twin.css",
     "propulsion-maneuver.css", "propulsion-maneuver-view.js", "transfer-view.js", "transfer-scene.js",
     "orbit-transfer.html", "orbit-transfer.css", "orbit-transfer.js",
     "live-camera-input.js", "live-attitude.js", "live-earth.js", "replay-field-roles.js",
@@ -52,8 +54,8 @@ def copy_source(target):
                 continue
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
-            "scripts/lite_workbench/",
-        )) and path.as_posix() not in {"pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
+            "scripts/lite_workbench/", "docs/engineering/twin-v3/",
+        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
             continue
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -136,7 +138,16 @@ def main():
     source = stage / "source"
     copy_source(source)
     copy_runtime(stage / "runtime")
-    shutil.copy2(ROOT / "scripts/lite_workbench/README.md", stage / "使用说明.md")
+    # Exercise Windows spawn with the deployed interpreter and isolated import path.
+    subprocess.run([str(stage / "runtime/python.exe"), "-I", "-c",
+                    "import sys, multiprocessing as mp; sys.path.insert(0, 'src'); "
+                    "from concurrent.futures import ProcessPoolExecutor; "
+                    "from sat_sim.interactive.twin_forecast import _risk_trial; "
+                    "pool = ProcessPoolExecutor(1, mp_context=mp.get_context('spawn')); "
+                    "pool.submit(_risk_trial, None, {}, [], None, None, None, {}).result(timeout=90); "
+                    "pool.shutdown()"], cwd=source, check=True, timeout=120)
+    guide = (ROOT / "scripts/lite_workbench/README.md").read_text(encoding="utf-8")
+    (stage / "使用说明.md").write_text(guide.replace("../../docs/", "source/docs/"), encoding="utf-8")
     (stage / "启动局域网模式.cmd").write_text(
         '@echo off\n"%~dp0SatAgentWorkbenchLite.exe" --lan\nif errorlevel 1 pause\n',
         encoding="ascii",
