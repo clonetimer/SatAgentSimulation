@@ -46,12 +46,6 @@ def copy_source(target):
         tracked = json.loads(manifest.read_text(encoding="utf-8"))
     else:
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-        # Include the V3 runtime modules in local builds before their first commit.
-        tracked = sorted(set(tracked).union({
-            "src/sat_sim/interactive/twin_advice.py", "src/sat_sim/interactive/twin_recovery.py",
-            "src/sat_sim/interactive/twin_risk.py", "src/sat_sim/web/twin-compare.js",
-            "src/sat_sim/web/twin-sample.js",
-        }))
     copied = []
     for path in (Path(name) for name in tracked if name):
         if path.is_relative_to(WEB):
@@ -60,8 +54,8 @@ def copy_source(target):
                 continue
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
-            "scripts/lite_workbench/",
-        )) and path.as_posix() not in {"pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
+            "scripts/lite_workbench/", "docs/engineering/twin-v3/",
+        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
             continue
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +146,8 @@ def main():
                     "pool = ProcessPoolExecutor(1, mp_context=mp.get_context('spawn')); "
                     "pool.submit(_risk_trial, None, {}, [], None, None, None, {}).result(timeout=90); "
                     "pool.shutdown()"], cwd=source, check=True, timeout=120)
-    shutil.copy2(ROOT / "scripts/lite_workbench/README.md", stage / "使用说明.md")
+    guide = (ROOT / "scripts/lite_workbench/README.md").read_text(encoding="utf-8")
+    (stage / "使用说明.md").write_text(guide.replace("../../docs/", "source/docs/"), encoding="utf-8")
     (stage / "启动局域网模式.cmd").write_text(
         '@echo off\n"%~dp0SatAgentWorkbenchLite.exe" --lan\nif errorlevel 1 pause\n',
         encoding="ascii",

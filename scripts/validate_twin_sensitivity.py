@@ -1,4 +1,4 @@
-"""Read-only V3 audit. First forecast is the common test set, others are training batches."""
+"""用途为只读核对 V3 蒙特卡洛敏感性。参数包括归档数据库、测试与训练评估编号和 --output。输出为 JSON 统计报告。"""
 import argparse
 from contextlib import closing
 from itertools import combinations

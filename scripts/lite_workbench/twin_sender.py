@@ -1,4 +1,4 @@
-"""Stream a flat V3 physical recording from a separate producer, resuming by ACK."""
+"""用途为向 V3 物理域发送记录并按确认进度续传。参数包括 endpoint、recording 和可选的 --ws。输出为发往服务端的遥测序列。"""
 import argparse
 from contextlib import ExitStack
 import json
