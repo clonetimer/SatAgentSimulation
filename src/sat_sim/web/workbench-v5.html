@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卫星强化学习 · V5</title>
+<link rel="stylesheet" href="workbench-v4.css">
+<link rel="stylesheet" href="workbench-v5.css">
+<script type="module" src="workbench-v5.js"></script>
+</head>
+<body>
+<header><nav><strong>卫星仿真工作台</strong>
+<a href="workbench-v2.html">单星仿真</a><a href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a aria-current="page" href="workbench-v5.html">强化学习</a>
+</nav></header>
+<main>
+<section class="title"><div><h1>对地指向与充电</h1><span>BSK-RL · 每 60 秒决策一次</span></div></section>
+<form id="setup">
+<label>训练轮数<select id="episodes"><option>4</option><option>12</option><option>30</option></select></label>
+<label>每轮时长<select id="steps"><option value="10">10 分钟</option><option value="30">30 分钟</option><option value="60">1 小时</option></select></label>
+<label>评估种子<input id="seed" value="42" type="number" required min="0" max="1000000"></label>
+<button class="primary" id="train" disabled>训练并评估 10 组</button>
+</form>
+<p id="status" role="status"></p>
+<section id="result" hidden>
+<article>
+<div class="bar"><h2>同初态评估</h2><strong id="clock"></strong></div>
+<div id="pairs"><select id="sample" aria-label="回放评估样本"></select><span id="outcome"></span></div><div class="plot"><h2>荷电状态（%）</h2><svg id="charge" viewBox="0 0 600 108" preserveAspectRatio="none"></svg>
+<h2>径向指向误差（°）</h2><svg id="angle" viewBox="0 0 600 108" preserveAspectRatio="none"></svg>
+<input id="moment" type="range" min="0" value="0" aria-label="决策时刻"></div>
+<table><thead><tr><th>策略</th><th>本步动作</th><th>电量</th><th>角差</th><th>总分</th></tr></thead><tbody id="readout"></tbody></table><p id="actions"></p>
+</article>
+<aside><h2>训练回报</h2><svg id="scores" viewBox="0 0 600 108" preserveAspectRatio="none"></svg><p id="summary"></p>
+<details><summary>决策规则与评分</summary>
+<p>基准策略在电量低于 40% 时充电，其余时间对地指向。学习策略按电量每 10% 分档、角差是否在 5° 以内查表，两动作估值相同则沿用基准。</p>
+<p>每步对地指向且末态角差不超过 5° 得 1 分。电量低于 35% 时每少 1 个百分点扣 0.1 分，提前失效扣 10 分。总分为全轮累计。</p>
+<p>表格型 Q 学习使用评估种子之后的连续种子训练。评估使用所填种子和其后第 31 至 39 个种子，与训练分开。每组从同一初态分别运行两种策略。胜负和平均分差均从学习策略的角度统计。</p>
+</details><a id="download" download="evaluation.json">导出本次评估</a></aside>
+</section>
+</main></body></html>

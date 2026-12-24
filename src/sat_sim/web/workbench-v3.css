@@ -157,3 +157,132 @@ dialog.twin-pair{width:min(1100px,98vw);padding:12px}
 .sensitivity-term b{flex:none}
 .risk-global .sensitivity-high{border-top:1px solid var(--edge);padding-top:10px}
 .sensitivity-high summary{color:#ffc27a}
+
+header nav{display:flex;gap:18px}
+header nav a{color:#afc3d5;text-decoration:none;border-bottom:2px solid transparent}
+header nav a[aria-current],header nav a:hover{color:var(--mint);border-color:currentColor}
+#pairStage .delta{border-top:1px solid var(--edge);margin-top:12px}
+#pairStage .delta b{font-size:1.22em}
+#pairStage .tabs{gap:4px}
+#pairStage .tabs button:not([aria-pressed=true]){border-color:transparent}
+#pairStage:has(#focusPair[aria-pressed=true]) .space{height:clamp(250px,calc(100dvh - 390px),920px)}
+#replay{position:sticky;bottom:0;z-index:3;background:#091623;padding-block:8px}
+@media(max-width:700px){
+ header nav{justify-content:space-between;width:100%}
+ #pairStage{padding:10px}
+ #pairStage .toolbar{gap:6px;display:grid;grid-template-columns:1fr 1fr}
+ #pairStage button{padding:7px 8px}
+ #pairStage .mobile{justify-self:end}
+ #pairStage .delta{gap:4px 12px}
+ #pairStage #sequence{width:100%}
+ #reset{margin:0}
+}
+
+/* Twin overview and navigation */
+header{justify-content:flex-start;padding:0 max(3%,(100% - 1540px)/2);gap:36px;min-height:64px;background:#0c1927}
+header strong,header nav{display:flex;align-items:center;gap:12px}
+header strong{font-size:19px}header svg{color:var(--mint)}
+header nav{gap:26px}header nav a{padding:19px 0}
+main{max-width:1540px;margin:16px auto 42px}
+#taskLine{margin-bottom:10px}
+#sessionLine{margin:0 0 10px;gap:12px}#sessionLine h1{font-size:1.65rem}
+#state{padding:3px 10px;border-radius:6px;font-size:.9rem;background:#153644}
+#time{font-weight:600;font-size:1.15rem}
+#sessionLine #buttons:empty{display:none}
+#pairStage{padding:12px;border-radius:14px;margin:0}
+#pairStage .toolbar{margin-bottom:10px}
+#pairStage article{background:#0a1927;border-radius:10px}
+#pairStage article h2,#pairStage article output{padding:7px 12px}
+#pairStage article h2:before{content:"";display:inline-block;width:8px;height:8px;background:currentColor;margin-right:8px;border-radius:50%}
+#pairStage .delta{margin-top:10px;padding-top:9px}
+#pairStage .tabs button{flex:1}
+#pairStage .tabs,#analysisHost>.tabs{padding:3px;background:#081724;border:1px solid var(--edge);border-radius:9px;gap:2px}
+#analysisHost>.tabs{width:fit-content;max-width:100%}
+#pairStage .tabs button,#analysisHost>.tabs button{border:0;background:transparent;padding:6px 12px;color:#b5cbd9}
+#pairStage .tabs [aria-pressed=true],#analysisHost>.tabs [aria-pressed=true]{background:#1d3b48;color:var(--mint)}
+#twinDock{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:16px;background:#091623fa;padding:10px 0;border-bottom:1px solid var(--edge);margin-bottom:12px}
+#twinDock #replay{position:static;flex:1;margin:0;padding:0;gap:6px}
+#twinDock #replay button{min-width:38px;padding:6px 10px}
+#twinJump{display:flex;gap:4px}
+#twinJump button{padding:6px 10px;color:var(--mint);background:transparent;border-color:transparent}
+#twinJump button:hover{background:#193546}
+#monitor>section{scroll-margin-top:74px}
+#twinJump button[aria-current]{background:#193546;color:#ebf5fc}
+#editor{width:min(870px,96vw);padding:0}
+#config{padding:0 18px}
+#config>.toolbar,#findBar{background:#0e2030;position:sticky;z-index:2;top:0;padding:10px 0;margin:0}
+#config>.toolbar:first-child{height:62px}
+#config>.toolbar:last-child{bottom:0;top:auto;border-top:1px solid var(--edge)}
+#findBar{display:flex;gap:8px;align-items:center;top:62px;padding-top:0;border-bottom:1px solid var(--edge);margin-bottom:14px}
+#findParam{flex:1}
+#findBar output{font-size:.88rem;color:var(--mint)}
+#inputs .found{outline:2px solid var(--mint);outline-offset:3px;border-radius:5px;background:#173544}
+#inputs :is(label,.row){scroll-margin-block:135px 80px}
+#inputs input[type=checkbox],#analysisHost input[type=checkbox]{display:inline-block;accent-color:var(--mint);width:auto}
+#params>.row:first-child{position:sticky;top:115px;background:#132d41;padding-block:8px;z-index:1}
+#config details{border-top:1px solid var(--edge);padding-top:10px}
+#config summary{color:var(--mint)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+@media(max-width:960px){
+ #twinDock{flex-wrap:wrap;gap:6px}#twinDock #replay{flex-basis:100%}
+ #twinJump{width:100%;justify-content:space-evenly}#monitor>section{scroll-margin-top:110px}
+}
+@media(max-width:740px){
+ header{min-height:48px;gap:0}header strong{display:none}header nav{width:100%;justify-content:space-between;gap:4px}header nav a{padding:12px 0}
+ #taskLine{display:grid;grid-template-columns:1fr 1fr;gap:6px}#tasks{grid-column:1/-1}
+ #sessionLine h1{font-size:1.28rem}#sessionLine{gap:6px}
+ #pairStage{padding:8px}#pairStage .tabs button,#analysisHost>.tabs button,#twinJump button{padding:7px 5px}
+ #pairStage .space{height:clamp(200px,30dvh,310px)}
+ #pairStage #sequence{width:auto;margin-left:auto}
+ #twinDock{padding:6px 0;margin-bottom:6px}#twinJump{gap:0}
+ #twinDock #replay button{min-height:38px}
+ #config{padding:0 10px}#params>.row:first-child{top:107px}
+ #findBar{gap:5px}#findParam{padding-inline:5px}
+}
+@media(min-width:681px) and (max-width:700px){#pairStage .toolbar .mobile{display:none}}
+
+#monitor:has(#focusPair[aria-pressed=true]) > :is(#analysisHost,#fit,#chart){display:none}
+#monitor:has(#focusPair[aria-pressed=true]) #twinJump{display:none}
+#monitor:has(#focusPair[aria-pressed=true]) #pairStage .space{height:clamp(240px,calc(100dvh - 330px),920px)}
+#monitor:has(#focusPair[aria-pressed=true]) #twinDock:has(#replay[hidden]){display:none}
+
+/* Keep the title and actions outside the scrolling field area. */
+#editor{padding:0;overflow:hidden;max-height:94dvh}
+#editor>form{display:flex;flex-direction:column;max-height:94dvh;min-width:0;padding:0 16px 12px}
+#editor>form>*{flex:none}
+#editor>form>.formBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 6px 14px;scroll-padding-block:12px;scrollbar-width:thin;scrollbar-color:#41637a transparent}
+#editor .formBody :is(input,select,button,section,label,.row,#fleetList){scroll-margin-block:5px}
+#editor .formBody summary{color:var(--mint);cursor:pointer;padding:10px 0;margin:0;overflow-wrap:anywhere}
+#editor .formBody button{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+#editor .formBody :is(input,select,label,fieldset){max-width:100%;min-width:0}
+#editor .formBody fieldset{margin-inline:0}
+#editor [role=alert]{max-height:12dvh;overflow:auto;margin:5px 0;overflow-wrap:anywhere}
+#editor [role=alert]:empty{margin:0}
+@media(max-width:600px){
+ #editor>form{padding:0 9px 9px}
+ #editor>form>.formBody{padding-inline:4px}
+}
+@media(max-height:510px){
+ #editor>form{padding-bottom:4px}
+ #editor>form>.formBody{padding-block:4px}
+}
+
+#config>.toolbar,#config #findBar{position:static;margin:0}
+#config>.toolbar:last-child{padding:8px 0 0;max-height:24dvh;overflow:auto}
+#config>.toolbar:last-child button{flex:1 1 auto;margin:0;white-space:normal}
+#config #inputs details{margin:4px 0;padding:0}
+#params h3{font-size:1rem;margin-block:16px 6px}
+#params .row{gap:8px}
+#params .row>*{overflow-wrap:anywhere}
+#params .row b{font-size:.94rem}
+#params .row input{padding-inline:6px}
+#config .faultGroups details{margin-inline-start:12px}
+#config .faultGroups summary{color:var(--mint)}
+#config .faultGroups details summary{color:#d4e5f1}
+#ramp #sensorSettings{padding:0}
+#config #ramp{padding:8px}
+@media(max-height:510px){
+ #config>.toolbar:first-child{height:44px;padding:2px 0}
+ #config #findBar{padding-bottom:3px}
+ #config>.toolbar:last-child{padding-top:3px}
+}

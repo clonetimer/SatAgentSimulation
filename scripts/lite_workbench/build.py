@@ -27,6 +27,7 @@ LITE_FILES = {
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
     "lite-archive.html", "lite-archive.js", "live-scenes.js", "live-object-view.js",
+    "workbench-v4.html", "workbench-v4.js", "workbench-v4.css", "formation-scene.js",
     "workbench-v3.html", "workbench-v3.js", "workbench-v3.css", "twin-analysis.js", "twin-sample.js", "twin-compare.js",
     "telemetry-twin.js", "telemetry-twin-view.js", "telemetry-twin.css",
     "propulsion-maneuver.css", "propulsion-maneuver-view.js", "transfer-view.js", "transfer-scene.js",

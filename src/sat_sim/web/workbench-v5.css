@@ -1,0 +1,21 @@
+main{max-width:1160px}
+form,#result{display:grid;gap:16px}
+form{grid-template-columns:repeat(4,1fr);align-items:end}
+form label{display:grid;gap:5px;min-width:0;color:var(--soft)}
+#result{grid-template-columns:2fr 1fr}
+#status{margin:16px 0;color:var(--mint)}
+.plot{padding:14px}
+svg{height:128px;width:100%;background:linear-gradient(#091929,#11273a);margin:8px 0;cursor:crosshair}
+input[type=range]{width:100%;accent-color:var(--mint);padding:0}
+td,th{padding:10px 4px;text-align:center;border-top:1px solid var(--line)}
+tbody tr:first-child{color:var(--gold)}
+tbody tr:last-child,a#download{color:var(--mint)}
+details{margin-block:16px}summary{cursor:pointer}
+@media(max-width:800px){form{grid-template-columns:1fr 1fr}#result{grid-template-columns:1fr}table{font-size:12px}td,th{padding:8px 1px}}
+
+#pairs{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#0b1b29}
+#outcome{font-size:14px;color:var(--mint)}
+#sample{max-width:100%}
+@media(max-width:500px){#train{white-space:normal;padding-inline:4px}}
+
+#actions{padding:8px 14px;font-size:13px}

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>卫星编队工作台</title>
+<link rel="stylesheet" href="workbench-v4.css">
+<script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
+<script type="module" src="workbench-v4.js"></script>
+</head>
+<body>
+<header><nav>
+<strong><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-35 18 18)" stroke="currentColor" fill="none" stroke-width="1.6"><ellipse cx="18" cy="18" rx="17" ry="8"/><circle cx="18" cy="18" r="11"/><circle cx="31" cy="13" r="3" fill="#85e5d0"/></g></svg>卫星仿真工作台</strong>
+<a href="workbench-v2.html">单星仿真</a><a href="workbench-v3.html">数字孪生</a><a aria-current="page" href="workbench-v4.html">卫星编队</a><a href="workbench-v5.html">强化学习</a>
+</nav></header>
+<main>
+<section class="title">
+<div><h1>卫星编队</h1><span id="summary"></span></div>
+<div class="actions"><button id="fleetOpen">多星配置</button><button class="primary" id="create">双星 / 三星配置</button><button id="history">归档回放</button></div>
+</section>
+<details id="paired" hidden><summary>蒙特卡洛配对验证</summary><label>验证方案<select id="study"><option value="paired">原策略与联合补偿 · 30 对</option><option value="trio">长时域 · 复验 109、111、114</option><option value="extended">长时域 · 全部 120 例</option><option value="retry">安全降级 · 复验 10 例</option><option value="degrade">安全降级 · 全部 120 例</option><option value="stress">分级扰动验证 · 120 次</option><option value="hard">硬约束滚动控制 · 原组与独立组各 30 次</option><option value="proactive">预测卸载 · 原组与独立组各 30 次</option></select></label><p id="studyNote">沿用本次装机和扰动幅度，共生成 60 条归档，请保持页面打开。</p><button id="pairStart">开始配对验证</button> <output id="pairStatus"></output></details>
+<div id="notice" role="status"></div>
+<div id="archiveLoad" hidden><progress aria-label="归档读取进度"></progress><button id="skipArchive">停止读取</button></div>
+<section id="console" hidden>
+<article>
+<div class="bar"><div class="tabs" id="views" aria-label="三维视角">
+<button data-view="earth">地球</button><button data-view="pair" aria-pressed="true">编队</button><button data-view="chief">主星</button>
+</div><div class="legend"><span>主星</span><span id="firstDeputy">从星</span><span id="lastDeputy" hidden>从星 2</span></div></div>
+<div id="stage">
+<div id="viewport"></div>
+<span id="guide"></span>
+<div class="tools"><button id="minus" aria-label="缩小">−</button><button id="plus" aria-label="放大">＋</button><button id="reset">重置视角</button></div>
+</div>
+<div class="transport">
+<div><strong id="time"></strong><span id="seq"></span><span id="end"></span></div>
+<select hidden id="segment" aria-label="回放时段"></select><input id="cursor" type="range" min="0" step="1" aria-label="回放时间游标">
+<div class="controls">
+<button id="prev" aria-label="上一帧">│◀</button><button id="play" class="primary">播放</button><button id="next" aria-label="下一帧">▶│</button>
+<select id="speed" aria-label="回放速度"><option>1×</option><option>10×</option><option selected>60×</option><option>120×</option></select>
+<button id="details">本次配置</button>
+</div>
+</div>
+</article>
+<aside id="fleetPanel" hidden>
+<div class="tabs" id="fleetTabs" aria-label="编队详情">
+<button data-pane="maneuver">重构</button><button data-pane="power">姿控与能源</button><button data-pane="measure">测距</button>
+</div>
+<div class="times"><label>观测星<select id="fleetA"></select></label><label>目标星<select id="fleetB"></select></label></div>
+<div class="range"><div>星间距离<strong id="fleetDistance"></strong></div><div>距离变化率<strong id="fleetRate"></strong></div></div>
+<section id="switchStatus" hidden><div class="bar"><strong id="switchPhase"></strong><button id="switchJump">跳至捕获</button></div><select id="legSelect" aria-label="定位重构阶段"></select><div id="burnLog"></div><small id="switchWindow"></small><div id="switchMetrics"></div></section>
+<section id="fleetPower" hidden><small id="busReadout"></small><small id="energyRead"></small><details id="jobPanel" hidden><summary id="jobSummary"></summary><small id="jobStats"></small><small id="jobDetail"></small><small id="linkRead"></small></details><small id="busHistory"></small><button id="peakWheel" hidden></button></section>
+<section id="controlStats" hidden>
+<div class="bar" id="deviation"><strong id="errorTitle">构型最大误差</strong><output id="fleetError"></output></div>
+<div id="shapeFacts" hidden>
+<div>累计合格率<strong id="shapePass"></strong></div>
+<div>最近星距<strong id="shapeGap"></strong></div>
+<div>控制状态<strong id="shapeMode"></strong></div>
+</div>
+<small id="fleetFuel"></small><small id="timingInfo" hidden></small>
+<details id="agentReplay" hidden><summary>逐星决策 · <span id="agentCount"></span></summary>
+<label>本时段事件<select id="agentJump"></select></label>
+<small id="agentDetail"></small><small id="agentMetrics"></small><small id="agentUsage"></small>
+</details>
+<details id="rlReplay" hidden><summary>强化学习 · <span id="rlScore"></span></summary>
+<small id="rlSaved" style="overflow-wrap:anywhere"></small><div id="rlObs"></div><div id="rlAct"></div><small id="rlTerms"></small></details>
+<select id="fleetSignal" aria-label="多星遥测曲线"><option value="distance">星间距离（km）</option><optgroup id="naturalPlots" label="自然动力学验证" hidden disabled><option value="shape">最大边长偏差（%）</option><option value="qualified">累计合格率（%）</option><option value="ignitions">累计点火次数</option><option value="timingScore" hidden disabled>寿命均衡累计奖励</option><option value="consumed">观测星累计耗油（g）</option><option value="dailyFuel">观测星运行至今日均耗油（g/天）</option><option value="closest">全队最近星距（m）</option><option value="axisDelta">两星瞬时半长轴差（m）</option><option value="pairR">基线径向 R（m）</option><option value="pairT">基线沿轨 T（m）</option><option value="pairN">基线法向 N（m）</option></optgroup><optgroup label="姿控与电源" id="busPlots"><option value="motor">太阳翼功耗（W）</option><option value="business">业务功耗（W）</option><option value="linkPower">星间通信功耗（W）</option><option value="jobsDone">全队完成率（%）</option><option value="jobsPending">待办任务（项）</option><option value="jobsMissed">到期未完成（项）</option><option value="loss">累计业务损失（s）</option><option value="loads">总负载（W）</option><option value="net">电池净功率（W）</option><option value="solar">太阳阵发电（W）</option><option value="incidence">太阳入射角（°）</option><option value="drive">阵面驱动角（°）</option><option value="shade">星体遮挡（%）</option><option value="pred">预测峰值动量（N·m·s）</option><option value="rw0">X 轮转速（rad/s）</option><option value="rw1">Y 轮转速（rad/s）</option><option value="rw2">Z 轮转速（rad/s）</option><option value="pw0">X 轮功耗（W）</option><option value="pw1">Y 轮功耗（W）</option><option value="pw2">Z 轮功耗（W）</option><option value="momentum">步内最大单轮动量（N·m·s）</option><option value="adcs">姿控功耗（W）</option><option value="coil">磁力矩器功耗（W）</option><option value="soc">蓄电池荷电状态（%）</option></optgroup><option value="att">观测星惯性姿态偏转（°）</option><option value="shots">观测星点火次数（次/步）</option><option value="goal">目标构型最大误差（m）</option><option value="gap">最近星间距离（m）</option><option value="error">构型最大误差（m）</option><option value="tracking">观测星位置误差（m）</option><option value="force">观测星推力（mN）</option><option value="fuel">观测星剩余推进剂（kg）</option></select>
+</section>
+<svg id="fleetPlot" preserveAspectRatio="none" viewBox="0 0 360 96" aria-label="遥测曲线，点击跳转原始帧"></svg>
+<small id="fleetBounds"></small>
+<div id="relativeVector"><small>目标相对观测星 · RTN（km）</small><div id="pairRTN"></div><small id="pairLink" hidden></small></div><details><summary>观测星遥测详情</summary><div id="fleetState"></div></details>
+</aside>
+<aside id="legacyPanel">
+<section id="triStatus" hidden>
+<div class="bar"><strong>三边最大位置误差</strong><output id="triMax"></output></div>
+<label>星间基线<select id="baseline"><option value="chief-deputy">主星 → 从星 1</option><option value="chief-third">主星 → 从星 2</option><option value="deputy-third">从星 1 → 从星 2</option></select></label>
+<small id="triEdge"></small><small id="triFix" hidden></small></section>
+<div class="range"><div>星间距离<strong><output id="distance"></output> <small>km</small></strong></div>
+<div>距离变化率<strong><output id="rate"></output> <small>m/s</small></strong></div></div>
+<div class="bar"><h2>相对运动 <small>RTN</small></h2>
+<div class="tabs" id="quantity"><button hidden data-key="b">重构</button><button hidden data-key="t">末端</button><button hidden data-key="m">平均根数</button><button hidden data-key="n">偏心与倾角</button><button hidden data-key="a">姿态与力矩</button><button hidden data-key="fleet">单星轨道</button><button hidden data-key="triPower">各星电源</button><button hidden data-key="triHeat">轮组功耗与温度</button><button hidden data-key="triRW">从星轮组</button><button hidden data-key="jets">从星推进</button><button data-key="r" aria-pressed="true">位置</button><button data-key="v">速度</button><button data-key="e">误差</button><button data-key="c">保持</button><button data-key="j">姿轨</button><button data-key="w">轮组</button><button data-key="p">电源</button></div></div>
+<div class="bar" id="supplyBar" hidden><select id="craft" aria-label="电源遥测对象"><option value="chief">主星</option><option value="deputy">从星</option></select><small id="busStatus"></small></div><div class="bar" hidden id="wheelbar"><select id="wheel" aria-label="反作用轮"><option>1 号轮 · X</option><option>2 号轮 · Y</option><option>3 号轮 · Z</option></select><select id="wheelView" aria-label="轮组遥测"><option value="state">轮速与动量</option><option value="power">摩擦与功耗</option><option value="mag">磁卸载</option><option value="battery">姿控供电</option><option value="thermal">轮体温度</option></select><small id="wheelStatus"></small></div><div id="burnBar" hidden><div class="bar"><strong id="burnStatus"></strong><select id="burnJump" aria-label="跳转至点火原始帧"></select></div><small id="burnInfo"></small></div><p id="pursuit" hidden></p><label id="whichBar" hidden>指向对象<select id="which"><option value="deputy">从星</option><option value="chief">主星</option></select></label><label id="signalBar" hidden>中间曲线<select id="attSignal"><option value="rate">本体角速度</option><option value="error">角速度误差</option><option value="request">限幅前力矩</option><option value="command">指令力矩</option></select></label><p id="settling" hidden></p><div id="trackBar" class="bar" hidden><select id="trackWindow" aria-label="末端曲线时段"><option value="all">末端全过程</option><option value="hold">仅看保持段</option></select><small id="holdStats"></small></div><label id="memberSelect" hidden>遥测对象<select id="member"><option value="chief">主星</option><option value="deputy">从星 1</option><option value="third">从星 2</option></select></label><label hidden id="triAxisRow">轮轴<select id="triAxis"><option>X</option><option>Y</option><option>Z</option></select></label><small hidden id="triEnergy"></small><small hidden id="triRWState"></small><small id="triRipple" hidden></small><div id="charts"></div><section hidden id="pulses"></section>
+<p><span id="hint"></span>点击曲线定位到对应帧。</p>
+</aside>
+</section>
+</main>
+<dialog id="fleetDialog"><form id="fleetForm">
+<div class="bar"><h2>多星编队</h2><select id="fleetJump" aria-label="定位配置分组"><option value="" disabled>跳转到…</option><option value="naturalBox">自然编队与学习</option><option value="fleetControl">基本设置</option><option value="switchBox">机动规划</option><option value="arrayBox">姿控与能源</option><option value="legsGroup">后续阶段</option><option value="layoutBox">构型初态</option><option value="fleetList">逐星参数</option></select><button type="button" id="fleetClose">关闭</button></div>
+<div class="formBody"><details id="naturalBox"><summary>自然编队与强化学习 · A～H</summary>
+<small>独立四星预设，500 km、51.6°、1 km 尺度。D、E 可选预测修正，F 主动跟飞。G、H 保持模板初始位置，调整速度匹配升交点和平均纬度幅角变化率，允许队形变形。误差仍按原模板计算。收起此分组可返回自定义配置。</small>
+<div class="times"><label>验证工况<select id="naturalKind"><option value="A">A · 二体同轨跟飞</option><option value="B">B · J₂ 同轨跟飞</option><option value="C">C · J₂ 同轨时间错位</option><option value="D">D · J₂ 自然三角形</option><option value="E">E · J₂ 自然环形</option><option value="F">F · J₂ 主动跟飞（P2）</option><option value="G">G · J₂ 不变根数设计（三角形）</option><option value="H">H · J₂ 不变根数设计（环形）</option></select></label>
+<label>验证时长<select id="naturalSpan"><option value="orbit">约一圈（5,680 s）</option><option value="day">24 小时</option><option value="week">7 天</option><option value="month" hidden disabled>30 天 · 连续寿命验证</option><option value="quarter" hidden disabled>90 天 · 连续寿命验证</option></select></label></div>
+<section id="geometrySettings" hidden><div class="times"><label>队形保持<select id="geometryMode"><option value="mappo">多智能体协同 · MAPPO</option><option value="life">多星协同 · 跨轨寿命策略</option><option value="rl3">多星协同 · 寿命均衡</option><option value="rl2">强化学习 · 自主点火时机</option><option value="safe" selected>安全优先 · 提前修正</option><option value="adaptive">构型自适应 · 节油与限次</option><option value="weekly">多轨节油 · 滚动七天预算</option><option value="fuel">多轨节油与燃料均衡</option><option value="auto">预测超限时修正</option><option value="free">自由飞行</option></select></label><label>边长容差（%）<input id="geometryPct" required type="number" min="1" max="20" step="0.1" value="5"></label></div><label id="timingField" hidden>策略随机种子<input type="number" id="timingSeed" min="0" max="2147483647" value="17" required disabled></label><div id="agents" hidden><label>策略阶段<select id="agentPhase"><option value="train">集中训练</option><option value="resume">继续训练</option><option value="eval">分布执行 · 冻结评估</option></select></label><label id="agentRef" hidden>训练归档编号<input id="agentId"></label><details><summary>星间通信与本星控制</summary><label>执行方式<select id="linkMode"><option value="ideal">理想通信 · 集中分配</option><option value="direct">意图共享 · 逐星推力</option><option value="autonomous">自主点火 · 安全监督</option><option value="central">受限通信 · 集中分配</option><option value="local">受限通信 · 本星微调</option></select></label>
+<div id="linkInputs" hidden><label>传输延迟（秒）<input id="linkDelay" type="number" value="10" min="0" max="120" step="5" required></label><label>随机丢帧率（%）<input id="linkLoss" type="number" value="10" min="0" max="100" step="any" required></label><label>每日第 12 小时起中断（秒）<input id="linkOutage" type="number" value="600" min="0" max="3600" step="5" required></label><small>中断或测距超过延迟再加 30 秒未更新时，沿用安全规划。</small></div></details><small id="agentNote" role="status"></small></div><div id="lifeFields" hidden><details><summary>从历史归档训练</summary><button type="button" id="recentLife">填入本组近期训练归档</button><label>寿命均衡归档编号（同组 2～8 个，用逗号分隔）<input id="sources" type="text"></label><button id="fitLife" type="button">训练并保存</button></details><label>冻结评估模型编号<input id="lifeModel"></label><small role="status" id="fitStatus"></small></div><small>六条星间距离均在容差内即合格，允许队形旋转。安全距离 100 m。<span id="geometryHint"></span></small></section>
+</details><label>编队控制<select id="fleetControl"><option value="off">自由飞行</option><option value="on">自主保持</option><option value="switch">动态重构</option><option value="rl">强化学习 · 跟飞保持</option></select></label>
+<section id="rlSettings" hidden>
+<div class="times"><label>控制策略<select id="rlMethod"><option value="ppo">连续残差补偿（PPO）</option><option value="q">离散修正（RL0）</option><option value="base">传统控制对照</option></select></label>
+<label>跟飞任务<select id="rlTask"><option value="precision">精密跟飞</option><option value="economy">节油跟飞</option><option value="legacy">原版评分</option></select></label></div>
+<small id="rlGoal"></small>
+<label id="rlModeBox">模型使用方式<select id="rlMode"><option value="train">训练并保存到归档</option><option value="load">加载模型独立评估</option></select></label>
+<label id="rlSource">训练归档编号<input id="rlId" required pattern="[0-9a-f]{32}" placeholder="填写训练归档中的模型编号"></label>
+<div id="rlTrain" class="times"><label>训练轮数<input id="rlEpisodes" type="number" min="0" max="30" required></label>
+<label>随机种子<input id="rlSeed" type="number" min="0" max="2147483647" required></label></div>
+<small>星间安全距离 100 m。独立评估冻结模型，请生成跟飞初态后调整从星相位。</small></section>
+<small>第一颗星为参考星，不点火。动态重构可选择连续矢量或脉冲推进。生成构型后修改逐星初态可引入偏差。自定义模式以所填初态为目标起点。质量含推进剂。</small>
+<div class="times"><label>时长（s）<input id="fleetDuration" type="number" min="1" max="604800" required></label>
+<label>步长（s）<input id="fleetStep" type="number" min="1" max="10" required></label>
+<label>引力模型<select id="fleetGravity"><option value="two">二体</option><option value="j2">J₂ 摄动</option></select></label></div>
+<div class="bar"><label>卫星数量<input type="number" id="fleetCount" min="2" required></label><button type="button" id="fleetResize">更新数量</button></div>
+<label>编队构型<select id="layoutKind">
+<option value="">逐星自定义</option><option value="train">同轨等间隔跟飞</option><option value="parallel">并排编队</option>
+<option value="triangle">自然周期三角形</option><option value="diamond">菱形编队</option><option value="ring">环形编队</option><option value="helix">螺旋编队</option><option value="walker">Walker 星座</option>
+</select></label>
+<section id="switchBox" hidden><details id="maneuverFields"><summary>机动规划与推进模型</summary>
+<div class="times"><label>目标构型<select id="switchKind"><option value="train">同轨等间隔跟飞</option><option value="triangle">自然周期三角形</option><option value="diamond">菱形编队</option><option value="ring">环形编队</option></select></label>
+<label><span id="switchSizeLabel">目标尺度</span>（km）<input id="switchScale" type="number" min=".001" max="100" step="any" required></label>
+<label>最早出发（s）<input id="switchStart" type="number" min="0" required></label>
+<label>最小安全距离（m）<input id="switchGap" type="number" step="any" min=".001" required></label></div>
+<div class="times"><label>推进模型<select id="jetMode"><option value="vector">连续矢量推力</option><option value="pulse">六向固定喷口 · 脉冲推进</option><option value="eco">六向固定喷口 · 节油调姿</option></select></label><label id="guardField" hidden>末段保持<select id="pulseGuard"><option value="off">累积脉冲</option><option value="on">预测脉冲 · 位置与速度死区</option><option value="roe">J₂ 跟飞 · 相对轨道根数控制</option></select></label><label id="fleetBusField">姿控与电源<select id="fleetBus"><option value="off">等效控制力矩</option><option value="on">三轮控制 · 常规磁卸载</option><option value="adaptive">三轮控制 · 自适应磁卸载</option></select><small>每星 26 W 太阳阵、40 Wh 电池，电量 30% 保护、35% 恢复。</small></label><label>捕获后保持（s）<input type="number" id="legHold" min="1" max="86400" required></label></div>
+<label>重构规划窗口（s）<input id="planWindow" type="number" min="1" max="86400" placeholder="默认全程，结束后保持末段构型"></label></details><details id="arrayGroup"><summary>姿控、能源与业务</summary><div id="arrayBox" class="times"><label>太阳阵安装<select id="arrayTracking"><option value="ideal">理想对日</option><option value="single">单轴跟踪</option><option value="fixed">固定安装</option></select></label><label>铰链轴<select id="arrayHinge"><option>Z</option><option>Y</option></select></label><label>安装角（°）<input id="arrayMount" type="number" min="-180" max="180" step="any" value="0" required></label><label>动量管理<select id="predictWheel"><option value="off">按当前轮速卸载</option><option value="on">预测并提前卸载</option></select></label><label>能源与业务<select id="energyMode"><option value="off">原模型（忽略驱动功耗）</option><option value="continuous">计入驱动 · 持续业务</option><option value="scheduled">入影预测与自主调度</option><option value="local">自主调度 · 本星当期任务</option><option value="shared">协同调度 · 跨星与延期</option></select></label><label>太阳翼满速功耗（W）<input id="wingWatts" type="number" min="0" max="1000" step="any" value="2" required></label><label>单项业务时长（s）<input id="jobTime" type="number" min="1" max="86400" required value="300"></label><label>任务窗口（s）<input id="jobWindow" type="number" min="1" max="86400" required value="900"></label><label>优先级轮换<input id="jobOrder" required pattern="[123]{1,24}" value="321"></label><label id="linkChoice">跨星传输<select id="jobLink"><option value="off">理想转交</option><option value="on">计入星间通信</option><option value="aware">通信感知 · 预约与预分发</option><option value="value">任务价值 · 仅直连</option><option value="relay">任务价值 · 多跳中继</option><option value="joint">联合规划 · 路由与执行</option><option value="rolling">滚动优化 · 多任务预约</option><option value="balanced">滚动优化 · 长期能源平衡</option><option value="lifetime">滚动优化 · 推进剂寿命与能源</option></select></label>
+<details id="linkParams" hidden><summary>任务数据与星间链路</summary><div class="times"><label>单项数据量（Mbit）<input type="number" data-link="data_mbit" min="1e-06" max="1000000.0" step="any" value="40" required></label><label>检查点大小（Mbit）<input type="number" data-link="checkpoint_mbit" min="0" max="1000000.0" step="any" value="8" required></label><label>最大通信距离（km）<input type="number" data-link="range_km" min="1e-06" max="100000.0" step="any" value="5" required></label><label>传输速率（Mbit/s）<input type="number" data-link="mbps" min="1e-06" max="1000000.0" step="any" value="2" required></label><label>固定时延（s）<input type="number" data-link="latency_s" min="0" max="86400" step="any" value="1" required></label><label>发送功率（W）<input type="number" data-link="tx_w" min="0" max="1000" step="any" value="2" required></label><label>接收功率（W）<input type="number" data-link="rx_w" min="0" max="1000" step="any" value="1" required></label><label>全网中断时刻（s）<input type="number" data-link="outage_s" min="0" max="86400" step="1" value="0" required></label><label>中断时长（s）<input type="number" data-link="span_s" min="0" max="86400" step="1" value="0" required></label></div><div class="times" id="pairSetup" hidden><label>中断星对 · 星号一<input type="number" data-link="pair_a" min="1" value="2" required></label><label>中断星对 · 星号二<input type="number" data-link="pair_b" min="1" value="3" required></label><label>星对中断起点（s）<input type="number" data-link="pair_start_s" min="0" value="0" required></label><label>星对中断时长（s）<input type="number" data-link="pair_span_s" min="0" value="0" required></label><label id="cacheField">每星中继缓存（Mbit）<input type="number" data-link="cache_mbit" step="any" min="0.001" value="128" required></label></div><small>逐星半双工，超距或地球遮挡时暂停，恢复后续传。已开工的任务另传检查点。固定时延外另计传播时间。中断时刻和时长须对齐步长，时长为零则不中断。</small></details><small id="jobHelp">每星按业务时长连续发布，按星号错开轮换。3 高、2 中、1 低。截止时间不晚于仿真结束。协同模式允许分段执行和跨星接续。</small><small>安装角从星体 +X 起算。单轴行程 ±160°，转速 2°/s，计入星体遮挡。节油调姿同步调整滚转。预测时域 600 s。</small></div>
+</details><details id="legsGroup"><summary>后续阶段</summary><div id="legList" class="times"></div><button type="button" id="addLeg">追加目标</button> <button type="button" id="removeLeg">移除末段</button>
+</details><details><summary>机动与捕获判据</summary><small>各段沿用目标尺度。脉冲模式按星体轴分时点火，最小脉宽 0.1 s，安装偏心 5 mm，姿控限矩 0.06 N·m。节油调姿在机动期间转向主推力方向，结束前 180 s 开始恢复惯性定姿。</small>
+<small>起点和目标使用相同星数。系统按推力、燃料和星间距离选择机动窗口。所有从星对目标的位置误差 ≤ 3 cm、速度误差 ≤ 1 mm/s，连续满足 30 s 才确认捕获。</small>
+</details></section>
+<section id="layoutBox" hidden><details id="layoutGroup"><summary>构型初态</summary>
+<div class="times">
+<label>参考高度（km）<input id="layoutAltitude" type="number" required min="200" max="36000" step="any"></label>
+<label>倾角（°）<input id="layoutInc" type="number" required min="1" max="179" step="any"></label>
+<label><span id="scaleLabel"></span>（km）<input id="layoutScale" type="number" required min="0.001" max="100" step="any"></label>
+<label>轨道面数<input id="layoutPlanes" type="number" required min="1"></label>
+<label>相位因子<input id="layoutPhase" type="number" required min="0"></label>
+</div>
+<small id="layoutHelp"></small>
+<button type="button" id="generate">生成逐星初态</button>
+</details><p id="layoutStatus" role="status"></p>
+</section>
+<h3>逐星参数</h3><div id="fleetList"></div>
+</div><p id="fleetWarning" role="alert"></p>
+<button class="primary" type="button" id="naturalRun">运行预设工况</button><button class="primary" id="fleetRun">运行自定义编队</button>
+</form></dialog>
+<dialog id="config">
+<form id="design">
+<div class="bar"><h2 id="heading">配置仿真</h2><button type="button" data-close>关闭</button></div>
+<div class="formBody"><div class="times"><label>仿真工况<select id="scenario"><option value="triangle">三星三角形编队</option><option selected value="custom">自定义编队</option><option value="reconfig">官方双星 · 编队重构</option><option value="mean">异轨漂移 · 平均根数对比</option><option value="basic">官方双星 · 惯性指向</option><option value="pointing">官方双星 · 相对指向</option></select></label>
+<label id="gravityBar" hidden>引力模型<select id="gravity"><option value="two">二体引力</option><option value="j2">地球 J₂ 摄动</option></select></label>
+<label id="reconfigSpanBar" hidden>仿真时长<select id="reconfigSpan"><option value="12000">12,000 s · 单轨</option><option value="48000">48,000 s · 多轨</option><option value="172800">48 小时 · 长期保持</option><option value="604800">7 天 · 分段回放</option></select></label>
+<label id="terminalBar" hidden>末端控制<select id="terminal"><option value="on">RTN 修正与保持</option><option value="off">仅执行原重构计划</option></select></label><label id="algorithmBar">控制算法<select id="controller"><option value="v4">V4 限速反馈</option><option value="official">Basilisk 姿态反馈</option><option value="braking">V4 制动限速反馈</option></select></label><label id="spanBar" hidden>仿真时长<select id="attSpan"><option value="600">600 s · 原示例</option><option value="1500">1500 s · 收敛验证</option></select></label><label id="limitBar" hidden>力矩限幅<select id="matched"><option value="yes">统一上限 0.06 N·m</option><option value="no">官方原始设置</option></select></label></div>
+<fieldset id="triangleSettings" hidden>
+<div class="times"><label>目标边长（m）<input id="triSide" type="number" min="100" max="3000" step="any" required></label>
+<label>主星轨道高度（km）<input id="triHeight" type="number" min="300" max="900" step="any" required></label></div>
+<div class="times"><label>初始径向偏差（±m）<input id="triOffset" type="number" min="0" max="10" step="any" required></label>
+<label>引力模型<select id="triGravity"><option value="two">二体</option><option value="j2">地球 J₂ 摄动</option></select></label>
+<label>从星推进<select id="triDrive"><option value="ideal">理想全向</option><option value="jets">六向喷口 · 步均</option><option value="events">六向喷口 · 事件积分</option></select></label><label id="triArm" hidden>安装偏心距（mm）<input id="triOffsetMM" type="number" min="0" max="50" step="any" value="5" required></label>
+<label id="triWheelRow" hidden>从星姿控<select id="triWheel"><option value="equivalent">等效力矩</option><option value="wheels">三轮 · 不卸载</option><option value="unload">三轮 · 主动磁卸载</option><option value="adaptive">三轮 · 能源自适应卸载</option></select><small>单轮 0.002 kg·m²，400 rad/s，黏性摩擦 1 μN·m·s/rad。磁矩上限 10 A·m²，20% 启动、10% 停止。</small></label><label id="triCompRow" hidden>脉冲时刻与偏心力矩补偿<select id="triComp"><option value="off">关闭</option><option value="on">冲量居中与力矩前馈</option></select></label>
+<label>编队保持<select id="triHold"><option value="on">闭环保持</option><option value="off">自然漂移</option></select></label></div>
+<label>目标构型<select id="triGeometry"><option value="fixed">固定 RTN 三角形</option><option value="periodic">自然周期三角形</option></select><small>自然周期构型按相对轨道根数生成旋转等边目标，初始位置与速度随构型改变。</small></label><label>保持策略<select id="triJoint"><option value="off">独立控制</option><option value="on">三基线协同控制</option><option value="fuel">节油协同预测控制</option></select><small>协同控制由两颗从星分担修正。节油模式在捕获后每 2 秒比较滑行和点火方案，兼顾三条基线误差与推进剂消耗。</small></label><label>业务调度<select id="triSchedule"><option value="off">持续执行</option><option value="on">按出影电量自主调度</option></select><small>预计出影电量不足 75% 时，优先保障平台与姿控，必要时暂停非关键业务至出影。</small></label><label>运行时长<select id="triDuration"><option value="604800">7 天 · 连续积分</option><option value="86400">24 小时</option><option value="6000">6,000 s</option><option value="18000">18,000 s</option><option value="36000">36,000 s</option></select></label>
+<details class="scatterGroup"><summary>推力器离散参数</summary><label id="triScatterRow" hidden>推力器离散<select id="triScatter"><option value="off">标称喷口</option><option value="on">逐台离散与点火波动</option></select></label>
+<fieldset id="triScatterFields" hidden><legend>推力器误差标准差</legend><small>各喷口的推力与方向在装机时确定，阀门与推力响应时间逐次抽样。各项偏差限制在三倍标准差内。</small>
+<div class="times">
+<label>推力（%）<input id="triGain" type="number" min="0" max="20" step="any" required></label>
+<label>安装方向（每轴 °）<input id="triTilt" type="number" min="0" max="10" step="any" required></label>
+<label>开阀延迟（ms）<input id="triOpen" type="number" min="0" max="10" step="any" required></label>
+<label>关阀延迟（ms）<input id="triClose" type="number" min="0" max="9" step="any" required></label>
+<label>推力建立时间（ms）<input id="triRise" type="number" min="0" max="20" step="any" required></label>
+<label>推力关断时间（ms）<input id="triFall" type="number" min="0" max="18" step="any" required></label>
+<label>推力器随机种子<input id="triJetSeed" type="number" min="0" max="2147483647" required></label></div>
+</fieldset>
+</details><details><summary>相对导航与星间通信</summary><label>相对导航<select id="triNav"><option value="off">使用真实状态</option><option value="on">含噪测量与延迟补偿</option></select></label>
+<fieldset id="triNavFields" hidden><legend>测量误差与延迟</legend><small>误差为独立高斯噪声的标准差。首帧提供初始观测，此后按延迟接收，结合实际推力外推到当前时刻。</small>
+<label>星间测距（mm）<input id="triRange" type="number" min="0" max="1000" step="any" required></label>
+<label>每轴相对位置（mm）<input id="triPos" type="number" min="0" max="1000" step="any" required></label>
+<label>每轴相对速度（mm/s）<input id="triVel" type="number" min="0" max="100" step="any" required></label>
+<label>测量延迟（s）<input id="triDelay" type="number" min="0" max="10" step="2" required></label>
+<label>随机种子<input id="triSeed" type="number" min="0" max="2147483647" step="1" required></label>
+<label>星间通信<select id="triRadio"><option value="off">直接接收导航测量</option><option value="on">链路延迟、丢帧与预测补偿</option></select></label>
+<details class="radioGroup"><summary>通信延迟、丢帧与中断</summary><fieldset id="triRadioFields" hidden><legend>星间通信</legend><small>各链路独立丢帧。通信延迟叠加在测量延迟上。中断时丢弃在途帧，按本地推力和轨道模型外推。</small>
+<div class="times">
+<label>失联控制<select id="radioGuard"><option value="off">原策略</option><option value="predictor">仅改进预测器</option><option value="guard">仅自主降级</option><option value="on">改进预测器与自主降级</option></select></label>
+<label>主星至从星 1 延迟（s）<input id="radio1" type="number" min="0" max="600" step="2" required></label>
+<label>主星至从星 2 延迟（s）<input id="radio2" type="number" min="0" max="600" step="2" required></label>
+<label>两从星间延迟（s）<input id="radio12" type="number" min="0" max="600" step="2" required></label>
+<label>随机丢帧率（%）<input id="radioLoss" type="number" min="0" max="100" step="any" required></label>
+<label>通信随机种子<input id="radioSeed" type="number" min="0" max="2147483647" required></label>
+<label>中断链路<select id="radioKey"><option value="all">全部链路</option><option value="chief-deputy">主星与从星 1</option><option value="chief-third">主星与从星 2</option><option value="deputy-third">两从星间</option></select></label>
+<label>中断开始（s）<input id="radioStart" type="number" min="0" max="604800" step="2" required></label>
+<label>中断时长（s，0 为不中断）<input id="radioSpan" type="number" min="0" max="604800" step="2" required></label>
+</div></fieldset></details>
+</fieldset>
+</details><details><summary>各星电源与太阳电池阵</summary><small>平台 10 W，业务 5 W。低于或等于 30% 暂停业务，恢复至 35% 后接通。主星无轮组。</small><div id="triSupply"></div></details></fieldset>
+<p id="caseInfo" hidden></p>
+<fieldset id="manual" style="border:0;padding:0;margin:0;min-width:0">
+<div id="presets" class="tabs"><button type="button" data-case="same">同轨跟飞</button><button type="button" data-case="drift">异轨漂移</button><button type="button" data-case="custom">自定义</button></div>
+<details open><summary>双星轨道初态</summary><div id="fields"></div></details>
+<label>供电模型<select id="bus"><option value="off">沿用原姿控供电</option><option value="on">双星独立供电</option></select></label>
+<section id="busConfig" hidden><p>地影内停止发电。低电时切除业务负载、禁止新点火，保留姿控。</p><label id="energyRow" hidden>从星编队策略<select id="energy"><option value="off">原有低电保护</option><option value="on">自主对日与推力分配</option><option value="plan">自主对日与节油追赶</option><option value="rolling">自主对日与滚动追赶</option><option value="pre">入影预调整与滚动追赶</option><option value="safe">安全预调整与滚动追赶</option></select><small>保护前 5 个百分点内逐步限制推力，保护时暂停新点火并转向太阳。入影预调整允许暂时偏离目标，利用停推期间的自然漂移。节油和滚动追赶预留 5% 初始推进剂，恢复后评估剩余时间内能否返回。</small></label><div id="safetyFields" hidden><details><summary>安全距离、导航与推力器离散</summary><section id="scatterBox" hidden><label>推力器离散性<select id="scatter"><option value="off">标称参数</option><option value="on">逐台偏差与脉冲波动</option></select></label><div id="scatterFields" hidden><label>控制策略<select id="compensate"><option value="off">实际冲量反馈</option><option value="on">在线辨识与姿轨能源联合补偿</option><option value="extended">长时域入影规划与自主解编</option><option value="degrade">硬约束控制与自主安全降级</option><option value="hard">硬约束滚动控制与预测卸载</option><option value="predict">联合补偿、预测卸载与双机同步</option></select></label><small>联合补偿利用逐台虚拟测力数据修正脉宽与指向，按电量和轮速调节磁卸载。</small><small>标准差按正态分布设置，限制在三倍标准差内。推力与方向每台抽取一次，阀门时序每次脉冲抽取。</small><div class="times" id="scatterInputs"></div></div></section><label>编队导航<select id="navMode"><option value="truth">理想导航</option><option value="noisy">含噪测量与延迟补偿</option></select></label><div id="navFields" hidden><small>两星独立采样。误差按零均值高斯分布设置，轨道噪声为每轴标准差。初始帧提供首个定位，后续按延迟接收。</small><div class="times" id="navInputs"></div></div><label>最大允许编队偏差（m）<input type="number" id="maxError" min="0.001" max="100000000" step="any" required></label><label>最小星间安全距离（m）<input type="number" id="minRange" min="0.001" max="100000000" step="any" required></label><small>按星间距离筛选预调整和停推轨迹。若所有备选轨迹均有风险，将提示风险并选取偏离约束较小的方案。</small></details></div><details><summary>双星电源与太阳阵参数</summary><div id="busFields"></div><p id="arrayNote" hidden>双翼沿铰轴展开。安装角从星体 +X 按右手定则绕铰轴量起，跟踪行程以安装角为中心。遮挡按球形星体估算。</p></details></section>
+<div class="times"><label>仿真时长（s）<input type="number" id="duration" min="1" max="86400" required></label>
+<label>积分步长（s）<select id="step"><option>1</option><option>2</option><option>5</option><option>10</option></select></label></div>
+<p>初始相位从升交点沿运动方向量起。从星质量含推进剂。</p>
+<div class="times"><label>编队保持<select id="hold"><option value="off">关闭 · 自由漂移</option><option value="on">开启 · 从星施力</option></select></label>
+<label>目标相对位置<select id="reference"><option value="initial">初始相对位置</option><option value="custom">自定义 RTN</option></select></label></div>
+<div id="target" class="times"><label>R（m）<input type="number" id="targetR" min="-100000000" max="100000000" step="any" required></label><label>T（m）<input type="number" id="targetT" min="-100000000" max="100000000" step="any" required></label><label>N（m）<input type="number" id="targetN" min="-100000000" max="100000000" step="any" required></label></div>
+<div class="times" id="drive"><label>推进布局<select id="layout"><option value="ideal">理想全向推力</option><option value="fixed">双机固定方向</option></select></label></div>
+<div id="mount"><label>姿控执行机构<select id="actuation"><option value="equivalent">等效限幅力矩</option><option value="wheels">三台正交反作用轮</option></select></label>
+<details class="wheelGroup"><summary>反作用轮与动量卸载</summary><div class="times" id="wheelConfig"><label>单轮转动惯量（kg·m²）<input id="wheel_js" type="number" min="0.0001" max="0.05" required step="any"></label><label>轮速上限（rad/s）<input id="wheel_speed" type="number" min="10" max="1500" required step="any"></label><label>单轮力矩上限（N·m）<input id="wheel_limit_nm" type="number" min="0.00001" max="1" required step="any"></label><label>黏性摩擦系数（N·m·s/rad）<input id="viscous" type="number" min="0" max="1e-05" required step="any"></label><label>单轮待机功率（W）<input id="idle_w" type="number" min="0" max="100" required step="any"></label><label>电机效率<input id="efficiency" type="number" min="0.01" max="1" required step="any"></label><label>磁力矩器卸载<select id="unload"><option value="off">关闭</option><option value="on">自动卸载</option></select></label></div>
+</details><details id="thermalConfig"><summary>姿控供电与轮体热控</summary><p><span id="oldSupply">电池只为三轮和磁力矩器供电，不计发电和其他负载。</span></p><div class="times"><label>电池容量（Wh）<input type="number" required step="any" min="1" max="10000" id="battery_wh"></label><label>初始荷电比例（0～1）<input type="number" required step="any" min="0" max="1" id="initial_soc"></label><label>磁矩常数（A·m²/A）<input type="number" required step="any" min="1" max="1000" id="coil_am2_per_a"></label><label>单轴线圈电阻（Ω）<input type="number" required step="any" min="0.01" max="100" id="coil_ohm"></label><label>单轮热容（J/K）<input type="number" required step="any" min="1" max="10000" id="wheel_capacity"></label><label>轮板热导（W/K）<input type="number" required step="any" min="0.001" max="100" id="wheel_conductance"></label><label>初温与热沉温度（°C）<input type="number" required step="any" min="-100" max="100" id="sink_c"></label></div></details><div id="magConfig" class="times"><label>最大磁矩（A·m²）<input id="dipole_am2" type="number" min="0.001" max="100" required step="any"></label><label>启动占比（0～1）<input id="start_fraction" type="number" min="0.001" max="1" required step="any"></label><label>退出占比（0～1）<input id="stop_fraction" type="number" min="0" max="0.999" required step="any"></label></div><label>推力方式<select id="pulse"><option value="off">连续推力</option><option value="on">脉冲推力</option></select></label><details class="timingGroup"><summary>脉冲时序与积分</summary><div id="timing" class="times"><label>动力学积分<select id="integration"><option value="events">按脉冲事件</option><option value="mean">按步均推力与力矩</option></select></label><label>开阀延迟（ms）<input type="number" id="open_s" min="0" max="500" required step="any"></label><label>关阀延迟（ms）<input type="number" id="close_s" min="0" max="500" required step="any"></label><label>最小指令脉宽（ms）<input type="number" id="min_pulse_s" min="1" max="1000" required step="any"></label><label>推力建立时间（ms）<input type="number" id="rise_s" min="1" max="1000" required step="any"></label><label>推力关断时间（ms）<input type="number" id="fall_s" min="1" max="1000" required step="any"></label></div></details><p>两台推力器沿本体 +X 施力，分别装在 +Y 和 −Y 侧，各承担总推力上限的一半。差动推力辅助偏航。</p>
+<div class="times"><label>单侧力臂（m）<input id="arm" type="number" min="0.000001" max="2" step="any" required></label><label>姿控力矩上限（N·m）<input id="torque" type="number" min="0.000001" max="1" step="any" required></label></div></div>
+<div class="times" id="engine"><label>总推力上限（N）<input type="number" id="limit" min="0.001" max="1" step="any" required></label>
+<label>比冲（s）<input type="number" id="isp" min="1" max="10000" step="any" required></label>
+<label>推进剂（kg）<input type="number" id="fuel" min="0" max="1000" step="any" required></label></div>
+<p>主星为参考，R 径向、T 沿轨、N 法向。关闭保持时仍按目标计算误差。</p>
+</fieldset></div><div role="alert" id="warning"></div>
+<button class="primary" id="submit">运行仿真</button>
+</form>
+</dialog>
+<dialog id="archives"><div class="bar"><h2>归档回放</h2><button data-close>关闭</button></div><div class="archiveTools"><input type="search" id="runQuery" placeholder="筛选已加载的任务、种子或编号" aria-label="筛选已加载的归档"><output id="runCount"></output></div>
+<section id="runs"></section><p id="noMatch" hidden>已加载的归档中没有匹配项。</p><button id="more">加载更多</button></dialog>
+</body></html>

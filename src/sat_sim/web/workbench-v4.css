@@ -1,0 +1,328 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#ebf5fc;--soft:#9eb6c9;--line:#294155;--card:#102132;--mint:#83e5cf;--gold:#ffc87b;--blue:#89b9ff;font:15px/1.5 "Segoe UI","Microsoft Yahei",sans-serif;color:var(--ink);background:#091421;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+body,h1,h2,p{margin:0}
+header{border-bottom:1px solid var(--line);background:#0c1927}
+nav,main{width:min(1540px,94%);margin:auto}
+nav,nav strong,.bar,.title,.actions,.tabs,.legend,.tools,.transport>div,.range,.times{display:flex;align-items:center;gap:12px}
+nav{gap:26px;height:64px}
+nav svg{color:var(--mint)}
+nav strong{font-size:19px;margin-right:10px}
+a{color:var(--soft);text-decoration:none;padding:19px 0;border-bottom:2px solid transparent}
+a:hover,a[aria-current]{color:var(--mint);border-color:currentColor}
+main{padding-bottom:32px}
+.title,.bar,.range{justify-content:space-between}
+.title{margin:23px 0;color:var(--soft)}
+h1{font-size:clamp(26px,2.4vw,38px);color:var(--ink);letter-spacing:.02em}
+h2{font-size:18px}
+small{font-size:13px;color:var(--soft);font-weight:400}
+button,input,select{font:inherit;color:inherit;min-width:0;border-radius:7px;background:#152b3d;border:1px solid #365266;padding:8px 14px}
+button,select{cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--mint);color:var(--mint)}
+button.primary{background:var(--mint);border-color:transparent;font-weight:600;color:#0b2831}
+button.primary:hover:not(:disabled){background:#a4f2e3;color:#092333}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.tabs{background:#081724;gap:2px;padding:3px;border-radius:8px;border:1px solid var(--line)}
+.tabs button{border:none;color:var(--soft);padding:6px 15px;background:none}
+.tabs [aria-pressed=true]{color:var(--mint);background:#1d3b48}
+#console{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(365px,1fr);gap:16px}
+article,aside,dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden;min-width:0}
+article,aside{display:flex;flex-direction:column}
+article>.bar{padding:12px 18px;border-bottom:1px solid var(--line)}
+.legend span:before,.name:before{display:inline-block;content:"";width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--mint)}
+.legend span+span:before,.name:last-child:before{background:var(--gold)}
+#stage{position:relative;isolation:isolate;flex:1;min-height:clamp(380px,49vh,730px);background:radial-gradient(ellipse at bottom,#163256,transparent 80%),#030a15}
+#viewport,#viewport canvas{position:absolute;inset:0;width:100%;height:100%}
+#viewport canvas{touch-action:none;cursor:grab}
+#viewport canvas:active{cursor:grabbing}
+.tag,#guide{position:absolute;pointer-events:none;background:#071522d9;font-size:13px;border-radius:5px;padding:3px 8px;white-space:nowrap}
+.tag{transform:translate(-50%,-50%);border:1px solid #ffffff30}
+#guide{left:12px;top:12px;color:#c0d5e5;white-space:normal}
+.tools{position:absolute;right:12px;bottom:12px;gap:5px}
+.tools button{background:#0c1c29dc;font-size:13px;padding:6px 10px}
+.transport{border-top:1px solid var(--line);padding:15px 21px 18px}
+#time{font-size:19px}
+#seq,#end,p,.range{color:var(--soft);font-size:14px}
+#end,#details{margin-left:auto}
+#cursor{width:100%;margin:6px 0 12px;accent-color:var(--mint);padding:0;cursor:pointer;height:22px}
+#play{min-width:92px}
+#prev,#next{font-size:12px;height:40px}
+aside{padding:22px}
+.range{padding-bottom:20px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.range div+div{text-align:right}
+.range strong{display:block;color:var(--ink);font-size:clamp(19px,1.9vw,32px);line-height:1.35;margin-top:6px;overflow-wrap:anywhere}
+#distance{color:var(--mint)}
+#charts{display:grid;grid-template-rows:repeat(3,1fr);flex:1}
+.chart{margin-top:15px;min-width:0}
+.chart b{font-weight:500;color:var(--soft)}
+.chart output{color:var(--color);font-size:17px}
+.chart svg{display:block;width:100%;height:clamp(74px,9vh,140px);cursor:crosshair;touch-action:pan-y}
+.chart path,.chart line{vector-effect:non-scaling-stroke;stroke:var(--color);stroke-width:1.7;fill:none}
+.chart .grid{stroke:#284052;stroke-width:1}
+.chart .mark{stroke:#d6ecfc90;stroke-dasharray:3 3;stroke-width:1}
+.chart circle{fill:var(--color)}
+.axis{font-size:12px;color:var(--soft)}
+aside p{margin-top:16px;font-size:13px}
+dialog{width:min(560px,96%);padding:22px;max-height:94dvh;overflow:auto;color:var(--ink)}
+dialog::backdrop{background:#010812b8;backdrop-filter:blur(4px)}
+#presets{margin-top:16px}
+#presets button,.times label{flex:1;min-width:0}
+#fields,#busFields{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;align-items:center;margin:18px 0}
+dialog input,dialog select{width:100%;background:#081622;padding:7px 9px;display:block}
+dialog input:disabled,dialog select:disabled{opacity:1}
+dialog p{margin:15px 0}
+#runs button{display:block;width:100%;text-align:left;margin:10px 0;white-space:normal}
+#runs small{display:block}
+#notice,#warning{color:var(--gold);overflow-wrap:anywhere;margin-bottom:8px}
+@media(max-width:960px){
+#console{grid-template-columns:1fr}
+#stage{min-height:clamp(300px,50vw,490px)}
+#charts{gap:8px}
+}
+@media(max-width:600px){
+:root{font-size:14px}
+nav{gap:0;justify-content:space-between;height:49px}
+nav strong{font-size:0;gap:0;margin:0}
+nav a{padding:12px 3px}
+.title{margin:14px 0;align-items:flex-start;position:relative;display:block}
+.title span{font-size:12px}
+.actions{position:absolute;right:0;top:1px;gap:5px}
+button,select,.tabs button{padding:7px 9px}
+article>.bar,aside,.transport,dialog{padding:12px}
+.legend,.controls,.transport>div{gap:6px}
+.legend,.tools button,#details,#seq,#end{font-size:12px}
+#stage{min-height:clamp(272px,78vw,385px)}
+#guide{font-size:11px;left:5px;top:5px}
+#play{min-width:58px}
+#next,#prev{padding:6px}
+#speed{padding:7px 2px}
+#fields,#busFields{gap:6px;font-size:13px}
+#presets button{padding-inline:4px}
+#console{gap:10px}
+.range{margin-bottom:13px;padding-bottom:13px}
+.range strong{font-size:18px}
+.range small{font-size:12px}
+}
+@media(max-width:370px){.controls button{padding-inline:5px}#play{min-width:46px}.tabs button{padding-inline:7px}.legend span:before{margin-right:3px}h1{font-size:22px}.actions button{font-size:12px}#fields,#busFields{grid-template-columns:1.4fr 1fr 1fr}.range strong small{display:block}}
+
+#design .times{margin-top:12px;align-items:end;flex-wrap:wrap}
+#design .times label{flex:1 1 112px}
+#quantity button{padding-inline:8px}
+aside>.bar{flex-wrap:wrap;gap:6px}
+#design [hidden],#quantity [hidden]{display:none}
+
+#pulses{font-size:13px;border-top:1px solid var(--line);padding-top:8px}
+#pulses .bar,#mount>label{display:flex;margin-top:10px;gap:6px;flex-wrap:wrap}
+#pulses svg{display:block;width:100%;height:40px;background:#081724;color:var(--mint);margin:4px 0}
+
+#quantity,#wheelbar{flex-wrap:wrap}
+#wheelbar{margin-top:12px}
+#quantity button{padding-inline:6px}
+
+#thermalConfig{margin:14px 0}#thermalConfig summary{cursor:pointer;color:var(--mint)}
+
+#supplyBar{margin-top:12px;flex-wrap:wrap}#busFields label{min-width:0}#busConfig{margin-bottom:16px}
+
+#paired{margin-bottom:12px;color:var(--soft)}
+#paired summary{cursor:pointer;color:var(--mint)}
+#paired p{margin:8px 0}
+#pairStatus{overflow-wrap:anywhere}
+
+#segment{margin-top:8px;max-width:100%;width:100%;padding:5px 9px;color:var(--mint)}
+#burnBar .bar{flex-wrap:wrap;gap:6px}
+#burnJump{max-width:100%;flex:1 1 180px}
+#burnStatus{color:var(--gold)}
+#holdStats{color:var(--mint)}
+#notice:not(:empty){padding-block:8px}
+
+@media(min-width:961px) and (max-height:960px){.title{margin:12px 0}#stage{min-height:38vh}aside{padding:16px}.range{padding-bottom:10px;margin-bottom:10px}.chart svg{height:8vh}.transport{padding-block:10px}}
+@media(max-width:370px){nav strong{display:none}nav{font-size:12px}}
+
+#lastDeputy:before{background:#bfabff}
+#triStatus{display:grid;gap:8px;margin-bottom:12px}
+#triMax{color:var(--mint)}
+#triStatus label,#memberSelect{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#triangleSettings{padding:0;border:0;min-width:0}
+#triangleSettings input,#triangleSettings select{width:100%}
+#memberSelect{margin-bottom:12px}
+
+#fleetList details{border-bottom:1px solid var(--line);padding:12px 0}
+#fleetList summary,#fleetPlot{cursor:pointer}
+#fleetForm input,#fleetForm select,#fleetPanel select{width:100%;min-width:0}
+#fleetForm .times,#fleetForm .bar,#fleetPanel .times{margin:12px 0;flex-wrap:wrap}
+#fleetForm .times label{flex:1 1 40%}
+#fleetPanel{gap:14px}
+#fleetState{display:grid;gap:10px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#layoutBox{padding:12px 0}#layoutHelp{display:block;margin-bottom:12px}#layoutStatus{color:var(--mint)}#pairRTN{overflow-wrap:anywhere}
+#fleetPlot{width:100%;background:#091c2a;border-radius:6px}
+#fleetWarning{color:var(--gold)}
+.title .actions{flex-wrap:wrap}
+
+#controlStats small{display:block;margin:6px 0 10px;line-height:1.7}
+#fleetError{color:var(--mint);font-variant-numeric:tabular-nums}
+#fleetPanel summary,#jobPanel summary{cursor:pointer}
+#jobPanel{border-top:1px solid #345065;padding-block:8px;font-variant-numeric:tabular-nums}
+#jobPanel summary{color:var(--mint)}
+#jobPanel small{display:block;line-height:1.6;margin-top:5px;overflow-wrap:anywhere}
+
+/* Separate the playback viewport from variable-height telemetry. */
+.title>div:first-child{min-width:0}
+.title .actions{flex-shrink:0}
+#archiveLoad:not([hidden]){display:flex;align-items:center;gap:16px;max-width:620px}
+#archiveLoad progress{flex:1;min-width:0;height:8px;accent-color:var(--mint)}
+#fleetPanel{gap:10px}
+#fleetTabs button{flex:1;padding-inline:6px}
+#fleetPanel .times{margin:0;gap:10px}
+#fleetPanel .times label{min-width:0;flex:1;color:var(--soft);font-size:14px}
+#fleetPanel select{display:block;color:var(--ink);padding:7px 8px}
+#fleetPanel .range{padding:0 0 10px;margin:0}
+#fleetPanel .range strong{font-size:clamp(16px,1.6vw,25px);margin-top:2px}
+#fleetDistance,#switchPhase{color:var(--mint)}
+#switchStatus,#fleetPower,#controlStats{display:grid;gap:7px;min-width:0;overflow-wrap:anywhere}
+#fleetPanel small,#peakWheel{display:block;white-space:normal;max-width:100%}
+#fleetPanel #peakWheel{font-size:13px;text-align:left}
+#switchJump{padding:6px 10px;font-size:14px}
+#burnLog,#switchMetrics{font-size:14px}
+#fleetPanel #fleetPlot{flex:none;height:clamp(82px,12vh,155px)}
+#controlStats small{margin:0}
+#fleetDialog{width:min(820px,96vw);padding:0}
+#fleetForm{padding:0 18px 16px}
+#fleetForm>.bar:first-child{position:sticky;top:0;z-index:2;margin:0 0 12px;padding:12px 0;background:var(--card);border-bottom:1px solid var(--line)}
+#fleetForm #fleetJump{width:auto;margin-left:auto}
+#fleetForm h3{font-size:16px;color:var(--mint);border-top:1px solid var(--line);margin:12px 0 4px;padding-top:12px;flex:1 1 100%}
+#fleetForm :is(section,input,select,#fleetList,#arrayBox){scroll-margin-top:78px}
+#fleetForm .times{align-items:flex-end}
+#fleetForm .times label{flex:1 1 29%}
+#fleetForm .times label:has(select){flex-basis:45%}
+#fleetForm details>summary{cursor:pointer;color:var(--mint);margin-top:10px}
+#fleetForm #legList:empty{margin:0}
+#fleetForm small{display:block;margin-block:6px;flex:1 1 100%}
+#fleetForm #fleetRun{width:100%}
+@media(min-width:961px){
+ #console{align-items:start;grid-template-columns:minmax(0,1.8fr) minmax(385px,1fr)}
+ #console>article{position:sticky;top:10px;height:clamp(530px,calc(100dvh - 184px),1050px)}
+ #stage{min-height:0}
+ #console>aside{max-height:clamp(530px,calc(100dvh - 184px),1050px);overflow:auto;scrollbar-width:thin;scrollbar-color:#41637a transparent}
+ #fleetPanel>*{flex-shrink:0}
+}
+@media(max-width:960px){
+ .title{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin:12px 0}
+ .title .actions{position:static;display:flex;gap:6px;flex-wrap:nowrap}
+ .title .actions button{flex:1;min-width:0;padding-inline:4px}
+ #fleetPanel .range strong{font-size:18px}
+}
+@media(max-width:600px){
+ #fleetForm{padding-inline:10px}
+ #fleetForm .times label{flex-basis:42%}
+ #fleetForm .times label:has(select){flex-basis:100%}
+ #fleetForm #fleetJump{font-size:13px}
+ #fleetForm .times label:has(#arrayHinge){flex-basis:42%}
+ #fleetForm #fleetJump{max-width:40%}
+ #fleetForm>.bar:first-child{gap:4px}
+ #fleetPanel .times{flex-wrap:nowrap}
+ #fleetPanel .range strong{font-size:16px}
+ .transport .controls{flex-wrap:wrap}
+ .tools button{min-height:36px;min-width:36px}
+}
+
+/* Keep the title and actions outside the scrolling field area. */
+:is(#fleetDialog,#config){padding:0;overflow:hidden;max-height:94dvh}
+:is(#fleetDialog,#config)>form{display:flex;flex-direction:column;max-height:94dvh;min-width:0;padding:0 16px 12px}
+:is(#fleetDialog,#config)>form>*{flex:none}
+:is(#fleetDialog,#config)>form>.formBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 6px 14px;scroll-padding-block:12px;scrollbar-width:thin;scrollbar-color:#41637a transparent}
+:is(#fleetDialog,#config) .formBody :is(input,select,button,section,label,.row,#fleetList){scroll-margin-block:5px}
+:is(#fleetDialog,#config) .formBody summary{color:var(--mint);cursor:pointer;padding:10px 0;margin:0;overflow-wrap:anywhere}
+:is(#fleetDialog,#config) .formBody button{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+:is(#fleetDialog,#config) .formBody :is(input,select,label,fieldset){max-width:100%;min-width:0}
+:is(#fleetDialog,#config) .formBody fieldset{margin-inline:0}
+:is(#fleetDialog,#config) [role=alert]{max-height:12dvh;overflow:auto;margin:5px 0;overflow-wrap:anywhere}
+:is(#fleetDialog,#config) [role=alert]:empty{margin:0}
+@media(max-width:600px){
+ :is(#fleetDialog,#config)>form{padding:0 9px 9px}
+ :is(#fleetDialog,#config)>form>.formBody{padding-inline:4px}
+}
+@media(max-height:510px){
+ :is(#fleetDialog,#config)>form{padding-bottom:4px}
+ :is(#fleetDialog,#config)>form>.formBody{padding-block:4px}
+}
+
+#fleetForm>.bar:first-child,#design>.bar:first-child{position:static;padding:10px 0;margin:0;border-bottom:1px solid var(--line)}
+#config{width:min(760px,96vw)}
+#design .formBody details,#fleetForm .formBody details{border-block-start:1px solid var(--line);margin:8px 0;padding:0}
+#fleetForm .formBody summary,#design .formBody summary{margin:0;padding:10px 0}
+#fleetForm #fleetList details{margin:0}
+#fleetForm #fleetList summary{color:var(--ink)}
+#fleetForm #arrayGroup:has(#arrayBox[hidden]),.radioGroup:has(#triRadioFields[hidden]),.timingGroup:has(#timing[hidden]),.wheelGroup:has(#wheelConfig[hidden]),.scatterGroup:has(#triScatterRow[hidden]){display:none}
+#design .times{align-items:end}
+#design .times label:has(select){flex-basis:200px}
+#design .formBody fieldset{padding-inline:5px}
+#design #presets{flex-wrap:wrap}
+#design #presets button{flex:1 1 90px}
+#design #submit,#fleetForm #fleetRun{margin-top:6px}
+@media(max-width:600px){
+ #design .times label:has(select){flex-basis:100%}
+ #design #fields,#design #busFields{grid-template-columns:1.2fr 1fr 1fr}
+ #design .formBody label{overflow-wrap:anywhere}
+ #design #presets button{flex:1 1 75px}
+ #config #design #triangleSettings{padding:0}
+}
+
+#linkParams{flex:1 0 100%;min-width:0}#linkRead{color:var(--mint)}
+
+/* Group the selected baseline separately from formation-wide telemetry. */
+#deviation{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+#deviation strong{white-space:nowrap;font-size:14px}
+#deviation.unsafe output,#deviation.unsafe+#shapeFacts strong{color:var(--gold)}
+#shapeFacts{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:6px;color:var(--soft);font-size:13px}
+#shapeFacts strong{display:block;font-size:14px;color:var(--ink);font-weight:600}
+#shapeFacts div:last-child{text-align:right}
+#shapeFacts div:nth-child(2){text-align:center}
+#fleetPanel #fleetFuel,#fleetPanel #timingInfo{line-height:1.55}
+#agentReplay{border-block:1px solid var(--line);padding:8px 0}
+#agentReplay summary{color:var(--mint);font-size:14px}
+#agentReplay[open]{display:grid;gap:8px}
+#agentDetail{color:var(--ink)}
+#fleetPanel #agentMetrics:empty{display:none}
+#fleetPanel #agentUsage{font-size:12px}
+#archives[open]{display:flex;flex-direction:column;gap:12px;overflow:hidden;width:min(680px,96vw)}
+#archives .archiveTools{display:flex;align-items:center;gap:12px}
+#runQuery{flex:1;min-width:0;width:100%}
+#runCount{flex:none;font-size:13px;color:var(--soft)}
+#runs{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#41637a transparent}
+#runs button{margin:0 0 6px;background:transparent;border:1px solid transparent;border-bottom-color:var(--line);padding:12px;line-height:1.5}
+#runs button:hover,#runs button:focus-visible{background:#1b3547;border-color:#487588}
+#runs button[aria-current]{border-color:var(--mint);background:#153639}
+#runs button[aria-current]:before{content:'当前回放';font-size:12px;color:var(--mint);margin-right:10px}
+#runs small{margin-top:4px}
+#archives #more{flex:none}
+#naturalBox>summary{font-weight:600}
+#naturalBox[open]{padding-bottom:12px}
+#fleetForm .bar:has(#fleetResize){align-items:end;flex-wrap:nowrap}
+#fleetForm .bar:has(#fleetResize) label{flex:1;margin:0}
+#fleetForm #fleetResize{flex:none;margin:0}
+#summary,#runs button{text-wrap:pretty}
+
+#summary{line-height:1.45}
+#history{color:var(--mint)}
+@media(min-width:961px){
+ #console>aside{height:clamp(530px,calc(100dvh - 184px),1050px)}
+ #fleetPanel #fleetPlot{flex:1 0 92px;max-height:235px}
+}
+@media(max-width:600px){
+ #shapeFacts,#agentReplay summary{font-size:12px}
+ #shapeFacts strong{font-size:13px}
+ #summary{font-size:13px}
+ #stage{min-height:clamp(288px,86vw,380px)}
+ #archives .archiveTools{gap:6px}
+ #runQuery{font-size:13px;padding-inline:8px}
+ #runs button{padding:9px}
+ #fleetForm #fleetJump{max-width:38%}
+ .title .actions button{font-size:13px}
+ .title .actions #create{flex:1.32}
+}
+
+#fleetForm:not(:has(#naturalBox[open])) #naturalRun,
+#fleetForm:has(#naturalBox[open]) :is(#fleetRun,#fleetWarning),
+#fleetForm #naturalBox[open] ~ *{display:none}
+#fleetForm #naturalRun{margin-top:6px}

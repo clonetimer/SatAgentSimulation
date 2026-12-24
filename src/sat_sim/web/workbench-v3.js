@@ -46,13 +46,25 @@ function error(e){
   $('error').hidden=!e;
   $('error').textContent=e?.message||'';
 }
+const parameterGroups=new Map();
 for(const [key,label,min,max] of fields){
+  const group=['altitude_km','inclination_deg','spacecraft_mass_kg','propellant_kg','initial_pointing_error_deg'].includes(key)?'轨道与整星初态':
+    ['soc_percent','battery_capacity_wh','solar_efficiency'].includes(key)?'电源':
+    ['temperature_c','payload_specific_heat_j_kg_k','solar_panel_structure_conductance_w_k','battery_heater_power_w'].includes(key)?'热控':'姿控与反作用轮';
+  if(!parameterGroups.has(group)){
+    const block=document.createElement('details');
+    block.innerHTML='<summary>'+group+'</summary>';
+    block.append($('params').firstElementChild.cloneNode(true));
+    parameterGroups.set(group,block);
+    $('params').append(block);
+  }
   const row=document.createElement('div');
   row.className='row';
   row.innerHTML='<span>'+label+'</span>'+domains.map((side,i)=>
     '<input name="'+side+'.'+key+'" type="number" required step="any" aria-label="'+(i?'仿真域':'物理域')+label+'" min="'+min+'" max="'+max+'">').join('');
-  $('params').append(row);
+  parameterGroups.get(group).append(row);
 }
+$('params').firstElementChild.replaceWith(Object.assign(document.createElement('h3'),{textContent:'双域初态与参数'}));
 let recordings=[];
 const recording=()=>recordings.find(r=>r.id===input('source').value);
 const streaming=()=>input('source').value==='stream';
@@ -136,6 +148,7 @@ function hints(){
   }
   $('measurementMode').hidden=!wheelRamp()||fileMode();
   input('start_s').closest('.grid').hidden=fileMode();
+  $('rampValues').hidden=fileMode();
   const noisy=wheelRamp()&&input('sensorMode').value==='noisy';
   $('mcRun').hidden=$('studyRun').hidden=!noisy||$('inputs').disabled;
   $('sensorSettings').disabled=$('sensorSettings').hidden=!noisy;
@@ -530,7 +543,10 @@ function configure(existing=false){
   $('save').hidden=existing;$('clone').hidden=!existing;
   $('formError').textContent='';
   sourceChanged();
+  for(const section of $('inputs').querySelectorAll('details'))section.open=false;
   hints();editor.showModal();
+  editor.querySelector('.formBody').scrollTop=0;
+  $('findParam').value='';findField();editor.scrollTop=0;
 }
 $('clone').onclick=()=>{
   $('inputs').disabled=false;$('save').hidden=false;$('clone').hidden=true;
@@ -538,6 +554,32 @@ $('clone').onclick=()=>{
 };
 $('create').onclick=()=>configure();
 $('inspect').onclick=()=>configure(true);
+form.addEventListener('invalid',e=>{
+ for(let p=e.target.parentElement;p!==form;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+},true);
+let matchIndex=0;
+function findField(next=false){
+ const term=$('findParam').value.trim().toLowerCase();
+ const items=term?[...$('inputs').querySelectorAll('label,.row')].filter(el=>{
+   if(el.closest('[hidden]')||!el.querySelector('input,select'))return false;
+   const name=el.matches('.row')?el.firstElementChild.textContent:
+     [...el.childNodes].filter(n=>n.nodeType===3||n.nodeName==='SPAN').map(n=>n.textContent).join('');
+   const aliases=name.replace('初温','初始温度').replace('荷电状态','电量').replace('太阳电池阵','太阳阵');
+   return [name,aliases].some(s=>s.toLowerCase().includes(term));
+ }):[];
+ editor.querySelector('.found')?.classList.remove('found');
+ matchIndex=next&&items.length?(matchIndex+1)%items.length:0;
+ $('fieldMatchCount').textContent=!term?'':items.length?(matchIndex+1)+' / '+items.length:'未找到';
+ $('findNext').disabled=items.length<2;
+ const hit=items[matchIndex];
+ if(!hit)return;
+ for(let p=hit.parentElement;p&&p!==editor;p=p.parentElement)if(p.matches('details'))p.open=true;
+ hit.classList.add('found');
+ hit.scrollIntoView({block:'center'});
+}
+$('findNext').onclick=()=>findField(true);
+$('findParam').oninput=()=>findField();
+$('findParam').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findField(true)}};
 $('close').onclick=()=>editor.close();
 form.onsubmit=async e=>{
   e.preventDefault();
@@ -1039,3 +1081,35 @@ async function renderStudy(group){
 }
 $('studyResult').onclick=e=>{if(e.target.hash){e.preventDefault();select(e.target.hash.slice(1))}};
 list(location.hash.slice(1)).catch(error);
+
+const activeSections=new Set();
+const trackSection=new IntersectionObserver(entries=>{
+ for(const e of entries){
+   if(e.isIntersecting)activeSections.add(e.target.id);else activeSections.delete(e.target.id);
+ }
+ const active=[...$('twinJump').children].find(b=>activeSections.has(b.dataset.to));
+ for(const b of $('twinJump').children){
+   if(b===active)b.setAttribute('aria-current','location');else b.removeAttribute('aria-current');
+ }
+},{rootMargin:'-110px 0px -25% 0px'});
+for(const button of $('twinJump').children){
+ const target=$(button.dataset.to);
+ trackSection.observe(target);
+ const sync=()=>button.hidden=target.hidden;
+ new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:['hidden']});
+ sync();
+ button.onclick=()=>target.scrollIntoView({block:'start'});
+}
+document.getElementById('focusPair').onclick=({currentTarget:button})=>{
+ const focus=button.getAttribute('aria-pressed')!=='true';
+ button.setAttribute('aria-pressed',String(focus));
+ button.textContent=focus?'退出专注':'专注对照';
+ if(focus)$('pairStage').scrollIntoView({block:'start'});
+ else $('sessionLine').scrollIntoView({block:'start'});
+};
+
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&!document.querySelector('dialog[open]')&&$('focusPair').getAttribute('aria-pressed')==='true'){
+   $('focusPair').click();
+ }
+});
