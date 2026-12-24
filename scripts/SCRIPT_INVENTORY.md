@@ -6,6 +6,35 @@
 
 | 脚本 | 类别 | 状态 | 处理结论 |
 |---|---|---|---|
+| `audit_v4_geometry.py` | V4 编队 | active | 用途：Audit the D/E geometry replays independently of the controller. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_v4_natural.py` | V4 编队 | active | 用途：Independent checks of the V4 natural flight archive, in SI units. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_v4_pulses.py` | V4 编队 | active | 用途：Inspect V4 six-nozzle telemetry from a read-only formation archive. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_v4_r0.py` | V4 编队 | active | 用途：Re-solve V4 E guidance from archived observations without changing flight code. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_v4_r1.py` | V4 编队 | active | 用途：Replay individual E decisions against the R0 archive, not a continuous run. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `check_v4_rl1.py` | V4 编队 | active | 用途：Verify V4 precision-follow browser trial logs against raw SQLite streams. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `check_v4_rl2.py` | V4 编队 | active | 用途：Check sealed RL2, RL3 and MAPPO archives. Arguments: V4 radio directory, browser run list. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_braking.py` | V4 编队 | active | 用途：Read-only check of V4 attitude runs. Pass DB and run IDs from 8024. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_day.py` | V4 编队 | active | 用途：Usage: audit_day.py DB CSV RUN_ID [OTHER_RUN_ID ...]. Read-only frame checks. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_mean.py` | V4 编队 | active | 用途：Check P1 archives. Pass SQLite path and two run IDs (meanOEFeedback, V4). 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_pairs.py` | V4 编队 | active | 用途：Audit the V4 paired test from 8024, using the unmodified 500/501 km setup. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_reconfig.py` | V4 编队 | active | 用途：Read-only V4 reconstruction check. Usage: audit_reconfig.py DB RUN_ID [CLOSED_ID]. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_triangle.py` | V4 编队 | active | 用途：Read-only independent baseline reconstruction. Usage: audit_triangle.py DB RUN_ID. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_tutorial.py` | V4 编队 | active | 用途：Replay the four P0 archives. Arguments: SQLite path and optional official .npz directory. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `check_reference.py` | V4 编队 | active | 用途：Independent seven-day J2 reference check at hourly boundaries. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `compare_joint.py` | V4 编队 | active | 用途：Compare historical excursions from two seven-day triangle runs. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `pulse_peaks.py` | V4 编队 | active | 用途：pulse peaks 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `radio_ablation.py` | V4 编队 | active | 用途：Summarize four matched audit_day runs per outage (o, p, g, b). 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `radio_guard_report.py` | V4 编队 | active | 用途：Compare matched seven-day outages using independently audited telemetry. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `radio_limits.py` | V4 编队 | active | 用途：Aggregate audit_day outputs for isolated radio sweeps around trial 22. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `radio_report.py` | V4 编队 | active | 用途：Summarize audit_day.py reports named 00..29, with .meta and .ok sidecars. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `reference_tutorial.py` | V4 编队 | active | 用途：Run with a local trusted AVSLab/basilisk v2.11.0 examples/BskSim path; plotting disabled. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `stress_report.py` | V4 编队 | active | 用途：stress report 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `run_v4_lifetime.py` | V4 编队 | active | 用途：run v4 lifetime 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
+| `run_v4_link.py` | V4 编队 | active | 用途：V4 MAPPO continuation + eval. Args: initial archive, new manifest. Append D and E lifetime model IDs for a separate RL3 baseline batch. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
+| `run_v4_mappo.py` | V4 编队 | active | 用途：Exercise MAPPO from V4. Pass an initial archive and a new output manifest. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
+| `run_v4_rl1_browser.py` | V4 编队 | active | 用途：Create 25 local V4 archives. Pass an existing small V4 archive ID and a fresh manifest path. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
+| `run_v4_rl2_browser.py` | V4 编队 | active | 用途：run v4 rl2 browser 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
+| `run_v4_rl3_browser.py` | V4 编队 | active | 用途：Usage: python scripts/run_v4_rl3_browser.py INITIAL_ARCHIVE NEW_MANIFEST. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。 |
 | `build.py` | Windows 简版工作台产品化 | active | 用途：构建 Windows x64 EXE 便携运行包与匹配源码包；参数：--version、--output；输出：运行包 ZIP、源码 ZIP 和 SHA256SUMS.txt，要求 CPython 3.12 与锁定依赖环境。 |
 | `serve.py` | Windows 简版工作台产品化 | active | 用途：启动本机或指定私人 Wi-Fi 的简版工作台服务；参数：--port、--data-dir、--no-browser、--lan；输出：本机 URL、可选局域网 URL/一次性口令及运行数据目录。 |
 | `read_windows_workbench_config.ps1` | 工作台配置和仿真核对 | active | 用途：解析 Windows 工作台的服务启动配置；参数：Root、HostName、Port；输出：运行目录、制品目录和交互服务开关。 |

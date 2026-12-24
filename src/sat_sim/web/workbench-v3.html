@@ -7,32 +7,33 @@
 <script src="telemetry-twin.js"></script><script src="telemetry-twin-view.js"></script>
 <script type="module" src="workbench-v3.js"></script></head>
 <body>
-<header><strong>◉　卫星数字孪生工作台</strong><a href="workbench-v2.html#model">仿真工作台 ↗</a></header>
+<header><strong><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-35 18 18)" stroke="currentColor" fill="none" stroke-width="1.6"><ellipse cx="18" cy="18" rx="17" ry="8"/><circle cx="18" cy="18" r="11"/><circle cx="31" cy="13" r="3" fill="#85e5d0"/></g></svg>卫星仿真工作台</strong><nav><a href="workbench-v2.html#model">单星仿真</a><a aria-current="page" href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a href="workbench-v5.html">强化学习</a></nav></header>
 <main>
-<div class="toolbar"><select id="tasks" aria-label="孪生任务与归档"></select>
+<div class="toolbar" id="taskLine"><select id="tasks" aria-label="孪生任务与归档"></select>
 <button id="inspect">任务配置</button><button id="create" class="primary">新建孪生任务</button></div>
 <p id="studyProgress" role="status" hidden></p>
 <details id="study" class="panel" hidden><summary>多种子统计 · 查看归档</summary><div id="studyResult"></div></details>
 <p id="error" role="alert" hidden></p>
 <section id="empty" hidden><h1>建立第一组虚实对照</h1><p>分别设置模拟物理星和仿真星，按同一时钟对照姿态、轨道与遥测。</p></section>
 <section id="monitor" hidden>
-<div class="toolbar"><h1 id="title"></h1><span id="state"></span><output id="time"></output>
+<div class="toolbar" id="sessionLine"><h1 id="title"></h1><span id="state"></span><output id="time"></output>
 <div id="buttons"><button data-act="start">启动</button><button data-act="pause">暂停</button><button data-act="resume">继续</button><button data-act="step">单步</button><button data-act="stop">结束并归档</button></div></div>
 <details id="ingress" class="panel" hidden><summary id="streamStatus"></summary>
 <p>启动后向以下地址发送 HTTP POST，或由本机程序使用 WebSocket 连接同一路径。序号从 0 开始，重连时从待收序号续传。</p>
 <input id="pushUrl" aria-label="遥测接收地址" readonly style="width:100%">
 <a id="rawStream" target="_blank">查看源数据包（前 500 条）</a></details>
-<div class="panel">
+<div class="panel" id="pairStage">
 <div class="toolbar"><div class="tabs"><button data-view="attitude" aria-pressed="true">姿态</button><button data-view="orbit" aria-pressed="false">轨道</button></div>
 <div class="tabs mobile"><button data-domain="physical" aria-pressed="true">物理域</button><button data-domain="simulation" aria-pressed="false">仿真域</button></div>
-<button id="reset">重置视角</button></div>
+<button id="reset">重置视角</button><button id="focusPair" aria-pressed="false">专注对照</button></div>
 <div class="views" data-domain="physical">
 <article id="physical"><h2>物理域 <small></small></h2><div class="space"></div><output></output></article>
 <article id="simulation"><h2>仿真域 <small>名义模型</small></h2><div class="space"></div><output></output></article>
 </div>
 <div class="delta"><span>姿态角差 <b id="angle">—</b></span><span>位置差 <b id="distance">—</b></span><span id="sequence">等待原始帧</span></div>
 </div>
-<div id="replay" class="toolbar" hidden><button id="prev" aria-label="上一帧">‹</button><button id="play">播放</button><button id="next" aria-label="下一帧">›</button><input id="cursor" type="range" aria-label="回放游标" min="0" step="1" value="0"></div>
+<div id="twinDock"><div id="replay" class="toolbar" hidden><button id="prev" aria-label="上一帧">‹</button><button id="play">播放</button><button id="next" aria-label="下一帧">›</button><input id="cursor" type="range" aria-label="回放游标" min="0" step="1" value="0"></div>
+<div id="twinJump" aria-label="工作区导航"><button data-to="pairStage">双域对照</button><button data-to="analysisHost">状态与预测</button><button data-to="fit">在线辨识</button><button data-to="chart">遥测曲线</button></div></div>
 <section id="analysisHost" class="panel" hidden>
 <p id="eventStatus" hidden></p><p id="planStatus" hidden></p>
 <div class="tabs"><button data-tab="aligned">状态核对</button><button data-tab="plan">预测与指令预演</button><button data-tab="health">健康趋势</button><small id="healthCount"></small></div>
@@ -101,7 +102,8 @@
 </main>
 <dialog id="editor"><form id="config">
 <div class="toolbar"><h2>孪生任务配置</h2><button id="close" type="button">关闭</button></div>
-<fieldset id="inputs"><div class="grid">
+<div id="findBar"><input type="search" id="findParam" placeholder="查找参数，如温度、轨道" aria-label="查找配置参数"><output id="fieldMatchCount" aria-live="polite"></output><button type="button" id="findNext">下一项</button></div>
+<div class="formBody"><fieldset id="inputs"><div class="grid">
 <label>任务名称<input name="name" required maxlength="64" value="整星虚实对照"></label>
 <label>推进与变轨<select id="transferMode"><option value="off">沿用装机，不点火</option><option value="pair">双脉冲变轨示例</option></select></label>
 <label id="retryConfig" hidden>变轨中断后<select id="retryPolicy"><option value="stop">终止变轨</option><option value="continue">满足条件后重新规划</option><option value="delay">满足条件后延迟 5 秒重新规划</option></select></label>
@@ -112,41 +114,41 @@
 <label>运行方式<select id="multiPass"><option value="normal">标准同步</option><option value="multi">双站多轨加速</option></select></label>
 <label>下传队列<select id="queueMode"><option value="single">默认存储</option><option value="dual">双队列轮询 · 每包 200 kbit</option><option value="ack">双队列确认重传 · 预存各 2 Mbit</option><option value="radio">双站自适应下传 · 双队列确认重传</option></select></label></div>
 <p id="multiHint" hidden>两域采用 0.5 秒积分与采样。默认 500 km、35°，两圈约 11354 秒。两站按接收窗口轮值，实际接入受过境条件约束。使用模拟物理星并关闭校准。</p>
-<details id="payloadEvents"><summary>故障注入与退化 · 载荷观测</summary>
+<details class="faultGroups"><summary>故障注入与退化</summary><details id="payloadEvents"><summary>载荷观测</summary>
 <p>双域同步，按每秒 4 帧、每帧 625 kbit 采集。生成率下降减少每帧数据量，测量偏差作用于离轴角读数。生成率按最近 0.5 秒统计，停机时保留最近有效帧的读数。持续时间留空则保持到结束。</p>
 <button type="button" id="payloadExample">填入载荷故障与观测恢复示例</button>
 <p>示例替换时间线和定时指令。1 秒观测，15 秒待机，18 秒恢复，28 秒结束观测。</p>
 <div id="payloadRows"></div></details>
-<details id="propEvents"><summary>故障注入与退化 · 推进与变轨</summary>
+<details id="propEvents"><summary>推进与变轨</summary>
 <p>双域双脉冲变轨，两台推力器同步受影响。持续时间留空则保持到结束。泄漏只扣减贮箱余量，不产生推力。示例将初始推进剂设为 1 kg、指向误差设为 0.2°。</p>
 <button type="button" id="propExample">填入双脉冲推进故障示例</button>
 <div id="propRows"></div></details>
-<details id="commEvents"><summary>故障注入与退化 · 通信与数据管理</summary>
+<details id="commEvents"><summary>通信与数据管理</summary>
 <p>双域同步，使用双站自适应下传与按需重建。持续时间留空则保持到结束。分区禁读阻止新包取数，已发包继续等待确认。</p>
 <button type="button" id="commExample">填入发射机退化、断链与分区禁读示例</button>
 <div id="commRows"></div></details>
-<details id="thermalEvents"><summary>故障注入与退化 · 热控</summary>
+<details id="thermalEvents"><summary>热控</summary>
 <p>双域同步，持续时间留空则保持到结束。测点偏差只影响蓄电池控温。示例将双域电池初温设为 7 °C，加热功率设为 65 W。</p>
 <button type="button" id="thermalExample">填入热控故障与退化示例</button>
 <div id="thermalRows"></div></details>
-<details id="epsEvents"><summary>故障注入与退化 · 电源</summary>
+<details id="epsEvents"><summary>电源</summary>
 <p>两域同步注入，需逐轮持续辨识、标准步长和按需重建。持续时间留空则保持到结束。变化时间填 0 表示立即生效。</p>
 <button type="button" id="epsExample">填入电源退化与支路跳闸示例</button>
 <p>容量衰减会改变荷电状态的计算分母。启用内阻增长时，按 28 V 母线、初始内阻 80 mΩ 估算损耗。支路解除跳闸后，需满足供电请求与电量条件才开始恢复计时。</p>
 <div id="epsRows"></div></details>
-<details id="sensorEvents"><summary>故障注入与退化 · 姿态传感器</summary>
+<details id="sensorEvents"><summary>姿态传感器</summary>
 <p>两域同步注入，使用标准步长、逐轮持续辨识与按需重建。持续时间留空则保持到结束。掉测期间输出无效，解除后以实际测量为准。</p>
 <button type="button" id="sensorExample">填入星敏感器与陀螺示例</button>
 <button type="button" id="vectorExample">填入太阳敏感器与磁强计示例</button>
 <p>示例会替换本组设置。太阳敏感器的偏置作用于星体 X 方向。掉测期间偏置继续增长，信号恢复后按当前偏置输出，到期撤除。</p>
 <div id="sensorRows"></div>
 </details>
-<details id="wheelEvents"><summary>故障注入与退化 · 反作用轮</summary>
+<details id="wheelEvents"><summary>反作用轮</summary>
 <p>两域同步注入，使用标准步长、逐轮持续辨识与按需重建。持续时间留空表示保持到结束。摩擦增长至峰值后保持，到期撤除附加阻力。</p>
 <button type="button" id="eventExample">填入三轮故障与退化示例</button>
 <div id="eventRows"></div>
 </details>
-<details id="missionPlan"><summary>任务时间线与定时遥控</summary>
+</details><details id="missionPlan"><summary>任务时间线与定时遥控</summary>
 <p>两域同步执行，按仿真秒编排。同一时刻先执行遥控。暂停只冻结时间线，恢复后剩余任务顺延。使用逐轮持续辨识与按需重建。</p>
 <button type="button" id="planExample">填入暂停与恢复示例</button>
 <h4>任务时间线</h4><div id="timeline"></div><button type="button" id="addStep">添加任务</button>
@@ -166,7 +168,7 @@
 <fieldset hidden disabled id="ramp">
 <label>校准策略<select name="tracking"><option value="off">不校准</option><option value="once">单次校准</option><option value="continuous" selected>持续校准</option></select></label>
 <label id="measurementMode">测量条件<select name="sensorMode"><option value="ideal">理想遥测</option><option value="noisy">含噪遥测 · 偏置与延迟</option></select></label>
-<fieldset id="sensorSettings" hidden disabled>
+<fieldset id="sensorSettings" hidden disabled><details><summary>测量噪声与区间校准</summary>
 <p>采样抖动从 0 至最大提前量按 0.1 秒随机取值。偏置按初值的百分比线性变化。多种子对照从当前种子起连续取 3 个，依次加速运行 9 个任务，请保持页面打开。蒙特卡洛仅用持续校准，从当前种子起取 30 个作验证，默认先用其后的 30 个独立种子校准区间，共运行 60 次。沿用归档系数时只运行 30 次，验证种子须与原批次错开。</p>
 <label>逐轮持续辨识<select id="wheelMethod"><option value="adaptive">自适应过程噪声与变化点检测</option><option value="fixed">固定过程噪声（基准）</option></select></label>
 <label>蒙特卡洛区间校准<select id="mcReference"></select></label>
@@ -183,8 +185,8 @@
 <label>摩擦力矩偏置（μN·m）<input name="drag_bias_unm" required type="number" min="-1000" max="1000" step="any" value="2"></label>
 <label>姿态噪声标准差（°）<input name="angle_std_deg" required type="number" min="0" max="1" step="any" value=".002"></label>
 <label>指向误差偏置（°）<input name="angle_bias_deg" required type="number" min="-2" max="2" step="any" value=".02"></label>
-</div></fieldset>
-<p id="rampHint">物理域参数从初值线性变化至终值。前 4 秒用于辨识和验证，持续校准每 0.5 秒根据最近 4 帧预测下一帧。请保持两域初态与光照条件一致。</p>
+</div></details></fieldset>
+<details id="rampValues"><summary>变化时段与参数终值</summary><p id="rampHint">物理域参数从初值线性变化至终值。前 4 秒用于辨识和验证，持续校准每 0.5 秒根据最近 4 帧预测下一帧。请保持两域初态与光照条件一致。</p>
 <div class="grid">
 <label>开始变化（s）<input type="number" name="start_s" required min="4" step="0.5" value="4"></label>
 <label>结束变化（s）<input type="number" name="end_s" required min="4.5" step="0.5" value="16"></label>
@@ -194,7 +196,7 @@
 <label>三轮共用黏性摩擦系数终值（N·m·s/rad）<input name="rw_viscous_friction_nms" type="number" required min="0" max="0.01" step="any" value="0.00014"></label>
 <label>姿控比例增益终值<input name="controller_k" type="number" required min="0.001" max="100" step="any" value="6"></label>
 <label>太阳阵至结构热导终值（W/K）<input name="conductance_w_k" type="number" required min="0" max="20" step="any" value="6"></label>
-</div><button id="powerExample" type="button">填入 20 秒退化示例</button>
+</div><button id="powerExample" type="button">填入 20 秒退化示例</button></details>
 </fieldset>
 <p id="heatHint">物理域通电加热满 3 个有效采样点后，按实耗辨识功率，更新仿真域并保留未校准基准。建议两域初温均设为 7 °C，功率分别设为 65 W 和 12 W。</p>
 <div id="fitHint" hidden><p>保持两域初态一致，仅改变待辨识参数。前 2 秒辨识，随后 3 帧验证，误差降低至少 50% 才从第 4 秒采用新模型。任务至少 5 秒。</p>
@@ -204,7 +206,7 @@
 <details><summary>曲线偏差估计</summary><div class="grid">
 <label>观测权重<select name="gain"><option value="0.15">15%</option><option value="0.35" selected>35%</option><option value="0.7">70%</option></select></label>
 <label>校正截止（s）<input name="cutoff" type="number" step="0.5" min="0" placeholder="持续校正"></label></div>
-<p>仅校正信号估计，不修改两域模型。截止后保留偏差估计，用后续观测验证。</p></details></fieldset>
+<p>仅校正信号估计，不修改两域模型。截止后保留偏差估计，用后续观测验证。</p></details></fieldset></div>
 <p id="formError" role="alert"></p>
 <div class="toolbar"><button type="button" id="clone">复制为新任务</button><button id="save" class="primary">保存任务</button><button id="mcRun" hidden>蒙特卡洛 · 30 个验证种子</button><button id="studyRun" hidden>三种策略 × 3 个种子</button></div>
 </form></dialog>

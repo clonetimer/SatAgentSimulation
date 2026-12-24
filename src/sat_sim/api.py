@@ -987,6 +987,14 @@ def create_app(
 
     app.include_router(create_transfer_router(artifact_root / "orbit_transfers"))
 
+    from .learning_api import learning_router
+
+    app.include_router(learning_router(artifact_root / "learning_v5"))
+
+    from .formation.api import formation_router
+
+    app.include_router(formation_router(artifact_root / "formation_v4"))
+
     auth_manager = AuthManager.from_env(mode=auth_mode, config_path=auth_config)
     audit_logger = AuditLogger(audit_log_path or os.getenv("SAT_SIM_AUDIT_LOG") or artifact_root / "audit" / "api_audit.jsonl")
     from .interactive import interactive_enabled
