@@ -1,3 +1,4 @@
+# 用途：Read-only independent baseline reconstruction. Usage: audit_triangle.py DB RUN_ID. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Read-only independent baseline reconstruction. Usage: audit_triangle.py DB RUN_ID."""
 
 from itertools import combinations

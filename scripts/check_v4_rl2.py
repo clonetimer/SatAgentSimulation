@@ -1,3 +1,4 @@
+# 用途：Check sealed RL2, RL3 and MAPPO archives. Arguments: V4 radio directory, browser run list. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Check sealed RL2, RL3 and MAPPO archives. Arguments: V4 radio directory, browser run list."""
 
 from concurrent.futures import ProcessPoolExecutor

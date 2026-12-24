@@ -1,3 +1,4 @@
+# 用途：Run with a local trusted AVSLab/basilisk v2.11.0 examples/BskSim path; plotting disabled. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Run with a local trusted AVSLab/basilisk v2.11.0 examples/BskSim path; plotting disabled."""
 
 import sys

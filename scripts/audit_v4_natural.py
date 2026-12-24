@@ -1,3 +1,4 @@
+# 用途：Independent checks of the V4 natural flight archive, in SI units. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Independent checks of the V4 natural flight archive, in SI units."""
 
 import argparse

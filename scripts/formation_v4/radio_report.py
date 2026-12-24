@@ -1,3 +1,4 @@
+# 用途：Summarize audit_day.py reports named 00..29, with .meta and .ok sidecars. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Summarize audit_day.py reports named 00..29, with .meta and .ok sidecars."""
 
 import csv

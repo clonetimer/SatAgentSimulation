@@ -1,3 +1,4 @@
+# 用途：Create 25 local V4 archives. Pass an existing small V4 archive ID and a fresh manifest path. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。
 """Create 25 local V4 archives. Pass an existing small V4 archive ID and a fresh manifest path."""
 
 import sys

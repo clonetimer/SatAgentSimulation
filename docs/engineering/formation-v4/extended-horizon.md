@@ -2,7 +2,7 @@
 
 8024 的硬约束基准归档 1ba024ba41ae49078b1014464562629b。先选长时域三例，再选全部 120 例。保持装机、种子、扰动与门限不变。预测窗口由 420 s 延长到 1500 s，每 60 s 评估。预计冲突时最早提前 540 s 执行，沿 Hill 自由漂移解搜索有限修正。未引入 J2、差分阻力或瞬时速度跳变。见 [Basilisk 对照](basilisk-examples.md)。
 
-每例 12000 s，间隔 2 s。逐帧使用 Basilisk rv2hill 交叉验证位置和速度，再按两星惯性位置与脉冲总冲量独立复算距离、偏差和推进剂。三例重复归档的三条流共 54009 条记录完全相同。运行 `python docs/engineering/formation-v4/audit_pairs.py .tmp/v4-p0/state/formation_v4/formation.sqlite3 --extended` 重查。第二次低电保护结束后，末段至少 60 s 持续在 1 m 以内计为恢复。
+每例 12000 s，间隔 2 s。逐帧使用 Basilisk rv2hill 交叉验证位置和速度，再按两星惯性位置与脉冲总冲量独立复算距离、偏差和推进剂。三例重复归档的三条流共 54009 条记录完全相同。运行 `python scripts/formation_v4/audit_pairs.py .tmp/v4-p0/state/formation_v4/formation.sqlite3 --extended` 重查。第二次低电保护结束后，末段至少 60 s 持续在 1 m 以内计为恢复。
 
 原策略 117/120 全达标，长时域 118/120。120 组均恢复。最小距离 11884.464 m，最低余量 0.2324 kg。109、111 超过 500 m。统计限于归档采样点及本组随机种子。早期大幅切换候选轨迹导致姿态饱和与失保持，已舍弃。
 

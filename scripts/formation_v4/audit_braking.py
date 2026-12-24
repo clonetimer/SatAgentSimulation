@@ -1,3 +1,4 @@
+# 用途：Read-only check of V4 attitude runs. Pass DB and run IDs from 8024. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Read-only check of V4 attitude runs. Pass DB and run IDs from 8024."""
 
 import json

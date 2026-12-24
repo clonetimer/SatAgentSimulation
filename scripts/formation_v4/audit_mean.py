@@ -1,3 +1,4 @@
+# 用途：Check P1 archives. Pass SQLite path and two run IDs (meanOEFeedback, V4). 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Check P1 archives. Pass SQLite path and two run IDs (meanOEFeedback, V4)."""
 
 import sys

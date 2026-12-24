@@ -1,3 +1,4 @@
+# 用途：Audit the V4 paired test from 8024, using the unmodified 500/501 km setup. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Audit the V4 paired test from 8024, using the unmodified 500/501 km setup."""
 
 import csv
@@ -299,7 +300,7 @@ if __name__ == "__main__":
     hard = stress or "--hard" in sys.argv
     proactive = hard or "--proactive" in sys.argv
     with (
-        Path(__file__)
+        (Path(__file__).resolve().parents[2]/"docs/engineering/formation-v4/audit_pairs.py")
         .with_name(
             "extended-120.csv"
             if extended

@@ -1,3 +1,4 @@
+# 用途：run v4 lifetime 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。
 import asyncio
 import time
 import sys

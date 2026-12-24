@@ -1,3 +1,4 @@
+# 用途：Read-only V4 reconstruction check. Usage: audit_reconfig.py DB RUN_ID [CLOSED_ID]. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Read-only V4 reconstruction check. Usage: audit_reconfig.py DB RUN_ID [CLOSED_ID]."""
 
 from pathlib import Path

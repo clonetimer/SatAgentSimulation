@@ -1,3 +1,4 @@
+# 用途：Usage: audit_day.py DB CSV RUN_ID [OTHER_RUN_ID ...]. Read-only frame checks. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Usage: audit_day.py DB CSV RUN_ID [OTHER_RUN_ID ...]. Read-only frame checks."""
 
 from collections import deque

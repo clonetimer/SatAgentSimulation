@@ -21,7 +21,7 @@
 
 连续量依次为最小、中位、P95、最大。近饱和按至少一台轮绝对轮速 ≥ 399.9 rad/s 统计。提前卸载时间为预测触发标志累计时长。
 
-[逐次 CSV](proactive-60.csv) · [归档核验脚本](audit_pairs.py)，传入 formation.sqlite3 路径和 --proactive。
+[逐次 CSV](proactive-60.csv) · [归档核验脚本](../../../scripts/formation_v4/audit_pairs.py)，传入 formation.sqlite3 路径和 --proactive。
 
 |组别与回放|恢复用时 s|最小间距 m|最大偏差 m|峰值 mN·m|余量 kg|提前卸载 s|近饱和 s|全程达标|
 |---|---:|---:|---:|---:|---:|---:|---:|---|

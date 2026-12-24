@@ -1,3 +1,4 @@
+# 用途：Summarize four matched audit_day runs per outage (o, p, g, b). 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Summarize four matched audit_day runs per outage (o, p, g, b)."""
 
 import csv

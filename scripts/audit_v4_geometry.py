@@ -1,3 +1,4 @@
+# 用途：Audit the D/E geometry replays independently of the controller. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Audit the D/E geometry replays independently of the controller."""
 
 import argparse

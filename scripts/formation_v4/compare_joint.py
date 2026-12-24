@@ -1,3 +1,4 @@
+# 用途：Compare historical excursions from two seven-day triangle runs. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Compare historical excursions from two seven-day triangle runs.
 
 Usage: compare_joint.py DB INDEPENDENT_ID COORDINATED_ID OUTPUT_CSV

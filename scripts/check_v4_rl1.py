@@ -1,3 +1,4 @@
+# 用途：Verify V4 precision-follow browser trial logs against raw SQLite streams. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Verify V4 precision-follow browser trial logs against raw SQLite streams.
 Run with the archive path and JSONL browser manifest. Requires enabled assertions.
 """

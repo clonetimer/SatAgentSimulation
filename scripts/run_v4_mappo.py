@@ -1,3 +1,4 @@
+# 用途：Exercise MAPPO from V4. Pass an initial archive and a new output manifest. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。
 """Exercise MAPPO from V4. Pass an initial archive and a new output manifest."""
 
 import asyncio

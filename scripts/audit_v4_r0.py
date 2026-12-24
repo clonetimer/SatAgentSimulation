@@ -1,3 +1,4 @@
+# 用途：Re-solve V4 E guidance from archived observations without changing flight code. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Re-solve V4 E guidance from archived observations without changing flight code."""
 
 import csv

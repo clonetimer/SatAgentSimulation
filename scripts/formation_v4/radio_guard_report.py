@@ -1,3 +1,4 @@
+# 用途：Compare matched seven-day outages using independently audited telemetry. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Compare matched seven-day outages using independently audited telemetry."""
 
 from pathlib import Path

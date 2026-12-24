@@ -1,3 +1,4 @@
+# 用途：V4 MAPPO continuation + eval. Args: initial archive, new manifest. Append D and E lifetime model IDs for a separate RL3 baseline batch. 参数：起始归档编号、清单路径及策略选项。输出：工作台运行记录和归档清单。
 """V4 MAPPO continuation + eval. Args: initial archive, new manifest. Append D and E lifetime model IDs for a separate RL3 baseline batch."""
 
 import asyncio

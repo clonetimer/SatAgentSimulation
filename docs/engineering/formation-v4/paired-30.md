@@ -39,7 +39,7 @@
 
 分别对两台阀门分段线性推力曲线的所有转折时刻重建合力矩。两策略的样本峰值分布一致，最小 124.276、中位 125.584、P95 127.112、最大 128.430 mN·m。降低步均力矩未消除短时单侧推力冲击。见 [峰值与发生时间](pulse-30.csv)。
 
-[逐组指标](paired-30.csv) · [归档复核脚本](audit_pairs.py) · [脉冲分析脚本](pulse_peaks.py)。两个脚本均以本机 formation.sqlite3 路径为参数。
+[逐组指标](paired-30.csv) · [归档复核脚本](../../../scripts/formation_v4/audit_pairs.py) · [脉冲分析脚本](../../../scripts/formation_v4/pulse_peaks.py)。两个脚本均以本机 formation.sqlite3 路径为参数。
 
 ## 原始帧回放
 

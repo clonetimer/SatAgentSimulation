@@ -1,3 +1,4 @@
+# 用途：pulse peaks 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 import csv
 import math
 import json

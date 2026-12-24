@@ -1,3 +1,4 @@
+# 用途：Replay the four P0 archives. Arguments: SQLite path and optional official .npz directory. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Replay the four P0 archives. Arguments: SQLite path and optional official .npz directory."""
 
 import sqlite3

@@ -1,3 +1,4 @@
+# 用途：Independent seven-day J2 reference check at hourly boundaries. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。
 """Independent seven-day J2 reference check at hourly boundaries.
 
 Usage: python check_reference.py DB RUN_ID

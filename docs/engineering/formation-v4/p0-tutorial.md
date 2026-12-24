@@ -22,8 +22,8 @@ V4 用现有速率环适配教程参考角速度和 MRP 姿态误差，保留 0.
 独立运行官方脚本时仅禁用绘图与 Unity，另加末端记录器。官方脚本自带的部分记录器有未写入消息警告，比较使用原生航天器输出和控制任务末端力矩。两个官方分支的位置、速度、MRP、角速度和力矩指令逐帧与独立脚本一致。回放链接和下列校验依赖本机归档。
 
 ```powershell
-.venv/Scripts/python.exe docs/engineering/formation-v4/reference_tutorial.py <本机官方源码的examples/BskSim目录> .tmp
-.venv/Scripts/python.exe docs/engineering/formation-v4/audit_tutorial.py .tmp/v4-p0/state/formation_v4/formation.sqlite3 .tmp
+.venv/Scripts/python.exe scripts/formation_v4/reference_tutorial.py <本机官方源码的examples/BskSim目录> .tmp
+.venv/Scripts/python.exe scripts/formation_v4/audit_tutorial.py .tmp/v4-p0/state/formation_v4/formation.sqlite3 .tmp
 ```
 
 [完整结果表](p0-results.csv)

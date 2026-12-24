@@ -1,6 +1,6 @@
 # V4 硬约束编队 · 分级扰动试验
 
-[基准归档](http://127.0.0.1:8024/assets/workbench-v4.html#1ba024ba41ae49078b1014464562629b) · [120 次逐项数据](stress-120.csv) · [原始帧复算](audit_pairs.py)（参数为 formation.sqlite3 路径及 --stress）
+[基准归档](http://127.0.0.1:8024/assets/workbench-v4.html#1ba024ba41ae49078b1014464562629b) · [120 次逐项数据](stress-120.csv) · [原始帧复算](../../../scripts/formation_v4/audit_pairs.py)（参数为 formation.sqlite3 路径及 --stress）
 
 主星 500 km，从星标称 501 km。每次 12000 秒，间隔 2 秒，共 6001 个时刻。固定基准首帧 RTN 目标，根种子 20270419 生成 120 个子序列，每次独立派生导航、推力器种子。控制器、设备标称值及门限保持不变。
 

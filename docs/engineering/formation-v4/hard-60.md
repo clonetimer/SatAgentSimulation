@@ -15,7 +15,7 @@
 |合计旧|942.723|11851.290|60/60|725|0.15873|0.19270|46/60|
 |合计新|420.672|11881.037|60/60|524|0.19059|0.21140|60/60|
 
-[逐组数据](hard-60.csv) · [归档复算](audit_pairs.py)，传入 formation.sqlite3 路径和 --hard。旧版复算参数为 --proactive。
+[逐组数据](hard-60.csv) · [归档复算](../../../scripts/formation_v4/audit_pairs.py)，传入 formation.sqlite3 路径和 --hard。旧版复算参数为 --proactive。
 
 下表按旧版 → 新版排列。点击旧、新可在 8024 查看对应归档。
 
