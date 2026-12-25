@@ -1,8 +1,8 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>卫星强化学习 · V5</title>
+<title>单星强化学习 · V5</title>
 <link rel="stylesheet" href="workbench-v4.css">
 <link rel="stylesheet" href="workbench-v5.css">
 <script type="module" src="workbench-v5.js"></script>
@@ -12,27 +12,91 @@
 <a href="workbench-v2.html">单星仿真</a><a href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a aria-current="page" href="workbench-v5.html">强化学习</a>
 </nav></header>
 <main>
-<section class="title"><div><h1>对地指向与充电</h1><span>BSK-RL · 每 60 秒决策一次</span></div></section>
+<section class="title"><div><h1>单星强化学习</h1><span id="cadence">BSK-RL · 每 60 秒决策一次</span></div>
+<label id="library" hidden>评估归档<select id="history"></select></label></section>
 <form id="setup">
-<label>训练轮数<select id="episodes"><option>4</option><option>12</option><option>30</option></select></label>
-<label>每轮时长<select id="steps"><option value="10">10 分钟</option><option value="30">30 分钟</option><option value="60">1 小时</option></select></label>
-<label>评估种子<input id="seed" value="42" type="number" required min="0" max="1000000"></label>
+<label>新训练任务<select id="task"><option value="dynamic">P4 · 动态观测与下传</option><option value="ppo">P3 · PPO 自主观测与下传</option><option value="joint">P2 · 姿态机动与观测调度</option><option value="targets">多目标观测调度</option><option value="survey">对地观测与数传调度</option><option value="pointing">对地指向与充电</option></select></label>
+<label>训练轮数<select id="episodes"><option>4</option><option selected>12</option><option>30</option><option>300</option><option>1000</option></select></label>
+<label>每轮时长<select id="steps"><option value="10">10 分钟</option><option value="30" selected>30 分钟</option><option value="60">1 小时</option></select></label>
+<label>起始种子<input id="seed" value="42" type="number" required min="0" max="1000000"></label>
 <button class="primary" id="train" disabled>训练并评估 10 组</button>
 </form>
-<p id="status" role="status"></p>
+<div class="bar feedback"><p id="hint"></p><p id="status" role="status"></p></div>
 <section id="result" hidden>
 <article>
-<div class="bar"><h2>同初态评估</h2><strong id="clock"></strong></div>
-<div id="pairs"><select id="sample" aria-label="回放评估样本"></select><span id="outcome"></span></div><div class="plot"><h2>荷电状态（%）</h2><svg id="charge" viewBox="0 0 600 108" preserveAspectRatio="none"></svg>
-<h2>径向指向误差（°）</h2><svg id="angle" viewBox="0 0 600 108" preserveAspectRatio="none"></svg>
-<input id="moment" type="range" min="0" value="0" aria-label="决策时刻"></div>
-<table><thead><tr><th>策略</th><th>本步动作</th><th>电量</th><th>角差</th><th>总分</th></tr></thead><tbody id="readout"></tbody></table><p id="actions"></p>
+<div class="bar"><h2 id="replay"></h2><select id="sample" aria-label="回放评估样本"></select></div>
+<p id="caseInfo" hidden></p>
+<label id="compareBox" hidden>对照策略 <select id="against"></select></label>
+<div class="bar context"><div class="legend"><span>学习</span><span>基准</span></div><span id="contact"></span><strong id="clock"></strong></div>
+<div class="plot">
+<div id="deliveryPlot">
+<div class="bar"><h3>累计下传（Mbit）</h3><output id="deliveredValue"></output></div>
+<svg id="delivered" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="累计下传量，阴影表示地面站可见"></svg>
+</div>
+<div id="storagePlot">
+<div class="bar"><h3>存储占用（Mbit）</h3><output id="storageValue"></output></div>
+<svg id="storage" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="存储占用"></svg>
+</div>
+<div class="bar"><h3>荷电状态（%）</h3><output id="chargeValue"></output></div>
+<svg id="charge" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="荷电状态"></svg>
+<div id="pointingPlot">
+<div class="bar"><h3>径向指向误差（°）</h3><output id="angleValue"></output></div>
+<svg id="angle" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="径向指向误差"></svg>
+</div>
+<div class="bar scrub"><small>0 s</small><input id="moment" type="range" min="0" value="0" aria-label="决策时刻"><small id="endTime"></small></div>
+</div>
+<table><thead><tr id="headings"></tr></thead><tbody id="readout"></tbody></table>
+<p id="actions"></p>
+<details id="observations" hidden>
+<summary>环境观测与首次成像分</summary>
+<p>显示帧末状态。首次成像分单独记录，任务收益只在整幅数据传完后计入累计奖励。</p>
+<table><thead><tr><th>策略</th><th>电量</th><th>存储量<br>Mbit</th><th>可见站</th><th>成像分</th></tr></thead>
+<tbody id="observed"></tbody></table>
+</details>
+<details id="choices" hidden><summary id="choiceTitle">本步候选目标与预测</summary>
+<div id="forecast" hidden>
+<div class="bar"><strong id="selection"></strong><button type="button" id="jumpPlan" hidden>下次调整</button></div>
+<p id="reason"></p>
+<dl id="budget"></dl>
+</div>
+<div id="options"></div></details>
+<details id="ledger" hidden open><summary id="windowUnit">逐目标进度 · 观测窗口（分钟）</summary>
+<table><thead><tr><th>目标</th><th>优先级</th><th>窗口</th><th>基准</th><th>学习</th></tr></thead><tbody id="jobs"></tbody></table></details>
 </article>
-<aside><h2>训练回报</h2><svg id="scores" viewBox="0 0 600 108" preserveAspectRatio="none"></svg><p id="summary"></p>
+<aside>
+<h2 id="comparison">同初态评估</h2>
+<div id="outcome"></div>
+<table id="metrics"><thead><tr><th>指标</th><th>基准</th><th>学习</th></tr></thead><tbody id="statistics"></tbody></table>
+<h3 id="scoreLabel">训练回报</h3><svg id="scores" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="各轮训练得分"></svg>
+<p id="summary"></p>
+<form id="repeat" hidden>
+<label>复评种子<input id="newSeed" type="number" required min="0" max="1000000"></label>
+<button id="evaluate" disabled>复评已存策略</button>
+<small id="repeatStatus" role="status">沿用当前归档的策略和时长，另存 10 组评估。</small>
+</form>
 <details><summary>决策规则与评分</summary>
-<p>基准策略在电量低于 40% 时充电，其余时间对地指向。学习策略按电量每 10% 分档、角差是否在 5° 以内查表，两动作估值相同则沿用基准。</p>
-<p>每步对地指向且末态角差不超过 5° 得 1 分。电量低于 35% 时每少 1 个百分点扣 0.1 分，提前失效扣 10 分。总分为全轮累计。</p>
-<p>表格型 Q 学习使用评估种子之后的连续种子训练。评估使用所填种子和其后第 31 至 39 个种子，与训练分开。每组从同一初态分别运行两种策略。胜负和平均分差均从学习策略的角度统计。</p>
-</details><a id="download" download="evaluation.json">导出本次评估</a></aside>
+<p id="extendedRules" hidden>先跟随 P2 专家学习，再独立训练。整幅数据传完后，训练时将该任务收益的一半均分给该目标的观测步骤。回放单步分仍在传完时计入。未传完的任务不获得这项收益。</p>
+<p id="reserveRules" hidden>预留策略与原 P4 共用 PPO 权重。按单台发射机合并各站预计可见时段。剩余总容量为连续发射的上限，实际下传须有可见站。按积压数据预留电量，必要时提前充电或下传。观测机会成本按可能错过的目标和来不及传完的积压任务估算，仅用于决策。实际收益仍按完整下传计算。</p>
+<p id="dynamicRules" hidden>课程从随机目标开始，逐步加入城市目标和轨道、初始电量、地面站扰动。独立评估使用更高轨道、不同倾角、保留城市和两簇随机目标。每组策略共用相同轨道、站点和任务。P3 原策略每 60 秒决策，P3 事件版共用原权重。P4 按窗口关闭时间排列剩余机会。事件版最长执行 60 秒，成像、关窗、下传清空或充电时新窗口开启可提前决策。游标显示不晚于所选时刻的最近一帧，调姿耗时按观测时误差超出成像门限的秒数统计。</p>
+<p id="ppoRules" hidden>P3 每分钟从充电、下传和窗口内尚未拍摄的目标中选择。低于 35% 电量只能充电，无可见站或无数据时不能下传。训练按概率采样，复评选概率最高的可用动作。首次成像分不参与训练。</p>
+<p id="jointRules" hidden>P2 每分钟逐目标估计调姿代价、剩余窗口和下传机会。调姿统计观测期间超出成像姿态门限的秒数及同期飞轮电耗。胜负和分差随所选对照策略更新。</p>
+<div id="targetRules" hidden>
+<p><span id="fixedCatalog">每批 4 个定点目标。</span>窗口内成像写入 160 Mbit，发射机读空该目标分区才算完成，不含地面确认。窗口只约束成像。阴影表示决策时地面站可见。</p>
+<p>低、中、高优先级完成分别得 1、3、6 分。错过窗口扣任务分值的 25%，结束时已拍未传完扣 10%，无效下传扣 0.25 分。</p>
+<p><span id="fixedBaseline">基准先拍最早截止的目标，有站就下传。</span><span id="batchRule">P1 按批次和电量分档，学习选择截止优先或高价值优先、即时或集中下传。</span>电量低于 35% 时优先充电。</p></div>
+<div id="surveyRules">
+<p>模拟 3 个地面站，最低仰角 10°。阴影标出采样时可见的时段。扫描需要调姿，入库按存储净增加量计算。下传按发射机从存储读出的数据计量，不含地面接收确认。</p>
+<p>基准在电量低于 40% 时充电，有站可见且有数据时优先下传，其他时间观测，存满则充电。学习策略还会根据指向、存储和可见性选择动作。电量低于 35% 时只允许充电。无站或无数据时禁止下传，存满时停止观测。电量不低于 40% 且有存储空间时优先执行业务，超出限制的动作回到基准规则。</p>
+<p>每下传 240 Mbit 得 1 分。每步末存满扣 0.1 分，下传无数据扣 0.25 分。</p>
+</div>
+<div id="pointingRules">
+<p>基准在电量低于 40% 时充电，其余时间对地指向。学习策略按电量和指向误差查表。</p>
+<p>选择对地指向且末态角差不超过 5° 时得 1 分。</p>
+</div>
+<p>每步末电量低于 35% 时，每少 1 个百分点扣 0.1 分。提前失效扣 10 分。总分为全轮累计。</p>
+<p>策略使用首次训练时所填种子之后的连续种子训练。复评仅更换评估样本，禁止使用原训练样本。P4 及 P3 长训练初评使用起始种子和其后第 1001 至 1009 个种子。其他短训练和独立复评使用所填种子及其后第 31 至 39 个种子，各策略从相同初态出发。分差为学习策略得分减对照策略得分。</p>
+</details>
+<a id="download" download="evaluation.json">导出评估与原始帧（JSON）</a>
+</aside>
 </section>
 </main></body></html>

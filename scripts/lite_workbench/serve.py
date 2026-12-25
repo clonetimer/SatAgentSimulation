@@ -147,6 +147,7 @@ def main():
     parser.add_argument("--port", type=int, help="Explicit port. The default prefers 8000.")
     parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--v5", action="store_true", help="Open the V5 reinforcement learning page.")
     parser.add_argument("--lan", nargs="?", const="", metavar="IPV4", help="Enable LAN access on the selected private IPv4 address.")
     args = parser.parse_args()
     lan = None
@@ -162,6 +163,10 @@ def main():
     os.environ["SAT_SIM_INTERACTIVE_ENABLED"] = "1"
     os.environ["SAT_SIM_SUPERVISED_NATIVE_RUNTIME"] = "0"
 
+    bundled_rl = source.parent / "v5" / "python.exe"
+    if (source / "LITE-SOURCE.json").is_file() and bundled_rl.is_file():
+        os.environ.setdefault("SAT_SIM_RL_PYTHON", str(bundled_rl))
+
     import uvicorn
     from sat_sim.api import create_app
 
@@ -173,7 +178,8 @@ def main():
         password = token_urlsafe(12) if lan else None
         if lan:
             app = LanAccess(app, lan, port, password)
-        url = f"http://127.0.0.1:{port}/assets/workbench-v2.html#model"
+        page = "workbench-v5.html" if args.v5 else "workbench-v2.html#model"
+        url = f"http://127.0.0.1:{port}/assets/{page}"
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, proxy_headers=False))
 
         def ready():

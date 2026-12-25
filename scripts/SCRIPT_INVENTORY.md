@@ -214,4 +214,5 @@
 | `run_triposr_g1.py` | P9-M4-I 许可门控图像到 3D | active | 用途：在许可明确的原始图像、固定 TripoSR commit/权重和显存预检通过后生成 G1 GLB；参数：--manifest、--output-dir、--preflight-only；输出：未注册的 GLB 候选与 provenance receipt，不分配物理尺度、安装坐标或 as-built 身份 |
 | `fetch_p9m4i_source_image.py` | P9-M4-I NASA 来源采集 | active | 用途：从固定 NASA 媒体 URI 下载星敏 mock-up 并记录字节数、尺寸、来源与 SHA-256；参数：--output-dir、--receipt-only；输出：默认原始来源文件与 rights/intake receipt；公开 CI 使用 --receipt-only 仅写入元数据凭证，不上传原始图像，不执行预处理或模型推理 |
 | `twin_sender.py` | V3 数字孪生 | active | 用途为向 V3 物理域发送记录并按确认进度续传。参数包括 endpoint、recording 和可选的 --ws。输出为发往服务端的遥测序列。 |
+| `validate_v5_aeos.py` | V5 单星强化学习 | active | 用途为复现 BSK-RL 敏捷对地观测示例。无需命令行参数，输出两组仿真的状态、动作和奖励。 |
 | `validate_twin_sensitivity.py` | V3 数字孪生 | active | 用途为只读核对 V3 蒙特卡洛敏感性。参数包括归档数据库、测试与训练评估编号和 --output。输出为 JSON 统计报告。 |
