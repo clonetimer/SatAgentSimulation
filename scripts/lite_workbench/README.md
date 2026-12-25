@@ -4,6 +4,16 @@
 
 启动终端会显示本机访问地址。默认优先使用 8000，占用时会选择可用端口。仿真数据保存在当前用户的 `%LOCALAPPDATA%\SatAgentWorkbench`。运行结束后可在「实时归档」查看封存记录。重启后使用同一数据目录，可再次打开校验通过的归档。
 
+## V5 单星强化学习
+
+本次 V5 发布包新增 `v5` 目录和 `启动V5强化学习.cmd`，请与 `runtime`、`source` 一起完整解压到较短的路径，例如 `D:\SatAgent`。双击该启动文件，或运行 `SatAgentWorkbenchLite.exe --v5`。已打开工作台时，也可在浏览器保留地址中的主机和端口，将路径换成 `/assets/workbench-v5.html`。数据保存在同一工作台数据目录的 `state/learning_v5` 下。
+
+1. 首次运行可选择「P4 · 动态观测与下传」、4 轮、10 分钟和起始种子 42，点击「训练并评估 10 组」。没有对应 P3 模型时，工作台会先训练 P3 对照。短训练适合检查流程。
+2. 在回放中选择样本，比较「原 P4」与「P4 预留」。拖动时间游标核对下传量、存储占用和电量。展开「过站预测与调度依据」查看是否调整了 PPO 建议。有改选时，可点击「下次调整」定位。
+3. 「复评已存策略」保留模型权重，单独保存新结果。P4 支持输入逗号分隔的工况种子。研究记录使用三份 300 轮、30 分钟策略，短训练的成绩会不同。随包附有[实验说明和逐组结果](../../docs/engineering/learning-v5.md)，未打包本机用户数据库和历史训练归档。
+
+V5 独立进程使用 CPU 版 PyTorch、BSK-RL 1.4.0 和 Basilisk 2.12.2。运行包内含 GGM03S 重力场和观测示例使用的四个星历核文件。依赖清单与数据文件校验值保存在 `v5/DEPENDENCIES.json` 和 `v5/SUPPORT-DATA.json`。已有的 `SAT_SIM_RL_PYTHON` 环境变量会优先指定其他训练解释器，使用随包环境时请确保没有设置该变量。运行长训练前建议先进行短训练，长训练会启用多个仿真进程。
+
 ## 轨道转移与整星展示
 
 **实时变轨**　在整星工作台「模型配置 → 推进模型参数」启用推进分系统，将预设点火持续时间设为 0，清空点火计划。需要模拟地球 J2 摄动时在这里开启，整段会话沿用该引力模型。保持两台对称、等推力、沿本体正 X 轴、无阀门延迟的推力器。推力、比冲和推进剂装量可从推力器、燃料贮箱单机页调整。整星默认装机不变。
@@ -149,8 +159,8 @@ time_s,value
 
 直接运行可执行文件默认只监听本机。命令行还支持 `--port`、`--data-dir` 和 `--no-browser`。
 
-源码包包含简版前端、所需仿真后端和打包脚本。要重新制作运行包，在仓库中按项目安装文档建立 Windows x64 Python 3.12 环境，然后运行以下命令。
+源码包包含简版前端、所需仿真后端和打包脚本。重新制作含 V5 的运行包时，请先在仓库中建立 Windows x64 Python 3.12 主环境，再按[实验说明](../../docs/engineering/learning-v5.md)建立独立训练环境。执行以下命令时，Basilisk 可从本地缓存或网络取得所需的支持数据。
 
 ```powershell
-.venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.10.0 --output .tmp\lite-release
+.venv\Scripts\python.exe scripts\lite_workbench\build.py --version 0.14.0 --v5-python .tmp\rl5\Scripts\python.exe --output .tmp\lite-release-014
 ```

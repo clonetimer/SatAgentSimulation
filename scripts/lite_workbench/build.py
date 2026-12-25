@@ -1,5 +1,5 @@
 """用途：构建 Windows x64 简版工作台便携运行包及匹配的轻量源码包。
-参数：--version 指定产品版本；--output 指定新建制品目录。要求 Windows x64、CPython 3.12 和已安装锁定依赖的项目虚拟环境。
+参数：--version 指定产品版本；--output 指定新建制品目录，--v5-python 可指定独立强化学习环境的解释器。要求 Windows x64、CPython 3.12 和已安装锁定依赖的项目虚拟环境。
 输出：含 SatAgentWorkbenchLite.exe、嵌入式 runtime、source 目录的运行包 ZIP、独立源码 ZIP 与 SHA256SUMS.txt。
 """
 import argparse
@@ -56,8 +56,8 @@ def copy_source(target):
                 continue
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
-            "scripts/lite_workbench/", "docs/engineering/twin-v3/",
-        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
+            "scripts/lite_workbench/", "docs/engineering/twin-v3/", "docs/engineering/learning-v5",
+        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "scripts/validate_v5_aeos.py", "tests/test_learning_v5.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
             continue
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -80,7 +80,7 @@ def copy_source(target):
     )
 
 
-def copy_runtime(target):
+def copy_runtime(target, requirements=None):
     base = Path(sys.base_prefix)
     target.mkdir()
     for path in base.iterdir():
@@ -92,7 +92,7 @@ def copy_runtime(target):
         shutil.copytree(base / name, target / name, ignore=ignored)
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    queue = deque(project["dependencies"] + project["optional-dependencies"]["api"])
+    queue = deque(requirements or project["dependencies"] + project["optional-dependencies"]["api"])
     included = {}
     while queue:
         req = Requirement(queue.popleft())
@@ -110,12 +110,60 @@ def copy_runtime(target):
             path = Path(str(item))
             if path.is_absolute() or ".." in path.parts or "__pycache__" in path.parts:
                 continue
+            if path.name == "direct_url.json":
+                continue  # Installation paths and local wheel URLs are build-host metadata.
+            if key == "torch" and (path.suffix == ".lib" or path.parts[:2] == ("torch", "include")):
+                continue  # The CPU inference/training worker never compiles native extensions.
             source = pkg.locate_file(item)
             if source.is_file():
                 output = target / "Lib" / "site-packages" / path
                 output.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, output)
     (target / "DEPENDENCIES.json").write_text(json.dumps(included, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def copy_v5_runtime(target):
+    """Run only inside the isolated V5 environment so bsk never crosses runtimes."""
+    if sys.version_info[:2] != (3, 12) or sys.maxsize <= 2**32:
+        raise RuntimeError("V5 requires 64-bit CPython 3.12")
+    copy_runtime(target, [
+        "bsk-rl==1.4.0", "bsk==2.12.2", "gymnasium==1.4.0",
+        "torch==2.16.0", "stable-baselines3==2.9.2", "sb3-contrib==2.9.2",
+    ])
+    from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path, relpath
+
+    kernels = DataFile.EphemerisData
+    support = {}
+    for entry in (DataFile.LocalGravData.GGM03S, kernels.de430, kernels.de_403_masses,
+                  kernels.naif0012, kernels.pck00010):
+        name = relpath(entry)
+        destination = target / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(get_path(entry), destination)
+        with destination.open("rb") as f:
+            support[name] = hashlib.file_digest(f, "sha256").hexdigest()
+    (target / "SUPPORT-DATA.json").write_text(json.dumps(support, indent=2), encoding="utf-8")
+
+
+def build_v5(stage, python):
+    target = stage / "v5"
+    subprocess.run([
+        str(python.resolve()), "-I", "-c",
+        "import runpy, sys; from pathlib import Path; "
+        "runpy.run_path(sys.argv[1])['copy_v5_runtime'](Path(sys.argv[2]))",
+        str(Path(__file__).resolve()), str(target),
+    ], check=True)
+    # Verify the deployed interpreter sees its own runtime, with no activated venv.
+    subprocess.run([
+        str(target / "python.exe"), "-I", "-c",
+        "import bsk_rl, sb3_contrib, torch; "
+        "from importlib.metadata import version; "
+        "assert version('bsk') == '2.12.2' and version('bsk-rl') == '1.4.0'",
+    ], check=True, cwd=target, timeout=120)
+    (stage / "启动V5强化学习.cmd").write_text(
+        '@echo off\n"%~dp0SatAgentWorkbenchLite.exe" --v5\nif errorlevel 1 pause\n',
+        encoding="ascii",
+    )
 
 
 def zip_dir(directory, output):
@@ -129,6 +177,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--v5-python", type=Path, help="Isolated BSK-RL Python 3.12 executable")
     args = parser.parse_args()
     if sys.platform != "win32" or platform.machine().upper() not in {"AMD64", "X86_64"} or sys.version_info[:2] != (3, 12):
         parser.error("build with the project CPython 3.12 Windows x64 environment")
@@ -140,6 +189,8 @@ def main():
     source = stage / "source"
     copy_source(source)
     copy_runtime(stage / "runtime")
+    if args.v5_python:
+        build_v5(stage, args.v5_python)
     # Exercise Windows spawn with the deployed interpreter and isolated import path.
     subprocess.run([str(stage / "runtime/python.exe"), "-I", "-c",
                     "import sys, multiprocessing as mp; sys.path.insert(0, 'src'); "
