@@ -1,5 +1,7 @@
 # 卫星仿真工作台 · 简版
 
+新手可以先双击包内的 `卫星仿真交互教程.html`，用内置样例练习，无需启动服务。实际操作时，在工作台顶部点书本图标，选择「跟着做」。按 Ctrl K 可查找课程和操作入口。[课程和样例说明](../../docs/engineering/workbench-tutorial.md)
+
 将 Windows x64 运行包完整解压。在 Windows 10 或 Windows 11 双击 `SatAgentWorkbenchLite.exe`，程序会打开默认浏览器。解压目录中的 `runtime` 和 `source` 应与可执行文件放在一起。运行环境随包提供。
 
 启动终端会显示本机访问地址。默认优先使用 8000，占用时会选择可用端口。仿真数据保存在当前用户的 `%LOCALAPPDATA%\SatAgentWorkbench`。运行结束后可在「实时归档」查看封存记录。重启后使用同一数据目录，可再次打开校验通过的归档。

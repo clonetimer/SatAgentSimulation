@@ -3,11 +3,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>卫星数字孪生工作台</title>
 <link rel="stylesheet" href="workbench-v3.css">
+<link rel="stylesheet" href="tutorial-entry.css">
+<script defer src="tutorial-guide.js"></script>
 <script type="importmap">{"imports":{"three":"/assets/vendor/globe/three.module.js"}}</script>
 <script src="telemetry-twin.js"></script><script src="telemetry-twin-view.js"></script>
 <script type="module" src="workbench-v3.js"></script></head>
 <body>
-<header><strong><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-35 18 18)" stroke="currentColor" fill="none" stroke-width="1.6"><ellipse cx="18" cy="18" rx="17" ry="8"/><circle cx="18" cy="18" r="11"/><circle cx="31" cy="13" r="3" fill="#85e5d0"/></g></svg>卫星仿真工作台</strong><nav><a href="workbench-v2.html#model">单星仿真</a><a aria-current="page" href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a href="workbench-v5.html">强化学习</a></nav></header>
+<header><strong><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-35 18 18)" stroke="currentColor" fill="none" stroke-width="1.6"><ellipse cx="18" cy="18" rx="17" ry="8"/><circle cx="18" cy="18" r="11"/><circle cx="31" cy="13" r="3" fill="#85e5d0"/></g></svg>卫星仿真工作台</strong><nav><a href="workbench-v2.html#model">单星仿真</a><a aria-current="page" href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a href="workbench-v5.html">强化学习</a><a class="satLearn" href="workbench-tutorial.html#v3" target="_blank" rel="noopener" aria-label="打开数字孪生教程" title="使用教程"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg><span>教程</span></a>
+</nav></header>
 <main>
 <div class="toolbar" id="taskLine"><select id="tasks" aria-label="孪生任务与归档"></select>
 <button id="inspect">任务配置</button><button id="create" class="primary">新建孪生任务</button></div>

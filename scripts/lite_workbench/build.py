@@ -1,6 +1,6 @@
 """用途：构建 Windows x64 简版工作台便携运行包及匹配的轻量源码包。
 参数：--version 指定产品版本；--output 指定新建制品目录，--v5-python 可指定独立强化学习环境的解释器。要求 Windows x64、CPython 3.12 和已安装锁定依赖的项目虚拟环境。
-输出：含 SatAgentWorkbenchLite.exe、嵌入式 runtime、source 目录的运行包 ZIP、独立源码 ZIP 与 SHA256SUMS.txt。
+输出为含 SatAgentWorkbenchLite.exe、嵌入式 runtime、source 目录的运行包 ZIP、独立源码 ZIP、离线教程与 SHA256SUMS.txt。
 """
 import argparse
 from collections import deque
@@ -22,6 +22,8 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[2]
 WEB = Path("src/sat_sim/web")
 LITE_FILES = {
+    "workbench-tutorial.html", "workbench-tutorial.js", "workbench-tutorial.css",
+    "tutorial-samples.js", "tutorial-lessons.js", "tutorial-guide.js", "tutorial-entry.css",
     "live-device-models.js", "live-equipment-model.js",
     "workbench-v2.html", "workbench-v2.css", "workbench-v2.js", "workspace-layout.js", "spacecraft-model-interaction.js",
     "object-creation.js", "spacecraft-studio.css", "spacecraft-studio.js",
@@ -57,7 +59,11 @@ def copy_source(target):
                 continue
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
-            "scripts/lite_workbench/", "docs/engineering/twin-v3/", "docs/engineering/learning-v5",
+            "scripts/lite_workbench/", "docs/engineering/workbench-tutorial.md",
+            "tests/test_workbench_tutorial", "tests/test_formation_recapture.py",
+            "tests/fixtures/v4_r1_recapture.json", "scripts/audit_v4_geometry.py",
+            "scripts/audit_v4_recapture.py", "scripts/verify_v4_recapture_handover.py",
+            "docs/engineering/twin-v3/", "docs/engineering/learning-v5",
             "scripts/validate_v5_", "scripts/replay_v5_", "scripts/compare_v5_cmg.py",
             "scripts/diagnose_v5_delivery.py", "scripts/calibrate_v5_opportunities.py",
             "scripts/evaluate_v5_intent.py", "tests/test_learning_",
@@ -205,6 +211,21 @@ def zip_dir(directory, output):
                 archive.write(file, file.relative_to(directory.parent))
 
 
+def package_stage(stage, stem):
+    """Publish exactly the source tree and offline lesson used by the EXE."""
+    output = stage.parent
+    source_zip = output / (stem + "-source.zip")
+    binary_zip = output / (stage.name + ".zip")
+    tutorial = output / (stem + "-tutorial-zh-CN.html")
+    shutil.copyfile(stage / "卫星仿真交互教程.html", tutorial)
+    zip_dir(stage / "source", source_zip)
+    zip_dir(stage, binary_zip)
+    with (output / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as manifest:
+        for path in (binary_zip, source_zip, tutorial):
+            with path.open("rb") as content:
+                manifest.write(f"{hashlib.file_digest(content, 'sha256').hexdigest()}  {path.name}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
@@ -220,6 +241,8 @@ def main():
     stage.mkdir()
     source = stage / "source"
     copy_source(source)
+    subprocess.run([sys.executable, "-X", "utf8", str(source / "scripts/lite_workbench/export_tutorial.py"),
+                    "--output", str(stage / "卫星仿真交互教程.html")], check=True)
     copy_runtime(stage / "runtime")
     if args.v5_python:
         build_v5(stage, args.v5_python)
@@ -241,14 +264,7 @@ def main():
     subprocess.run([str(compiler), "/nologo", "/platform:x64", "/optimize+", "/target:exe",
                     "/out:" + str(stage / "SatAgentWorkbenchLite.exe"),
                     str(ROOT / "scripts/lite_workbench/Launcher.cs")], check=True)
-    source_zip = output / (stem + "-source.zip")
-    binary_zip = output / (stage.name + ".zip")
-    zip_dir(source, source_zip)
-    zip_dir(stage, binary_zip)
-    with (output / "SHA256SUMS.txt").open("w", encoding="ascii", newline="\n") as manifest:
-        for path in (binary_zip, source_zip):
-            with path.open("rb") as content:
-                manifest.write(f"{hashlib.file_digest(content, 'sha256').hexdigest()}  {path.name}\n")
+    package_stage(stage, stem)
 
 
 if __name__ == "__main__":

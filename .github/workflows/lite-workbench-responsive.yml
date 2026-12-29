@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "src/sat_sim/web/**"
+      - "scripts/lite_workbench/build.py"
+      - "scripts/lite_workbench/export_tutorial.py"
+      - "tests/test_workbench_tutorial*.py"
       - "tests/test_lite_workbench_responsive_layout.py"
       - "tests/test_lite_workbench_responsive_browser.py"
       - "tests/test_lite_workbench_r1_2_contract.py"
@@ -51,6 +54,8 @@ jobs:
             tests/test_lite_workbench_responsive_browser.py \
             tests/test_lite_workbench_r1_2_contract.py \
             tests/test_lite_workbench_r1_2_browser.py \
+            tests/test_workbench_tutorial.py \
+            tests/test_workbench_tutorial_browser.py \
             --junitxml=test-results/lite-workbench-r1.2.xml
       - name: Capture workflow step outcomes
         if: always()

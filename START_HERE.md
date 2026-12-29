@@ -1,5 +1,7 @@
 # 第一次使用
 
+**想先操作一次？** 打开简版工作台，点导航栏的书本图标，选择「开始练习」。把游标拖到 60 秒，看看从第 0 帧开始一共记录了几帧。要实跑同一任务，点「跟着做」。[教程入口和离线版用法](docs/engineering/workbench-tutorial.md)
+
 ## 需要微调AI辅助建模
 
 拉取源码不包含模型权重。先运行 `python scripts/model_release.py install` 下载并校验已训练适配器和基座，再按[模型下载与部署](docs/model_distribution.md)准备CUDA环境、启动服务并在工作台配置。无需重新训练；没有兼容NVIDIA GPU时可连接另行提供的远程模型服务。普通仿真不依赖微调模型。

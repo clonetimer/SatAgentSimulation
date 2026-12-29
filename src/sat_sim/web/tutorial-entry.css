@@ -1,0 +1,54 @@
+/* The regular workspace has just one book link. The strip is opt-in. */
+body>header .satLearn, #helpPanel .satLearn {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  gap:6px; min-height:38px; padding:5px 8px; border:0; border-radius:6px;
+  color:#c0d7e6; text-decoration:none; font-size:14px; white-space:nowrap;
+}
+body>header .satLearn { margin-left:auto }
+body>header nav:has(.satLearn) { flex:1 }
+.satLearn svg {
+  flex:none; width:18px; height:18px; margin:0; padding:0;
+  background:none; color:#92d9cf; cursor:inherit; border-radius:0;
+}
+body>header .satLearn:hover, #helpPanel .satLearn:hover { color:#a0f5de; background:#1c3949 }
+#helpPanel .satLearn { border-top:1px solid #314d62; border-radius:0; min-height:46px }
+.satCoach {
+  display:flex; align-items:center; gap:12px; box-sizing:border-box;
+  padding:7px max(3%,(100% - 1540px)/2); flex:none; min-width:0;
+  background:#113343; color:#eef9ff; border-bottom:1px solid #326272;
+  font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif; text-align:left;
+}
+body>.satCoach, #objectDialog .satCoach { position:sticky; top:0; z-index:9 }
+dialog .satCoach { padding:6px 10px; border-radius:6px; margin-bottom:6px }
+#objectDialog .satCoach { background:#e2f4f1; color:#153c42; border-color:#8cc4bb }
+.satCoach [data-copy] { flex:1; min-width:0; overflow-wrap:anywhere }
+.satCoach [data-tag] { color:#93ebd6; font-weight:600; white-space:nowrap; font-size:13px }
+#objectDialog .satCoach [data-tag] { color:#04675f }
+.satCoach button {
+  display:inline-flex; align-items:center; justify-content:center; width:auto; flex:none;
+  color:inherit; font:inherit; min-height:34px; min-width:34px; padding:2px 6px;
+  margin:0; border:1px solid #7599a680; background:transparent; border-radius:6px;
+}
+.satCoach [data-exit] { font-size:20px; line-height:1; border:0 }
+.satCoach button:hover { background:#89c9cc26 }
+.satCoach[hidden], .satCoach button[hidden] { display:none }
+body [data-sat-target] {
+  outline:2px solid #ffd184 !important; outline-offset:2px;
+  box-shadow:0 0 0 5px #ffc46119;
+}
+#objectDialog [data-sat-target] { outline-color:#aa5500 !important }
+@media(max-width:900px) {
+  body>header .satLearn span { display:none }
+  body>header .satLearn { width:36px; margin-left:0 }
+  body>header strong+nav+.satLearn { margin-left:auto }
+}
+@media(max-width:600px) {
+  .satCoach { display:grid; gap:2px 7px; grid-template-columns:1fr auto auto; padding:3px 10px 7px; font-size:13px }
+  .satCoach [data-copy] { grid-row:2; grid-column:1/-1 }
+  .satCoach [data-find] { grid-row:1; grid-column:2 }
+  .satCoach [data-exit] { grid-row:1; grid-column:3 }
+}
+@media(max-height:500px) {
+  .satCoach { display:flex; font-size:12px; gap:5px; padding:2px 6px; max-height:24dvh; overflow:auto }
+  .satCoach [data-tag] { display:none }
+}

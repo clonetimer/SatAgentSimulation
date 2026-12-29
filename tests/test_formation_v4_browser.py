@@ -58,6 +58,15 @@ def check_frame(page, rows, view, key):
     return seq
 
 
+def open_custom_case(q, case):
+    """The workbench can reopen the latest archive, including a triangle."""
+    q("#config[open], #console:not([hidden])").first.wait_for()
+    if not q("#config").is_visible():
+        q("#create").click()
+    q("#scenario").select_option("custom")
+    q("[data-case=" + case + "]").click()
+
+
 @pytest.mark.parametrize("case,width", [("same", 1440), ("drift", 390)])
 def test_browser_formation(case, width):
     url = os.getenv("SAT_SIM_V4_TEST_URL")
@@ -77,10 +86,7 @@ def test_browser_formation(case, width):
         a.on("pageerror", lambda e: errors.append(str(e)))
         a.goto(url + "/assets/workbench-v4.html")
         q = a.locator
-        q("#config[open], #console:not([hidden])").first.wait_for()
-        if not q("#config").is_visible():
-            q("#create").click()
-        q("[data-case=" + case + "]").click()
+        open_custom_case(q, case)
         assert q("#deputy-altitude_km").input_value() == (
             "501" if case == "drift" else "500"
         )
@@ -115,6 +121,11 @@ def test_browser_formation(case, width):
             int(q("#deputy-altitude_km").input_value())
             == result.value.json()["config"]["deputy"]["altitude_km"]
         )
+        q("#config [data-help]").click()
+        playwright.expect(q("#helpTopics")).to_contain_text("初始相位")
+        a.keyboard.press("Escape")
+        playwright.expect(q("#config")).to_be_visible()
+        assert q("#deputy-altitude_km").is_disabled()
         q("#config [data-close]").click()
         q("#cursor").fill("1532")
         for view in ["earth", "chief", "pair"]:
@@ -140,6 +151,10 @@ def test_browser_formation(case, width):
                     axis["x"] >= guide["x"] + guide["width"]
                     or axis["y"] >= guide["y"] + guide["height"]
                 )
+                q("#guide").click()
+                playwright.expect(q("#helpTopics")).to_contain_text("主星 RTN")
+                q("#helpPanel [data-close]").click()
+                assert check_frame(a, rows, view, "r_rtn_m") == 1532
             if os.getenv("V4_SCREEN_DIR"):
                 a.screenshot(
                     path=Path(os.environ["V4_SCREEN_DIR"]) / f"{case}-{view}.png",
@@ -207,10 +222,7 @@ def test_hold_comparison(modes):
             a.on("pageerror", lambda e: errors.append(str(e)))
             a.goto(url + "/assets/workbench-v4.html")
             q = a.locator
-            q("#config[open], #console:not([hidden])").first.wait_for()
-            if not q("#config").is_visible():
-                q("#create").click()
-            q("[data-case=drift]").click()
+            open_custom_case(q, "drift")
             q("#hold").select_option("off" if mode == "off" else "on")
             if mode != "off":
                 q("#layout").select_option(
@@ -220,7 +232,9 @@ def test_hold_comparison(modes):
                     q("#pulse").select_option("on")
                     if mode == "wheels":
                         q("#actuation").select_option("wheels")
+                        q(".wheelGroup > summary").click()
                         q("#wheel_speed").fill("400")
+                    q(".timingGroup > summary").click()
                     q("#integration").select_option(
                         "events" if mode in ("events", "wheels") else "mean"
                     )
@@ -400,14 +414,13 @@ def test_two_orbit_unload():
             a.on("pageerror", lambda e: errors.append(str(e)))
             a.goto(url + "/assets/workbench-v4.html")
             q = a.locator
-            q("#config[open], #console:not([hidden])").first.wait_for()
-            if not q("#config").is_visible():
-                q("#create").click()
-            q("[data-case=drift]").click()
+            open_custom_case(q, "drift")
             q("#hold").select_option("on")
             q("#layout").select_option("fixed")
             q("#actuation").select_option("wheels")
+            q(".wheelGroup > summary").click()
             q("#pulse").select_option("on")
+            q(".timingGroup > summary").click()
             q("#integration").select_option("events")
             q("#duration").fill("12000")
             q("#viscous").fill("0.000001")
@@ -738,3 +751,99 @@ def test_triangle_replay():
             a.set_viewport_size(dict(width=width, height=810))
             assert a.evaluate("document.documentElement.scrollWidth") == width
         assert not errors
+
+
+def test_recapture_replay():
+    """Use an already sealed E experiment. Never start another 90-day run here."""
+    url = os.getenv("SAT_SIM_V4_TEST_URL")
+    ident = os.getenv("SAT_SIM_V4_RECAPTURE_ID")
+    if not url or not ident:
+        pytest.skip("Set SAT_SIM_V4_TEST_URL and SAT_SIM_V4_RECAPTURE_ID")
+    playwright = pytest.importorskip("playwright.sync_api")
+    with (
+        playwright.sync_playwright() as p,
+        p.chromium.launch(
+            channel="chrome", args=["--no-proxy-server", "--enable-unsafe-swiftshader"]
+        ) as browser,
+    ):
+        page = browser.new_page(viewport={"width": 1440, "height": 960})
+        page.set_default_timeout(120000)
+        q = page.locator
+        endpoint = f"{url}/formations/{ident}"
+        meta = page.request.get(endpoint).json()
+        h = meta["recapture"]
+        step = meta["config"]["step_s"]
+        seq = h["first_confirmed_s"] // step
+        base = f"{url}/assets/workbench-v4.html#{ident}"
+        page.goto(base + "@" + str(h["first_loss_s"] // step))
+
+        def verify(t, state):
+            canvas = q("#viewport canvas")
+            playwright.expect(canvas).to_have_attribute(
+                "data-seq", str(t), timeout=120000
+            )
+            raw = page.request.get(f"{endpoint}/telemetry?offset={t}&limit=1").json()
+            frame = raw["frames"][0]
+            geometry = frame["relative"]["geometry"]
+            assert frame["seq"] == t and geometry["capture_state"] == state
+            assert q("#seq").inner_text().endswith("#" + str(t))
+            assert (
+                q("#fleetError")
+                .inner_text()
+                .startswith(f"{geometry['error_pct']:.3f}%")
+            )
+            assert q("#shapePass").inner_text() == f"{geometry['pass_pct']:.2f}%"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        verify(h["first_loss_s"] // step, "lost")
+        q("#captureTitle").click()
+        q("#captureJump").select_option(str(h["first_return_s"] // step))
+        verify(h["first_return_s"] // step, "confirming")
+        q("#captureJump").select_option(str(seq))
+        verify(seq, "locked")
+        assert page.url == base + "@" + str(seq)
+        page.set_viewport_size({"width": 320, "height": 810})
+        page.reload()
+        verify(seq, "locked")
+        q("#prev").click()
+        verify(seq - 1, "confirming")
+        q("#next").click()
+        verify(seq, "locked")
+
+        # Guidance stays out of the telemetry and changes with the active form.
+        q("#guide").focus()
+        page.keyboard.press("Enter")
+        playwright.expect(q("#helpTopics")).to_contain_text("确认捕获")
+        page.keyboard.press("Escape")
+        playwright.expect(q("#guide")).to_be_focused()
+        q("#fleetOpen").click()
+        q("#naturalBox > summary").click()
+        q("#naturalKind").select_option("E")
+        q("#geometryMode").select_option("recapture")
+        q("#naturalSpan").select_option("focus")
+        assert "连续合格" not in q("#fleetDialog").inner_text()
+        q("#fleetDialog [data-help]").click()
+        assert "5,680" in q("#helpTopics").inner_text()
+        assert "38.32 g" in q("#helpTopics").inner_text()
+        assert q("#helpPanel").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        page.keyboard.press("Escape")
+        playwright.expect(q("#fleetDialog")).to_be_visible()
+        assert q("#naturalSpan").input_value() == "focus"
+        q("#geometryMode").select_option("safe")
+        q("#fleetClose").click()
+        # Read-only help uses the archive, even after editing a different policy.
+        q("#details").click()
+        assert "自主恢复" in q("#fleetControl option:checked").inner_text()
+        q("#fleetDialog [data-help]").click()
+        playwright.expect(q("#helpTopics")).to_contain_text("5,680")
+        page.keyboard.press("Escape")
+        q("#fleetClose").click()
+        q("#create").click()
+        q("#scenario").select_option("triangle")
+        q("#config [data-help]").click()
+        playwright.expect(q("#helpTopics")).to_contain_text("三角形")
+        assert "5,680" not in q("#helpTopics").inner_text()
+        q("#helpPanel [data-close]").click()
+        playwright.expect(q("#config")).to_be_visible()
+        q("#config [data-close]").click()
+        verify(seq, "locked")

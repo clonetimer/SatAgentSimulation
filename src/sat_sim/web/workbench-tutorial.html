@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卫星仿真教程</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="workbench-tutorial.css">
+<script defer src="tutorial-samples.js"></script>
+<script defer src="tutorial-lessons.js"></script>
+<script defer src="workbench-tutorial.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#home" aria-label="卫星仿真教程首页">
+      <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="18" cy="18" r="11"/><g transform="rotate(-35 18 18)"><ellipse cx="18" cy="18" rx="18" ry="8"/><circle cx="32" cy="13" r="2.5" fill="currentColor"/></g></svg>
+      <span>卫星仿真教程</span>
+    </a>
+    <nav aria-label="教程工具">
+      <button id="catalog" aria-label="查找课程与操作" title="查找课程与操作 (Ctrl K)" aria-haspopup="dialog"><span data-icon="search"></span><span>查找课程与操作</span><kbd>Ctrl K</kbd></button>
+      <button id="records" aria-label="学习记录" title="学习记录" aria-haspopup="dialog"><span data-icon="record"></span><span>学习记录</span></button>
+      <button id="tour" aria-label="快速上手" title="快速上手" aria-haspopup="dialog"><span data-icon="help"></span></button>
+    </nav>
+  </div>
+</header>
+<main id="course" class="wrap">
+  <noscript>请在启用 JavaScript 的浏览器中打开教程。</noscript>
+</main>
+<div id="alert" role="status"></div>
+<dialog id="panel" aria-labelledby="panelTitle">
+  <div class="panelHead"><h2 id="panelTitle"></h2><button id="close" aria-label="关闭" title="关闭"><span data-icon="close"></span></button></div>
+  <div id="panelBody"></div>
+</dialog>
+</body>
+</html>
