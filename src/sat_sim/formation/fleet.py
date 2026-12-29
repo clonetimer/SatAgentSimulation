@@ -9,6 +9,10 @@ from pydantic import Field, model_validator
 from .reshape import Plan, Switch
 from .dynamics import FormationEnv, Satellite, Settings
 
+FOCUS_START_S = 51 * 86400
+FOCUS_END_S = 63 * 86400
+QUARTER_S = 90 * 86400
+
 
 class Member(Satellite):
     supply: None = None
@@ -186,6 +190,8 @@ class Fleet(Settings):
     weekly_budget: bool = False
     adaptive_burns: bool = False
     safety_first: bool = False
+    # Preserve the serialized configuration signature of existing RL archives.
+    auto_recapture: bool = Field(default=False, exclude_if=lambda value: not value)
     geometry_pct: float = Field(default=5, ge=1, le=20)
     switch: Switch | None = None
     maintain: bool = False
@@ -239,6 +245,10 @@ class Fleet(Settings):
             not self.safety_first or self.duration_s > 604800
         ):
             raise ValueError("自主点火时机需要安全优先策略，最长七天")
+        if self.auto_recapture and (
+            not self.safety_first or self.timing_seed is not None or self.learning
+        ):
+            raise ValueError("自主恢复需要 D、E 安全优先策略，不能叠加学习策略")
         if self.safety_first and not self.adaptive_burns:
             raise ValueError("安全优先需要构型自适应调度")
         if self.adaptive_burns and not self.weekly_budget:
@@ -349,7 +359,10 @@ class Fleet(Settings):
         )
         limit = 500000 if long_run else 120000
         if self.duration_s > 604800:
-            if self.duration_s == 7776000:
+            if self.duration_s == FOCUS_END_S:
+                if not self.safety_first or not self.j2:
+                    raise ValueError("第 52～63 天复验需要 D、E 安全优先和 J₂ 摄动")
+            elif self.duration_s == QUARTER_S:
                 if not self.adaptive_burns or not self.j2:
                     raise ValueError("90 天验证仅支持 D、E 构型自适应与 J₂ 摄动")
             elif not self.geometry_fuel or self.duration_s != 2592000:

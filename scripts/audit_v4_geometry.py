@@ -3,7 +3,9 @@
 
 import argparse
 import csv
+import hashlib
 import json
+from math import hypot
 import sqlite3
 import time
 import zlib
@@ -41,7 +43,9 @@ def peak_window(profiles, end, period=604800):
     return integral[-1], impulse[best], grid[best]
 
 
-def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
+def verify(
+    db, meta, active, daily, weekly=None, phases=None, valves=None, capture=None
+):
     cfg = meta["config"]
     name = cfg["natural_case"]
     adaptive = cfg.get("adaptive_burns", False)
@@ -51,14 +55,15 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
     if rolling:
         strategy = "构型自适应" if adaptive else "滚动七天预算"
     safe = cfg.get("safety_first", False)
+    automatic = cfg.get("auto_recapture", False)
     if safe:
         assert adaptive and rolling
-        strategy = "安全优先"
+        strategy = "自主恢复" if automatic else "安全优先"
     assert cfg["geometry_hold"] == active == cfg["maintain"]
     requested = cfg["duration_s"]
     days = requested // 86400
     assert (
-        cfg["duration_s"] in (604800, 2592000, 7776000)
+        cfg["duration_s"] in (5680, 86400, 604800, 2592000, 5443200, 7776000)
         and cfg["step_s"] == 5
         and cfg["j2"]
     )
@@ -68,12 +73,20 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
     n = meta["frame_count"]
     run = meta["id"]
     if "stop_reason" in meta:
-        assert days == 90 and meta["stop_s"] == 5 * n <= requested
+        assert days in (63, 90) and meta["stop_s"] == 5 * n <= requested
     else:
-        assert n == days * 17280 + 1
+        assert n == requested // 5 + 1
     elapsed = (n - 1) * 5
     if days == 90:
         assert adaptive and rolling
+    if days == 63:
+        assert safe and meta["planning_end_s"] == 7776000
+    if capture is not None:
+        capture["prefix"] = {}
+        capture["max_speed_m_s"] = 0.0
+        capture["states"] = np.zeros(n, dtype=np.int8)
+        capture["events"] = {}
+        capture["reasons"] = {}
 
     assert (
         json.loads(
@@ -84,21 +97,30 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
 
     def stream(name):
         count = 0
+        digest = hashlib.sha256()
         for j, t, buf in db.execute(
             "select seq,time_ns,payload from telemetry where run=? and stream=? order by seq",
             (run, name),
         ):
             assert j == count and t == j * 5000000000
             count += 1
-            yield j, json.loads(zlib.decompress(buf) if isinstance(buf, bytes) else buf)
+            raw = zlib.decompress(buf) if isinstance(buf, bytes) else buf
+            if capture is not None and j <= 63 * 17280:
+                # At the terminal frame no further command is scheduled.
+                if name != "relative" or j < 63 * 17280:
+                    digest.update(raw if isinstance(raw, bytes) else raw.encode())
+            yield j, json.loads(raw)
         assert count == n
+        if capture is not None:
+            capture["prefix"][name] = digest.hexdigest()
 
     r = np.empty((4, n, 3))
     shots = np.zeros((4, n), dtype=int)
     fuel = np.zeros((4, n))
     first = None
-    if phases:
+    if phases or capture is not None:
         chief_v = np.empty((n, 3))
+    if phases:
         angles = np.zeros((3, n))
         starts = np.zeros((4, 6), dtype=int)
 
@@ -115,7 +137,7 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
         for j, s in stream(key):
             assert s["time_ns"] == j * 5000000000
             r[i, j] = s["r_n_m"]
-            if phases and not i:
+            if (phases or capture is not None) and not i:
                 chief_v[j] = s["v_n_m_s"]
             pulses = s.get("pulses", [])
             shots[i, j] = len(pulses)
@@ -141,6 +163,16 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
                 abs(s["impulse_ns"] - total) < 1e-6
                 and abs(fuel[i, j] - total / (220 * 9.80665)) < 1e-7
             )
+            if capture is not None:
+                capture["max_speed_m_s"] = max(
+                    capture["max_speed_m_s"], hypot(*s["v_n_m_s"])
+                )
+                assert abs(s["mass_kg"] + fuel[i, j] - sat["mass_kg"]) < 1e-9
+                if i:
+                    assert (
+                        abs(s["step_impulse_ns"] - sum(x["impulse_ns"] for x in pulses))
+                        < 1e-8
+                    )
         if valves:
             assert starts[i].sum() == shots[i].sum()
             valves.writerow(
@@ -166,6 +198,8 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
             )
             if rolling:
                 assert grams <= 38.32 + 1e-6
+    if capture is not None:
+        capture["chief_velocity"] = chief_v
     if phases:
         # Chief argument of latitude relative to its instantaneous ascending node.
         # Sample the relative along-track angles at equal chief phase each orbit.
@@ -227,6 +261,18 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
         np.linalg.norm(vec[:, :-1] + a[:, :, None] * delta, axis=2).min(0),
     ]
     count = shots.sum(0).cumsum()
+    if capture is not None:
+        capture.update(
+            positions=r,
+            good=good,
+            errors=err,
+            lengths=dist,
+            gap=gap,
+            nominal=expected,
+            fuel=fuel,
+            shots=shots,
+        )
+    del vec, delta, a
     overrides = 0
     deferred = np.zeros(3, dtype=int)
     trigger = False
@@ -239,6 +285,19 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
                 angle = np.degrees(np.arctan2(xyz[1], np.linalg.norm(r[0, j]) + xyz[0]))
                 assert abs(angle - angles[k, j]) < 1e-8
         g = s["geometry"]
+        if capture is not None:
+            capture["states"][j] = {None: 0, "lost": 1, "confirming": 2, "locked": 3}[
+                g.get("capture_state")
+            ]
+            if "capture_event" in g:
+                capture["events"][j] = g["capture_event"]
+            if "recovery_reason" in g and j % 96 == 0:
+                why = g["recovery_reason"]
+                capture["reasons"][why] = capture["reasons"].get(why, 0) + 1
+            for i, key in enumerate(meta["members"][1:], 1):
+                assert (
+                    abs(s["edges"]["chief-" + key]["range_m"] - dist[i - 1, j]) < 1e-7
+                )
         if safe:
             mode = g["guard_mode"]
             if j % 96 == 0 and j < n - 1:
@@ -249,10 +308,10 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
                     "separate",
                     "avoid",
                     "drift",
-                }
+                } or (automatic and mode in {"coast", "approach", "track"})
                 if "guard_clearance_m" in g:
                     assert g["guard_clearance_m"] >= 101
-                if mode == "drift":
+                if mode in {"drift", "coast"}:
                     assert not g["correction"]
                 if mode in {"advance", "hold"}:
                     assert good[j + 1 : min(n, j + 97)].all(), (j, mode, g)
@@ -268,15 +327,25 @@ def verify(db, meta, active, daily, weekly=None, phases=None, valves=None):
             assert trigger
         if multi and g["forecast_pct"] is not None and "balance_weight" in g:
             assert g["balance_weight"] > 0 and 0 < g["inner_pct"] < 5
-            assert g["planning_s"] == min(11400, (cfg["duration_s"] - j * 5) // 60 * 60)
-        if days >= 30 and j % 96 == 0 and j < n - 1:
-            assert (
-                g["balance_weight"]
-                == (0.35 if rolling and not (adaptive and name == "D") else 4)
-                and g["inner_pct"] == 4.5
-                and g["forecast_pct"] is not None
+            assert g["planning_s"] == min(
+                11400, (meta.get("planning_end_s", requested) - j * 5) // 60 * 60
             )
-            if adaptive:
+        if days >= 30 and j % 96 == 0 and j < n - 1:
+            recovering = automatic and "capture_state" in g
+            if recovering:
+                assert g["forecast_pct"] is not None and g["inner_pct"] == 4.8
+                assert g["planning_s"] == min(
+                    11520, meta.get("planning_end_s", requested) - j * 5
+                )
+                assert not any(shots[:, j + 1]) or g["correction"]
+            else:
+                assert (
+                    g["balance_weight"]
+                    == (0.35 if rolling and not (adaptive and name == "D") else 4)
+                    and g["inner_pct"] == 4.5
+                    and g["forecast_pct"] is not None
+                )
+            if adaptive and not recovering:
                 assert g["start_limit"] == 2
                 assert g["dispatch_bits"] == (1.75 if name == "D" else 2.5)
                 overrides += int(g.get("guard_override", False))

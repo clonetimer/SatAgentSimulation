@@ -110,8 +110,16 @@ class Geometry:
         self.good = 0
         self.shots = 0
         self.guard = {}
+        # A focus run is the exact prefix of the 90-day experiment. Do not
+        # truncate the planner's lookahead near the end of the focus window.
+        from .fleet import FOCUS_END_S, QUARTER_S
+
+        self.planning_end = (
+            QUARTER_S if cfg.duration_s == FOCUS_END_S else cfg.duration_s
+        )
         self.timing = None
-        if cfg.safety_first and cfg.duration_s <= 604800:
+        self.recovery = None
+        if cfg.safety_first and cfg.duration_s <= 604800 and not cfg.auto_recapture:
             from .timing import Timing
 
             if cfg.cooperative:
@@ -124,6 +132,10 @@ class Geometry:
             from .minfuel import RollingFuel
 
             self.ledger = RollingFuel()
+            if cfg.auto_recapture:
+                from .recapture import Recapture
+
+                self.recovery = Recapture(self.ledger)
 
     def sample(self, states, index):
         r = np.array([s["r_n_m"] for s in states.values()])
@@ -152,6 +164,7 @@ class Geometry:
         peak = minimum = None
         remaining = self.cfg.duration_s - t
         budget_info = {}
+        recovering = self.recovery and (self.recovery.engaged or worst > self.tol)
         timing = (
             self.timing.sample(states, worst, self.shots, self.tol, remaining == 0)
             if self.timing
@@ -169,7 +182,12 @@ class Geometry:
 
             if t % INTERVAL == 0 and remaining >= 60:
                 v = np.array([s["v_n_m_s"] for s in states.values()])
-                future, _ = coast(r, v, min(STEPS, remaining // 60))
+                steps = STEPS
+                if recovering:
+                    from .recapture import HORIZON as RECOVERY_STEPS
+
+                    steps = RECOVERY_STEPS
+                future, _ = coast(r, v, min(steps, (self.planning_end - t) // 60))
                 sats = self.cfg.satellites[1:]
                 deputies = list(states.values())[1:]
                 mass = np.array([s["mass_kg"] for s in deputies])
@@ -204,6 +222,8 @@ class Geometry:
                     if self.timing:
                         budget_info["screen_coast"] = True
                     planner = supervise
+                    if recovering:
+                        planner = self.recovery.plan
                 autonomous = self.cfg.agent_link and self.cfg.agent_link.autonomous
                 if autonomous:
                     if self.cfg.agent_link.direct:
@@ -309,6 +329,10 @@ class Geometry:
                         "guard_mode": budget_info.pop("guard_mode"),
                         "released": budget_info.pop("released"),
                     }
+                    if "recovery_reason" in budget_info:
+                        self.guard["recovery_reason"] = budget_info.pop(
+                            "recovery_reason"
+                        )
         elif self.cfg.geometry_hold and t % TICK == 0 and remaining >= 60:
             v = np.array([s["v_n_m_s"] for s in states.values()])
             self.dv, peak, minimum = predict(
@@ -324,6 +348,27 @@ class Geometry:
                 **budget_info,
                 inner_pct=self.cfg.geometry_pct * INNER_RATIO,
             )
+            if recovering:
+                from .recapture import INNER
+
+                policy.pop("balance_weight")
+                policy.pop("dispatch_bits")
+                policy["inner_pct"] = self.cfg.geometry_pct * INNER
+        if self.recovery:
+            # Count only published samples, never a rejected safety-stop step.
+            h = self.recovery.history
+            event = h.sample(t, worst <= self.tol)
+            h.closest = min(gap, h.closest)
+            if recovering:
+                policy["capture_state"] = (
+                    "locked"
+                    if h.locked
+                    else "lost"
+                    if h.loss is not None
+                    else "confirming"
+                )
+                if event:
+                    policy["capture_event"] = event
         return dict(
             **({"timing": timing} if timing is not None else {}),
             **policy,

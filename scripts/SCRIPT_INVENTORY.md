@@ -45,6 +45,8 @@
 | `validate_v5_switching_controls.py` | V5 强化学习 | active | 用途为冻结执行机构选择模型进行独立对照。参数包括已核验的切换归档和结果目录。输出为控制轨迹压缩包和对照表。 |
 | `validate_v5_switching_history.py` | V5 强化学习 | active | 用途为对照三策略实验与历史执行机构选择轨迹。参数包括复评归档、历史清单和对照目录。输出为跨实验匹配与逐帧一致性结果。 |
 | `audit_v4_geometry.py` | V4 编队 | active | 用途：Audit the D/E geometry replays independently of the controller. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
+| `audit_v4_recapture.py` | V4 编队 | active | 用途为核查失形、捕获与燃料消耗。参数包括数据库、归档编号和证据目录。输出为 CSV 明细和汇总报告。 |
+| `verify_v4_recapture_handover.py` | V4 编队 | active | 用途为验证延迟启用自主恢复。参数包括数据库、基准归档、输出目录和交接条件。输出为交接试验汇总与可选轨迹。 |
 | `audit_v4_natural.py` | V4 编队 | active | 用途：Independent checks of the V4 natural flight archive, in SI units. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
 | `audit_v4_pulses.py` | V4 编队 | active | 用途：Inspect V4 six-nozzle telemetry from a read-only formation archive. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
 | `audit_v4_r0.py` | V4 编队 | active | 用途：Re-solve V4 E guidance from archived observations without changing flight code. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |

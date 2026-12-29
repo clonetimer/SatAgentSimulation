@@ -37,6 +37,28 @@ class RollingFuel:
             self.history.popleft()
         return cumulative_g - self.history[0][1]
 
+    def allowances(self, slots):
+        """Cumulative grams available through each future dispatch, before new burns.
+
+        History entries are pre-burn readings. A pulse at t-WEEK is still
+        charged at t, and is released only at the next dispatch. Do not use
+        a later allowance to fund an earlier burn.
+        """
+        now, spent = self.history[-1]
+        if slots < 1 or (slots - 1) * INTERVAL > WEEK:
+            raise ValueError("燃料预测时域须在滚动七天内")
+        history = iter(self.history)
+        _, prior = next(history)
+        entry = next(history, None)
+        out = []
+        for k in range(slots):
+            cutoff = now - WEEK + k * INTERVAL
+            while entry is not None and entry[0] <= cutoff:
+                _, prior = entry
+                entry = next(history, None)
+            out.append(WEEK_G - (spent - prior))
+        return np.maximum(0.0, out)
+
 
 # The midpoint in a triangle has less work than the two outer deputies.
 # Balance lifetime fuel there. The ring needs weekly headroom for all three.

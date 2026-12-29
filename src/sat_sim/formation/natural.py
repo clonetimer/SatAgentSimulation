@@ -175,6 +175,9 @@ def invariant(members):
 
 
 def preset(case, duration):
+    from .fleet import FOCUS_END_S, QUARTER_S
+
+    long_study = duration in (FOCUS_END_S, QUARTER_S)
     kind = {"D": "triangle", "E": "ring", "G": "triangle", "H": "ring"}.get(
         case, "train"
     )
@@ -227,11 +230,12 @@ def preset(case, duration):
         scenario="fleet",
         natural_case=case,
         j2=case != "A",
-        maintain=active or duration in (2592000, 7776000),
-        geometry_hold=duration in (2592000, 7776000),
-        geometry_fuel=duration in (2592000, 7776000),
-        weekly_budget=duration == 7776000,
-        adaptive_burns=duration == 7776000,
+        maintain=active or duration == 2592000 or long_study,
+        geometry_hold=duration == 2592000 or long_study,
+        geometry_fuel=duration == 2592000 or long_study,
+        weekly_budget=long_study,
+        adaptive_burns=long_study,
+        safety_first=duration == FOCUS_END_S,
         switch=control,
         layout=layout,
         satellites=members,
