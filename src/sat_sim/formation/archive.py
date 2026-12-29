@@ -9,7 +9,7 @@ import sqlite3
 import zlib
 from uuid import uuid4
 
-from .fleet import Fleet
+from .fleet import FOCUS_END_S, FOCUS_START_S, QUARTER_S, Fleet
 from .geometry import SafetyStop
 from .triangle import Triangle
 from .dynamics import (
@@ -33,7 +33,10 @@ def run_archive(
     compact=False,
 ):
     path.parent.mkdir(exist_ok=True, parents=True)
-    long_study = isinstance(config, Fleet) and config.duration_s == 7776000
+    long_study = isinstance(config, Fleet) and config.duration_s in (
+        FOCUS_END_S,
+        QUARTER_S,
+    )
     ident = uuid4().hex
     study = config if isinstance(config, MeanStudy) else None
     reconfig = isinstance(config, Reconfiguration)
@@ -169,6 +172,8 @@ def run_archive(
                     }
                 )
             meta["j2_coeff"] = env.j2_coeff if env.j2 else 0.0
+        if long_study and config.duration_s == FOCUS_END_S:
+            meta.update(focus_start_s=FOCUS_START_S, planning_end_s=QUARTER_S)
         if reconfig:
             meta["config"] = env.metadata()
         with closing(sqlite3.connect(path)) as db, db:
@@ -205,7 +210,7 @@ def run_archive(
                         break
                 if (
                     isinstance(config, Fleet)
-                    and config.duration_s in (2592000, 7776000)
+                    and config.duration_s in (2592000, FOCUS_END_S, QUARTER_S)
                     and seq % 17280 == 0
                 ):
                     g = frame["relative"]["geometry"]
@@ -231,6 +236,20 @@ def run_archive(
                         )
                         for stream in (*members, "relative")
                     ],
+                )
+            if isinstance(config, Fleet) and config.auto_recapture:
+                history = env.geometry.recovery.history
+                meta["recapture"] = history.summary()
+                meta["geometry_result"] = dict(
+                    qualified_pct=frame["relative"]["geometry"]["pass_pct"],
+                    min_swept_m=history.closest,
+                    fuel_g=[
+                        (s.propellant_kg - frame[key]["propellant_kg"]) * 1000
+                        for key, s in zip(members, config.satellites, strict=True)
+                    ],
+                )
+                db.execute(
+                    "UPDATE runs SET metadata=? WHERE id=?", (encode(meta), ident)
                 )
             if isinstance(config, Fleet) and config.mappo:
                 meta["mappo_policy"] = env.geometry.timing.export()

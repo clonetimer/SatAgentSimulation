@@ -17,10 +17,163 @@ const tabs=(id,attr,key)=>$(id).querySelectorAll('button').forEach(b=>b.setAttri
 const note=text=>$('notice').textContent=text;
 let holdStart=-1;
 let scene,meta,rows,index=0,kind='r',playing=false,raf,chartList=[],historyOffset=0;
+const helpText={};
+// Explanations belong to the active view, not to every individual input.
+// Build them on opening so a change of scenario cannot leave stale notes.
+function addPair(list,name,value){
+ const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');
+ dt.textContent=name;
+ if(Array.isArray(value)){
+   for(const item of value){
+     const cell=document.createElement('span');
+     cell.textContent=item;
+     dd.append(cell);
+   }
+ }else dd.textContent=value;
+ row.append(dt,dd);
+ list.append(row);
+}
+function replayTopics(add){
+ add('三维视角',helpText.guide+'。拖动旋转，滚轮或双指缩放。');
+ add('时间与曲线','点击曲线跳到对应原始帧。左右单步按钮每次移动一帧。');
+ if(!$('fleetPanel').hidden){
+   add('星间测距','距离和变化率按所选星对计算。RTN 表示目标星相对观测星的径向、沿轨和法向分量。');
+   if(meta?.config.geometry_hold)add('队形合格','六条边同时满足各自的长度容差才算合格。整体旋转不计入误差。累计合格率统计至当前帧。');
+   if(meta?.recapture)add('确认捕获','失形后连续合格 '+meta.recapture.confirm_window_s.toLocaleString()+' 秒才确认捕获。再次超限时重新计时。归档末帧汇总整次运行的结果。');
+   if(meta?.config.mappo)add('逐星决策','选择决策时刻，再前进一步查看实际点火。');
+   if(meta?.config.learning)add('本步奖励','取各从星的平均值。参考星不选择动作。');
+   if(meta?.config.geometry_hold)add('推进剂寿命','按仿真开始至当前帧的平均耗油率外推，显示最先耗尽推进剂的卫星。失形期间的停推也会计入平均值。');
+ }else{
+   add('当前遥测',helpText.hint);
+   if(!$('settling').hidden)add('稳定收敛',helpText.settling);
+   if(!$('pulses').hidden&&$('pulses').querySelector('svg'))add('角速度微扰','事件采样值相对步首、步末线性趋势的最大偏差。');
+ }
+ if(!$('paired').hidden&&$('paired').open){
+   const study=$('study').value;
+   const note=study==='trio'?'复验 109、111、114 号样本。':study==='retry'?'复验原先未达标的 10 个样本。':
+     ['stress','degrade','extended'].includes(study)?'分别改变从星高度、导航误差、推力器离散性，再叠加三者。每档 10 次，共 120 次。':'沿用本次装机和扰动幅度，共生成 60 条归档。';
+   add('蒙特卡洛配对验证',note+'运行期间请保持页面打开。');
+ }
+}
+const geometryNotes={
+ recapture:'失形后分步修正，连续合格一圈（5,680 秒）才确认捕获。每星任意连续七天用油不超过 38.32 g。',
+ safe:'每星连续七天预算 38.32 g。预判未来两个调度周期。严重超限且下一帧无法恢复时转入安全漂移，预测间距小于 350 m 时优先避让。',
+ adaptive:'每星连续七天预算 38.32 g。每 8 分钟每星最多点火两次，队形或安全距离需要时可放宽次数。',
+ weekly:'每星任意连续七天预算 38.32 g。预测偏差达到容差的 90% 时提前规划，按实际点火扣减。',
+ fuel:'每 8 分钟规划未来约两圈，兼顾全队耗油和单星最大消耗。',
+ auto:'每 120 秒预测未来 40 分钟。',
+ free:'仅评估队形，不点火。',
+ direct:'七天 J₂。各星参考邻星上轮点火意图，独立选择喷口和冲量。连续点火、反向抵消和监督接管会扣分。',
+ mappo:'七天 J₂。三颗从星按本星测距、距离变化率和耗油独立提出修正请求，规划器校验后点火。',
+ life:'七天冻结评估，使用训练以外的种子。按约两圈回报学习逐星冲量，计入最短剩余寿命。每星七天预算 38.32 g。',
+ rl3:'联合学习滑行时机、优先修正星和冲量分配。按最高单星耗油和星间耗油差追加扣分。每星七天预算 38.32 g。',
+ rl2:'在安全允许时学习滑行或修正。每 480 秒合格得 1 分，超限扣分。每克耗油扣 2 分，每次点火扣 0.01 分。每星七天预算 38.32 g。'
+};
+function archivedMode(c){
+ if(c.timing_seed!=null){
+   if(c.mappo)return c.agent_link?.direct?'direct':'mappo';
+   return c.lifetime_model?'life':c.cooperative?'rl3':'rl2';
+ }
+ if(c.auto_recapture)return 'recapture';
+ if(c.safety_first)return 'safe';
+ if(c.adaptive_burns)return 'adaptive';
+ if(c.weekly_budget)return 'weekly';
+ if(c.geometry_fuel)return 'fuel';
+ return c.geometry_hold?'auto':'free';
+}
+function geometryLabel(c){
+ if(c.timing_seed!=null){
+   const name=c.mappo?agentTitle(c):c.lifetime_model?'冻结评估 · 种子 ':c.cooperative?'寿命均衡 · 种子 ':'自主点火 · 种子 ';
+   return name+c.timing_seed;
+ }
+ return {recapture:'自主恢复',safe:'提前修正',adaptive:'构型自适应',weekly:'滚动七天预算',fuel:'多轨节油',auto:'预测修正',free:'自由飞行'}[archivedMode(c)];
+}
+function fleetTopics(add){
+ const archived=$('fleetRun').hidden?meta?.config:null;
+ const criteria='允许编队旋转。六条星间距离均在容差内才算合格，安全距离为 100 m。';
+ const focus='从零连续积分至第 63 天，保留此前的燃料记录。回放从第 52 天起打开。';
+ if(archived&&['D','E'].includes(archived.natural_case)){
+   add('队形判据',criteria);
+   add(geometryLabel(archived),geometryNotes[archivedMode(archived)]);
+   if(meta.focus_start_s)add('第 52～63 天',focus);
+ }
+ if($('naturalBox').open){
+   add('自然编队','四星独立预设，轨道高度 500 km，倾角 51.6°，编队尺度 1 km。收起预设后可自定义配置。');
+   if(!$('geometrySettings').hidden){
+     add('队形判据',criteria);
+     const mode=$('geometryMode').value;
+     const direct=mode==='mappo'&&$('linkMode').value==='direct';
+     add($('geometryMode').selectedOptions[0].textContent,geometryNotes[direct?'direct':mode]);
+     if($('naturalSpan').value==='focus')add('第 52～63 天',focus);
+     if(mode==='mappo')add('独立评估','使用同一执行方式训练，加载训练归档后更换种子评估。');
+     if(!$('linkInputs').hidden)add('通信异常','中断时，或测距超过传输延迟再加 30 秒仍未更新时，沿用安全规划。');
+     if(!$('lifeFields').hidden)add('训练归档','选择同组的 2～8 条寿命均衡归档，用逗号分隔编号。');
+   }else if(['G','H'].includes($('naturalKind').value)){
+     add('初态设计','保留模板初始位置，调整速度匹配升交点和平均纬度幅角变化率。允许形变，误差仍按原模板计算。');
+   }
+   return;
+ }
+ add('逐星参数','首星为参考星，不点火。各星总质量包含推进剂。');
+ if($('layoutKind').value&&helpText.layoutHelp)add('构型初态',helpText.layoutHelp);
+ if(!$('fleetRun').hidden)add('逐星初态',$('layoutKind').value?'生成后可逐星调整初态。再次生成会覆盖手动修改的轨道参数。':'自定义模式以所填的轨道初态为目标起点。');
+ if(!$('rlSettings').hidden)add('跟飞任务',helpText.rlGoal+'星间安全距离为 100 m。独立评估使用冻结模型。');
+ if($('switchBox').hidden)return;
+ add('机动规划','起点和目标星数相同，各段沿用目标尺度。系统根据推力、燃料和星间距离选择窗口，窗口结束后保持末段构型。');
+ add('捕获判据','所有从星同时满足位置误差 ≤ 3 cm、速度误差 ≤ 1 mm/s，持续 30 秒才确认捕获。');
+ if($('jetMode').value!=='vector')add('脉冲推进','沿星体轴分时点火，最小脉宽 0.1 s，安装偏心 5 mm，姿控限矩 0.06 N·m。'+($('jetMode').value==='eco'?'节油调姿在机动结束前 180 s 开始恢复惯性定姿。':''));
+ if(!$('arrayBox').hidden){
+   add('单星电源','太阳阵 26 W，电池 40 Wh。电量降至 30% 触发保护，回到 35% 时恢复。');
+   add('太阳阵跟踪','从星体 +X 起算安装角，单轴行程 ±160°，转速 2°/s，计入星体遮挡。预测时域 600 s。');
+   if(!$('jobTime').parentElement.hidden)add('业务调度','各星按任务时长和星号错开轮换。优先级从高到低为 3、2、1。支持分段执行和跨星接续。');
+   if(!$('linkParams').hidden)add('星间链路','逐星半双工。超距或地球遮挡时暂停，恢复后续传。已开工的任务还需传检查点。中断时刻与时长须对齐步长，时长为零表示不中断。');
+ }
+}
+function scenarioTopics(add){
+ const scenario=$('scenario').value;
+ if(scenario!=='custom')add($('scenario').selectedOptions[0].textContent,helpText.caseInfo);
+ if(scenario==='triangle'){
+   add('目标与保持','自然周期构型按相对轨道根数生成旋转等边目标。协同控制由两颗从星分担修正。节油模式在捕获后每 2 秒比较滑行和点火。');
+   if(!$('triWheelRow').hidden)add('轮组与磁卸载','单轮转动惯量 0.002 kg·m²，轮速上限 400 rad/s，黏性摩擦系数 1 μN·m·s/rad。磁矩上限 10 A·m²，20% 启动，10% 停止。');
+   if(!$('triScatterFields').hidden)add('推力器误差','推力与方向逐喷口固定。阀门延时与响应时间逐次抽样，偏差限制在三倍标准差内。');
+   if(!$('triNavFields').hidden)add('导航测量','输入值为高斯噪声标准差。首帧初始化后，按测量延迟接收，结合实际推力外推至当前时刻。');
+   if(!$('triNavFields').hidden&&!$('triRadioFields').hidden)add('星间通信','各链路独立丢帧，通信延迟与测量延迟叠加。中断时丢弃在途帧，用本地推力和轨道模型外推。');
+   add('能源调度','平台 10 W，业务 5 W，主星无轮组。电量降至 30% 暂停业务，恢复到 35% 后接通。自主调度预计出影电量不足 75% 时优先保障平台与姿控。');
+ }else if(scenario==='custom'){
+   add('轨道初态','初始相位从升交点沿运动方向量起。从星质量包含推进剂。');
+   add('相对位置','主星为参考，R 径向、T 沿轨、N 法向。关闭保持仍按目标计算误差。');
+   if(!$('mount').hidden)add('推力器布局','两台推力器沿本体 +X 施力，分别装在 +Y 和 −Y 侧，各承担总推力上限的一半。差动推力辅助偏航。');
+   if($('bus').value==='on'){
+     add('独立供电','地影内停止发电。低电时切除业务负载并禁止新点火，保留姿控。');
+     if(!$('energyRow').hidden)add('自主编队','距保护门限 5 个百分点内逐步限制推力。追赶规划预留 5% 初始推进剂，恢复后检查剩余时间。');
+     if(!$('row-hinge').hidden)add('太阳阵安装','安装角从星体 +X 按右手定则绕铰轴量起，跟踪行程以安装角为中心。按球形星体估算遮挡。');
+   }else if(!$('thermalConfig').hidden)add('姿控供电','电池只为三轮和磁力矩器供电，不计发电和其他负载。');
+   if(!$('safetyFields').hidden){
+     add('安全距离','按星间距离筛选预调整和停推轨迹。全部备选轨迹都有风险时，提示风险并选择偏离约束较小的方案。');
+     if(!$('scatterFields').hidden)add('推力器离散','推力与方向逐台抽样，阀门时序逐脉冲抽样，限制在三倍标准差内。联合补偿利用虚拟测力修正脉宽与指向。');
+     if(!$('navFields').hidden)add('导航误差','两星独立采样，输入值为每轴零均值高斯噪声的标准差。首帧定位后按延迟接收。');
+   }
+ }
+}
+for(const button of document.querySelectorAll('[data-help]')){
+ button.onclick=()=>{
+   const panel=$('helpPanel'),list=$('helpTopics');
+   $('helpTitle').textContent=button.getAttribute('aria-label');
+   list.replaceChildren();
+   const build={replay:replayTopics,fleet:fleetTopics,scenario:scenarioTopics}[button.dataset.help];
+   build((name,text)=>{if(text)addPair(list,name,text)});
+   panel.showModal();
+   list.scrollTop=0;
+ };
+}
+$('helpPanel').onclick=e=>{
+ if(e.target!==e.currentTarget)return;
+ const r=e.target.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();
+};
 const guides={earth:'地心惯性系 · 地球纹理示意 · 浅色为本段轨道',pair:'编队几何中心 · 模型放大 · 固定比例尺',chief:'主星 RTN · 浅色为从星本段轨迹'};
 function guide(view){
  tabs('views','view',view);
- $('guide').textContent=guides[view];
+ helpText.guide=guides[view];
 }
 guide('pair');
 try{scene=createScene($('viewport'),note)}catch{note('无法启动三维显示，请检查 WebGL 支持。遥测曲线仍可使用。')}
@@ -96,8 +249,6 @@ function options(review=false){
  for(const [k] of navFields)$(k).disabled||=$('navFields').hidden;
  $('energy').onchange=()=>options();
  $('deputy-protect').onchange=()=>options();
- $('arrayNote').hidden=$('row-hinge').hidden;
- $('oldSupply').hidden=dual;
  for(const id of ['initial_soc','battery_wh']){
    $(id).parentElement.hidden=dual;
    $(id).disabled=dual||review||$('wheelConfig').hidden;
@@ -165,7 +316,6 @@ function configureCase(){
  const sc=$('scenario').value, custom=sc==='custom', review=$('scenario').disabled;
  $('manual').hidden=$('manual').disabled=!custom;
  $('controller').disabled=review||custom;
- $('caseInfo').hidden=custom;
  const recon=sc==='reconfig',mean=sc==='mean';
  const tri=sc==='triangle';
  $('triangleSettings').hidden=!tri;
@@ -176,12 +326,12 @@ function configureCase(){
 
  if(tri){
    $('limitBar').hidden=$('spanBar').hidden=true;
-   $('caseInfo').textContent='主星圆轨道，倾角 51.6°。两颗从星与主星构成等边三角形，初始径向偏差分别取正、负值。主星 100 kg，从星各 80 kg，每 2 秒更新一次。J₂ 或脉冲模式下各从星独立跟踪本星 RTN，推进剂各 2 kg，比冲 220 s。指令上限 0.5 N，固定喷口最短脉宽 0.1 s。';
+   helpText.caseInfo='主星圆轨道，倾角 51.6°。两颗从星与主星构成等边三角形，初始径向偏差分别取正、负值。主星 100 kg，从星各 80 kg，每 2 秒更新一次。J₂ 或脉冲模式下各从星独立跟踪本星 RTN，推进剂各 2 kg，比冲 220 s。指令上限 0.5 N，固定喷口最短脉宽 0.1 s。';
    return;
  }
  if(recon){
    $('limitBar').hidden=$('spanBar').hidden=true;
-   $('caseInfo').textContent='Basilisk 编队重构 · 步长 1 s。主星半长轴 11000 km，偏心率 0.4，倾角 60°。从星 80 kg，推进剂 2 kg，两台推力器各 0.5 N。目标轨道按相同引力模型独立传播。原计划每次提前 400 s 调姿，三轮制动限速，力矩上限 0.06 N·m。姿态误差 ≤ 1° 且角速度 ≤ 0.01°/s 方可点火，关机后恢复惯性姿态。'+($('terminal').value==='on'?'原计划执行完毕并恢复姿态后，按实测相对状态修正位置和速度，随后每 30 s 预测漂移。':'');
+   helpText.caseInfo='Basilisk 编队重构 · 步长 1 s。主星半长轴 11000 km，偏心率 0.4，倾角 60°。从星 80 kg，推进剂 2 kg，两台推力器各 0.5 N。目标轨道按相同引力模型独立传播。原计划每次提前 400 s 调姿，三轮制动限速，力矩上限 0.06 N·m。姿态误差 ≤ 1° 且角速度 ≤ 0.01°/s 方可点火，关机后恢复惯性姿态。'+($('terminal').value==='on'?'原计划执行完毕并恢复姿态后，按实测相对状态修正位置和速度，随后每 30 s 预测漂移。':'');
    return;
  }
  $('limitBar').hidden=custom||mean||$('controller').value!=='official';
@@ -191,10 +341,10 @@ function configureCase(){
  $('matched').disabled=review;
  $('controller').options[0].textContent=mean?'V4 相对位置反馈':'V4 限速反馈';
  $('controller').options[1].textContent=mean?'Basilisk 平均根数反馈':'Basilisk 姿态反馈';
- if(mean){$('caseInfo').textContent='主星 500 km，从星 501 km，倾角 51.6°，初始相位差 −0.1°。目标为同轨跟飞，平均经度差 −0.1° 或对应的固定 RTN 弦位移。地球 J₂ 引力，理想全向推力上限 1 N，推进剂 2 kg，比冲 220 s。运行 12000 s，步长 2 s。';return}
+ if(mean){helpText.caseInfo='主星 500 km，从星 501 km，倾角 51.6°，初始相位差 −0.1°。目标为同轨跟飞，平均经度差 −0.1° 或对应的固定 RTN 弦位移。地球 J₂ 引力，理想全向推力上限 1 N，推进剂 2 kg，比冲 220 s。运行 12000 s，步长 2 s。';return}
  if(custom){$('controller').value='v4';return}
  const point=sc==='pointing';
- $('caseInfo').textContent=(point?'主星自由运动，从星本体系 [1, 2, 3] 轴对准主星。半长轴均为 8000 km，偏心率 0.1，真近点角 0° 和 −10°。从星直接施加力矩。':'双星跟踪同一惯性参考姿态。半长轴 10000、12000 km，偏心率 0.01、0.1，真近点角均为 85.3°。两星均用反作用轮。')+'双星各 750 kg，倾角 33.3°，步长 0.1 s。'+($('controller').value==='braking'?'按剩余转角制动，补偿轮组角动量，力矩上限 0.06 N·m。':$('controller').value==='v4'?'采用 V4 速率环，指令力矩上限 0.06 N·m。':($('matched').value==='yes'?'官方反馈输出在执行机构分配前统一限幅至 0.06 N·m。':'按官方示例设置反馈增益和执行机构。'));
+ helpText.caseInfo=(point?'主星自由运动，从星本体系 [1, 2, 3] 轴对准主星。半长轴均为 8000 km，偏心率 0.1，真近点角 0° 和 −10°。从星直接施加力矩。':'双星跟踪同一惯性参考姿态。半长轴 10000、12000 km，偏心率 0.01、0.1，真近点角均为 85.3°。两星均用反作用轮。')+'双星各 750 kg，倾角 33.3°，步长 0.1 s。'+($('controller').value==='braking'?'按剩余转角制动，补偿轮组角动量，力矩上限 0.06 N·m。':$('controller').value==='v4'?'采用 V4 速率环，指令力矩上限 0.06 N·m。':($('matched').value==='yes'?'官方反馈输出在执行机构分配前统一限幅至 0.06 N·m。':'按官方示例设置反馈增益和执行机构。'));
 }
 $('scenario').onchange=()=>{
  const attitude=['pointing','basic'].includes($('scenario').value);
@@ -335,12 +485,12 @@ function switchForm(){
  for(const field of $('switchBox').querySelectorAll('input,select'))field.disabled=!enabled||review;
  $('wingWatts').disabled||=$('arrayBox').hidden||$('wingWatts').parentElement.hidden;
  const showJobs=!$('wingWatts').disabled||review;
- $('jobHelp').hidden=!showJobs||!['local','shared'].includes($('energyMode').value)||$('energyMode').parentElement.hidden;
+ const hideJobs=!showJobs||!['local','shared'].includes($('energyMode').value)||$('energyMode').parentElement.hidden;
  for(const id of ['jobTime','jobWindow','jobOrder']){
-   $(id).parentElement.hidden=$('jobHelp').hidden;
-   $(id).disabled=review||$('jobHelp').hidden;
+   $(id).parentElement.hidden=hideJobs;
+   $(id).disabled=review||hideJobs;
  }
- $('linkChoice').hidden=$('jobHelp').hidden||$('energyMode').value!=='shared';
+ $('linkChoice').hidden=hideJobs||$('energyMode').value!=='shared';
  $('jobLink').disabled=review||$('linkChoice').hidden;
  $('linkParams').hidden=$('linkChoice').hidden||$('jobLink').value==='off';
  $('pairSetup').hidden=!['value','relay','joint','rolling','balanced','lifetime'].includes($('jobLink').value);
@@ -363,7 +513,7 @@ $('fleetControl').onchange=()=>{
 };
 function learningForm(){
  const base=$('rlMethod').value==='base',load=!base&&$('rlMode').value==='load';
- $('rlGoal').textContent=({precision:'达标奖励需同时满足 3 cm 和 1 mm/s，每克耗油扣 0.1 分。',economy:'达标奖励需同时满足 30 cm 和 10 mm/s，每克耗油扣 0.5 分。',legacy:'按原版位置、速度和耗油公式评分。'})[$('rlTask').value];
+ helpText.rlGoal=({precision:'达标奖励需同时满足 3 cm 和 1 mm/s，每克耗油扣 0.1 分。',economy:'达标奖励需同时满足 30 cm 和 10 mm/s，每克耗油扣 0.5 分。',legacy:'按原版位置、速度和耗油公式评分。'})[$('rlTask').value];
  $('rlModeBox').hidden=base;
  $('rlSource').hidden=!load;
  $('rlTrain').hidden=base||load;
@@ -386,8 +536,8 @@ function updateLayout(){
    $(id).disabled=!active||$('fleetRun').hidden;
  }
  if(kind){
-   [$('scaleLabel').textContent,$('layoutHelp').textContent]=layoutNotes[kind];
-   $('layoutStatus').textContent=JSON.stringify(layoutSpec())===JSON.stringify(generated)?'已生成，可逐星修改。再次生成将重置轨道参数。':'请生成逐星初态后再运行。';
+   [$('scaleLabel').textContent,helpText.layoutHelp]=layoutNotes[kind];
+   $('layoutStatus').textContent=JSON.stringify(layoutSpec())===JSON.stringify(generated)?'初态已生成':'初态待生成';
  }
 }
 for(const id of ['layoutKind','fleetCount',...Object.values(layoutFields)])$(id).addEventListener('input',updateLayout);
@@ -449,11 +599,16 @@ function fleetSize(n){
 }
 function geometrySettings(){
  const show=['D','E'].includes($('naturalKind').value);
+ const mode=$('geometryMode').value;
+ const guarded=mode==='safe'||mode==='recapture';
  $('geometrySettings').hidden=!show;
  const month=$('naturalSpan').querySelector('[value=month]');
- month.hidden=month.disabled=!show||!['fuel','weekly','adaptive','safe'].includes($('geometryMode').value);
+ month.hidden=month.disabled=!show||!(guarded||['fuel','weekly','adaptive'].includes(mode));
  const quarter=$('naturalSpan').querySelector('[value=quarter]');
- quarter.hidden=quarter.disabled=!show||!['adaptive','safe'].includes($('geometryMode').value);
+ const focus=$('naturalSpan').querySelector('[value=focus]');
+ focus.hidden=focus.disabled=!show||!guarded;
+ if(focus.disabled&&$('naturalSpan').value==='focus')$('naturalSpan').value='week';
+ quarter.hidden=quarter.disabled=!show||!(guarded||mode==='adaptive');
  if(quarter.disabled&&$('naturalSpan').value==='quarter')$('naturalSpan').value='week';
  if(month.disabled&&$('naturalSpan').value==='month')$('naturalSpan').value='week';
  $('geometryPct').disabled=!show;
@@ -473,7 +628,6 @@ function geometrySettings(){
  }
  $('naturalSpan').querySelector('[value=orbit]').disabled=agents;
  if(frozen){$('naturalSpan').value='week';$('geometryPct').value='5'}
- $('geometryHint').textContent=agents&&$('linkMode').value==='direct'?'七天 J₂。各星参考邻星上轮点火意图，独立选择喷口和冲量。连续点火、反向抵消和监督接管会扣分。请用同一执行方式训练并更换种子评估。':({mappo:'七天 J₂。三颗从星按本星测距、距离变化率和耗油独立提出修正请求，规划器校验后点火。训练结束后加载归档并更换种子评估。',life:'七天冻结评估，使用训练以外的种子。按约两圈回报学习逐星冲量，计入最短剩余寿命。每星七天预算 38.32 g。',rl3:'联合学习滑行时机、优先修正星和冲量分配。按最高单星耗油和星间耗油差追加扣分。每星七天预算 38.32 g。',rl2:'在安全允许时学习滑行或修正。每 480 秒合格得 1 分，超限扣分。每克耗油扣 2 分，每次点火扣 0.01 分。每星七天预算 38.32 g。',safe:'每星连续七天预算 38.32 g。预判未来两个调度周期。严重超限且下一帧无法恢复时转入安全漂移，预测间距小于 350 m 时优先避让。',adaptive:'每星连续七天预算 38.32 g。每 8 分钟每星最多点火两次，队形或安全距离需要时可放宽次数。',weekly:'每星任意连续七天预算 38.32 g。预测偏差达到容差的 90% 时提前规划，按实际点火扣减。',fuel:'每 8 分钟规划未来约两圈，兼顾全队耗油和单星最大消耗。',auto:'每 120 秒预测未来 40 分钟。',free:'仅评估队形，不点火。'})[$('geometryMode').value];
 }
 $('linkMode').onchange=$('agentPhase').onchange=$('geometryMode').onchange=$('naturalKind').onchange=geometrySettings;
 $('recentLife').onclick=async()=>{
@@ -508,7 +662,12 @@ $('naturalRun').onclick=()=>{
  const timing=shape&&['rl2','rl3','life','mappo'].includes($('geometryMode').value);
  if(timing&&!$('timingSeed').reportValidity())return;
  const active=shape&&$('geometryMode').value!=='free';
- const settings=shape?{geometry_hold:active,geometry_fuel:active&&['fuel','weekly','adaptive','safe'].includes($('geometryMode').value),weekly_budget:['weekly','adaptive','safe'].includes($('geometryMode').value),adaptive_burns:['adaptive','safe'].includes($('geometryMode').value),safety_first:$('geometryMode').value==='safe',maintain:active,geometry_pct:+$('geometryPct').value}:{};
+ const mode=$('geometryMode').value;
+ const guarded=mode==='safe'||mode==='recapture';
+ const adaptive=guarded||mode==='adaptive';
+ const weekly=adaptive||mode==='weekly';
+ const settings=shape?{geometry_hold:active,geometry_fuel:weekly||mode==='fuel',weekly_budget:weekly,
+   adaptive_burns:adaptive,safety_first:guarded,auto_recapture:mode==='recapture',maintain:active,geometry_pct:+$('geometryPct').value}:{};
  if(timing)Object.assign(settings,{cooperative:$('geometryMode').value!=='rl2',geometry_fuel:true,weekly_budget:true,adaptive_burns:true,safety_first:true,timing_seed:+$('timingSeed').value});
  if(timing&&$('geometryMode').value==='mappo'){
    settings.mappo=$('agentPhase').value;
@@ -542,7 +701,10 @@ function fleetDialog(review){
  const cfg=review||!meta?.config.natural_case?(meta?.config.satellites?meta.config:null):null;
  const direct=cfg?.natural_case==='F'||cfg?.geometry_hold;
  $('fleetControl').querySelector('[value="direct"]')?.remove();
- if(direct)$('fleetControl').add(new Option(cfg.geometry_hold?(cfg.timing_seed!=null?(cfg.mappo?agentTitle(cfg):cfg.lifetime_model?'冻结评估 · 种子 ':cfg.cooperative?'寿命均衡 · 种子 ':'自主点火 · 种子 ')+cfg.timing_seed+' · 容差 ':cfg.safety_first?'安全优先 · 容差 ':cfg.adaptive_burns?'构型自适应 · 容差 ':cfg.weekly_budget?'滚动七天预算 · 容差 ':cfg.geometry_fuel?'多轨节油 · 容差 ':'预测修正 · 容差 ')+cfg.geometry_pct+'%':'P2 主动跟飞保持 · 无重构','direct'));
+ if(direct){
+   const name=cfg.geometry_hold?geometryLabel(cfg)+' · 容差 '+cfg.geometry_pct+'%':'P2 主动跟飞保持 · 无重构';
+   $('fleetControl').add(new Option(name,'direct'));
+ }
  $('fleetDuration').max=Math.max(604800,cfg?.duration_s||0);
  $('fleetDuration').value=cfg?.duration_s??6000;
  $('fleetStep').value=cfg?.step_s??5;
@@ -591,7 +753,7 @@ function fleetDialog(review){
  for(const [k,id] of Object.entries(layoutFields))$(id).value=cfgLayout?.[k]??defaults[k];
  generated=cfgLayout?layoutSpec():null;
  $('generate').hidden=review;updateLayout();
- if(review)$('layoutStatus').textContent=(cfg?.geometry_hold?'几何队形保持 · 安全距离 100 m。':direct?'节油脉冲 · 相对轨道根数控制 · 单轴跟踪 · 自适应卸载。':'')+'以下为归档中的实际初态。';
+ if(review)$('layoutStatus').textContent=cfg?.geometry_hold?'几何保持 · 安全距离 100 m':direct?'节油脉冲 · 单轴跟踪 · 自适应卸载':'';
  $('fleetJump').disabled=false;
  $('fleetJump').selectedIndex=0;
  for(const section of $('fleetForm').querySelectorAll('details'))section.open=false;
@@ -733,13 +895,22 @@ function plotPair(){
  const lo=Math.min(...values),hi=Math.max(...values);
  const points=values.map((v,i)=>[360*i/(values.length-1),hi===lo?48:88-80*(v-lo)/(hi-lo)]).join(' ');
  $('fleetPlot').innerHTML='<polyline stroke="#83e5cf" fill="none" points="'+points+'"/><line id="fleetMarker" y2="96" stroke="#ffc87b"/>';
- $('fleetBounds').textContent='范围 '+lo.toFixed(6)+' – '+hi.toFixed(6)+' '+unit+' · 点击曲线定位';
+ $('fleetBounds').textContent='范围 '+lo.toFixed(6)+' – '+hi.toFixed(6)+' '+unit;
  seek(index);
 }
 $('fleetSignal').onchange=$('fleetA').onchange=$('fleetB').onchange=plotPair;
+function chartSample(event,length,padding=0){
+ const box=event.currentTarget.getBoundingClientRect();
+ if(event.clientX<=Math.floor(box.left+padding*box.width))return 0;
+ if(event.clientX>=Math.ceil(box.right-padding*box.width)-1)return length-1;
+ // A click reports a whole CSS pixel. Use its center to avoid a systematic
+ // early bias when several telemetry samples share the same pixel.
+ const x=event.clientX+(Number.isInteger(event.clientX)?0.5:0);
+ const fraction=((x-box.left)/box.width-padding)/(1-2*padding);
+ return Math.round(Math.min(1,Math.max(0,fraction))*(length-1));
+}
 $('fleetPlot').onclick=e=>{
- const box=e.currentTarget.getBoundingClientRect();
- pause();seek(Math.round((e.clientX-box.left)/box.width*(rows.length-1)));
+ pause();seek(chartSample(e,rows.length));
 };
 $('legSelect').onchange=()=>jumpFrame(+$('legSelect').value);
 $('switchJump').onclick=()=>jumpFrame(+$('switchJump').value);
@@ -766,7 +937,7 @@ function fleetSeek(f){
    $('burnLog').textContent=obs?.attitude_deg==null?'':((obs.primary!=null?'喷口调姿中 · 惯性偏转 ':'惯性指向误差 ')+obs.attitude_deg.toFixed(5)+'° · '+(meta.config.switch.pulsed?(obs.pulses.map(p=>['+X','+Y','+Z','−X','−Y','−Z'][p.nozzle]+' '+p.open_s.toFixed(3)+'–'+p.stop_s.toFixed(3)+' s').join(' / ')||'本步未点火'):'连续推力'));
    if(change.seats){
      const days=s=>(s/86400).toFixed(2)+' 天';
-     $('switchPhase').textContent+=' · 站位 '+change.seats.map(i=>i+1).join('/')+(change.life_s==null?' · 末段保持满 1 小时后估算寿命':' · 编队预计剩余 '+days(change.life_s)+(obs.life_s==null?'':' · 所选星 '+days(obs.life_s))+'（按近 '+(change.life_window_s/3600).toFixed(1)+' 小时耗油）');
+     $('switchPhase').textContent+=' · 站位 '+change.seats.map(i=>i+1).join('/')+(change.life_s==null?' · 寿命待估':' · 编队预计剩余 '+days(change.life_s)+(obs.life_s==null?'':' · 所选星 '+days(obs.life_s))+'（按近 '+(change.life_window_s/3600).toFixed(1)+' 小时耗油）');
    }
    if(obs?.predictive_hold)$('burnLog').textContent+=obs.roe?' · J₂ 跟飞 · 相对半长轴误差 '+(obs.roe.elements_m[0]*1000).toFixed(2)+' mm':' · 预测保持';
    const rw=obs?.wheels;
@@ -864,7 +1035,7 @@ function fleetSeek(f){
      $('agentDetail').style.whiteSpace='pre-line';
      $('agentDetail').textContent=timing.local_action?timing.local_action.map((v,i)=>
        (i+2)+' 号星 · '+(timing.requested_body_ns?axisLabel(timing.requested_body_ns[i])+' · ':'')+(timing.axis_action?'邻星点火请求 '+timing.neighbor_ns[i].filter(q=>q.some(Boolean)).length+' 条':'修正意愿 '+v.toFixed(2))+' · 请求 '+(1000*timing.request_ns[i]).toFixed(2)+' mN·s').join('\n'):
-       ($('agentJump').disabled?'本段以自然滑行为主，可切换时段。':timing.rx_s?'六条基线测距数据最大时龄 '+(timing.rx_s.includes(-1)?'未知':(f.time_ns/1e9-Math.min(...timing.rx_s))+' s'):'选择决策时刻，单步查看下一帧实际点火。');
+       ($('agentJump').disabled?'本段自然滑行':timing.rx_s?'六条基线测距数据最大时龄 '+(timing.rx_s.includes(-1)?'未知':(f.time_ns/1e9-Math.min(...timing.rx_s))+' s'):'');
    }
    if(timing.action_cost!=null)$('agentDetail').textContent+='\n连续点火 '+timing.repeated+' 星 · 反向抵消 '+(1000*timing.cancel_ns).toFixed(2)+' mN·s · 本次扣分 '+timing.action_cost.toFixed(3);
    if(timing.request_ns&&timing.version!==6&&timing.action!==0)$('timingInfo').textContent+=' · '+(timing.accepted?(timing.local_scale?'微调已采纳':'连续分配已采纳'):'保留原计划');
@@ -879,9 +1050,9 @@ function fleetSeek(f){
    const study=meta.config.learning;
    $('rlSaved').textContent=(study.episodes||study.model_id?(study.method==='ppo'?'PPO':'RL0')+(study.model_id?' · 独立评估':' · 已保存')+' · 模型编号 '+(study.model_id||meta.id):'传统控制对照');
    $('rlScore').textContent='本步奖励 '+rl.reward.toFixed(4)+' · 累计 '+rl.score.toFixed(3);
-   $('rlObs').textContent=o?'跟飞误差 '+o.error_m.toFixed(5)+' m · 最近星距 '+o.nearest_m.toFixed(2)+' m · 误差变化率（RTN，mm/s） '+o.rate_rtn_m_s.map(x=>(1000*x).toFixed(3)).join(' / '):'参考星不参与动作选择，请选择从星。';
-   $('rlAct').textContent=action?'依据第 '+rl.source_seq+' 帧 · '+(action.residual_rtn?'三轴残差（RTN） '+action.residual_rtn.map(x=>(x*100).toFixed(2)+'%').join(' / '):['滑行','半幅修正','标准修正'][action.index])+' · 实际推力 '+a.thrust_n.toFixed(6)+' N':o?'初始观测，尚未执行动作。':'';
-   $('rlTerms').textContent=action?'本星奖励 '+action.reward.toFixed(5)+'（跟踪 '+action.terms.tracking.toFixed(5)+'，速度 '+action.terms.velocity.toFixed(5)+'，燃料 '+action.terms.fuel.toFixed(5)+'） · 本步取各从星平均值。':'';
+   $('rlObs').textContent=o?'跟飞误差 '+o.error_m.toFixed(5)+' m · 最近星距 '+o.nearest_m.toFixed(2)+' m · 误差变化率（RTN，mm/s） '+o.rate_rtn_m_s.map(x=>(1000*x).toFixed(3)).join(' / '):'参考星 · 无动作';
+   $('rlAct').textContent=action?'依据第 '+rl.source_seq+' 帧 · '+(action.residual_rtn?'三轴残差（RTN） '+action.residual_rtn.map(x=>(x*100).toFixed(2)+'%').join(' / '):['滑行','半幅修正','标准修正'][action.index])+' · 实际推力 '+a.thrust_n.toFixed(6)+' N':o?'初始观测':'';
+   $('rlTerms').textContent=action?'本星奖励 '+action.reward.toFixed(5)+'（跟踪 '+action.terms.tracking.toFixed(5)+'，速度 '+action.terms.velocity.toFixed(5)+'，燃料 '+action.terms.fuel.toFixed(5)+'）':'';
  }
  if(f.relative.max_error_m!=null){
    $('shapeFacts').hidden=!meta.config.natural_case||!f.relative.geometry;
@@ -897,7 +1068,7 @@ function fleetSeek(f){
        $('fleetError').textContent=g.error_pct.toFixed(3)+'% / '+tol+'% · '+(g.error_pct<=tol?'合格':'超限');
        $('shapePass').textContent=g.pass_pct.toFixed(2)+'%';
        $('shapeGap').textContent=closest.toFixed(2)+' m';
-       $('shapeMode').textContent=closest<100?'距离不足':meta.stop_reason?'保护中止':({hold:g.correction?'维形修正':'保持',advance:'提前修正',recover:'恢复受限',drift:'安全漂移',separate:'安全分离',avoid:'主动避让'})[g.guard_mode]||(g.correction?'预测修正':'滑行');
+       $('shapeMode').textContent=closest<100?'距离不足':meta.stop_reason?'保护中止':shapeMode(g);
        $('deviation').classList.toggle('unsafe',!safe);
        if(meta.stop_reason)$('fleetError').textContent+=' · '+meta.stop_reason;
      }else $('fleetError').textContent+=' · 最近 '+closest.toFixed(2)+' m'+(closest<100?' · 低于安全距离':'');
@@ -912,8 +1083,18 @@ function fleetSeek(f){
      const days=f.seq*meta.config.step_s/86400;
      const lifetimes=used.map((delta,i)=>delta>0?days*meta.config.satellites[i].propellant_kg/delta:Infinity);
      const life=Math.min(...lifetimes),limiting=lifetimes.indexOf(life);
-     $('fleetFuel').textContent=(meta.config.geometry_hold?(burns?'本步点火 '+burns+' 次':'滑行')+' · 累计点火 '+shape.shots+' 次 · 耗油 '+(1000*used.reduce((s,x)=>s+x,0)).toFixed(2)+' g'+
-       (days>=1&&Number.isFinite(life)?' · '+(limiting+1)+' 号星日均 '+(used[limiting]*1000/days).toFixed(3)+' g · 推进剂寿命估计 '+life.toFixed(1)+' 天':''):'自由飞行 · 无推力');
+     const parts=meta.config.geometry_hold?[
+       burns?'本步点火 '+burns+' 次':'滑行','累计点火 '+shape.shots+' 次',
+       '耗油 '+(1000*used.reduce((s,x)=>s+x,0)).toFixed(2)+' g'
+     ]:['自由飞行','无推力'];
+     if(meta.config.geometry_hold&&days>=1&&Number.isFinite(life)){
+       parts.push((limiting+1)+' 号星日均 '+(used[limiting]*1000/days).toFixed(3)+' g','推进剂寿命估计 '+life.toFixed(1)+' 天');
+     }
+     $('fleetFuel').replaceChildren(...parts.map(text=>{
+       const part=document.createElement('span');
+       part.textContent=text;
+       return part;
+     }));
    }else $('fleetFuel').textContent=(edge?'观测星误差 '+edge.error_m.toFixed(5)+' m':'参考星 · 自由飞行')+
      ' · 步均推力 '+(a.thrust_n*1000).toFixed(4)+' mN · 余量 '+a.propellant_kg.toFixed(6)+' kg'+limit;
  }
@@ -1050,7 +1231,7 @@ $('design').onsubmit=async event=>{
 function axisLabel(q){const i=q.findIndex(x=>Math.abs(x)>1e-9);return i<0?'滑行':(q[i]>0?'+':'−')+'XYZ'[i]+' 轴'}
 function agentTitle(c){return (c.agent_link?.direct?'意图共享 · ':c.agent_link?.autonomous?'自主点火 · ':'')+'MAPPO '+(c.mappo==='train'?'训练':c.mappo==='resume'?'续训':'评估')+' · 种子\u00a0'}
 function summary(config,run){
- if(config.natural_case)return (run.stop_reason?'安全保护中止 · ':'')+config.natural_case+' · '+({A:'二体同轨跟飞',B:'J₂ 同轨跟飞',C:'J₂ 同轨时间错位',D:'J₂ 自然三角形',E:'J₂ 自然环形',F:'J₂ 主动跟飞（P2）',G:'J₂ 不变根数设计（三角形）',H:'J₂ 不变根数设计（环形）'})[config.natural_case]+(['D','E'].includes(config.natural_case)?(config.timing_seed!=null?(config.mappo?' · '+agentTitle(config):config.lifetime_model?' · 冻结评估 · 种子 ':config.cooperative?' · 寿命均衡 · 种子 ':' · 自主点火 · 种子 ')+config.timing_seed:config.safety_first?' · 安全优先':config.adaptive_burns?' · 构型自适应':config.weekly_budget?' · 滚动七天预算':config.geometry_fuel?' · 多轨节油':config.geometry_hold?' · 预测修正':' · 自由飞行'):'')+' · '+(config.duration_s%86400===0?config.duration_s/86400+' 天':config.duration_s+' s');
+ if(config.natural_case)return (run.stop_reason?'安全保护中止 · ':'')+config.natural_case+' · '+({A:'二体同轨跟飞',B:'J₂ 同轨跟飞',C:'J₂ 同轨时间错位',D:'J₂ 自然三角形',E:'J₂ 自然环形',F:'J₂ 主动跟飞（P2）',G:'J₂ 不变根数设计（三角形）',H:'J₂ 不变根数设计（环形）'})[config.natural_case]+(['D','E'].includes(config.natural_case)?' · '+geometryLabel(config):'')+' · '+(run.focus_start_s?'第 52～63 天复验':config.duration_s%86400===0?config.duration_s/86400+' 天':config.duration_s+' s');
  if(config.switch)return switchNames[config.layout.kind]+' → '+[config.switch.kind,...(config.switch.following||[])].map(k=>switchNames[k]).join(' → ')+(config.switch.economy?' · 节油调姿':config.switch.pulsed?' · 脉冲':' · 连续')+(config.switch.tracking==='single'?' · 单轴跟踪':config.switch.tracking==='fixed'?' · 固定阵':'')+(config.switch.drive_w==null?'':config.switch.link?' · 星间传输':config.switch.jobs==='shared'?' · 跨星协同':config.switch.jobs==='local'?' · 本星任务':config.switch.schedule_service?' · 自主调度':' · 持续业务')+(config.switch.predictive?' · 提前卸载':config.switch.adaptive_unload?' · 自适应磁卸载':config.switch.wheel_power?' · 常规磁卸载':'')+' · '+config.satellites.length+' 星 · '+(config.j2?'J₂ 摄动':'二体')+' · 安全距离 '+config.switch.clearance_m+' m';
  if(config.satellites)return (config.layout?$('layoutKind').querySelector('[value='+config.layout.kind+']').textContent+' · ':'')+config.satellites.length+' 星 · '+(config.j2?'J₂ 摄动':'二体')+(config.learning?' · '+(config.learning.episodes||config.learning.model_id?(config.learning.method==='ppo'?'PPO':'RL0')+(config.learning.model_id?' 独立评估':' 训练 '+config.learning.episodes+' 轮'):'传统控制对照'):config.maintain?' · 自主保持':' · 自由飞行')+' · 步长 '+config.step_s+' s';
  if(config.scenario==='triangle')return (config.geometry==='periodic'?'自然周期三角形 · ':'固定 RTN 三角形 · ')+(config.triangle_nav?.links?'星间通信 · ':'')+(config.jet_scatter?'推力器离散 · ':'')+(config.triangle_nav?'含噪导航 · 延迟 '+config.triangle_nav.delay_s+' s · ':'')+(config.schedule_service?'自主调度 · ':'')+(config.j2?'J₂':'二体')+' · '+(config.drive==='events'?({wheels:'三轮不卸载 · ',unload:'主动磁卸载 · ',adaptive:'能源自适应卸载 · '}[config.wheel_mode]||'')+'事件积分 · 偏心 '+config.offset_mm+' mm'+(config.compensate_events?' · 联合补偿':' · 未补偿'):config.drive==='jets'?'步均脉冲':'理想全向')+' · '+(config.maintain?(config.fuel_predictive?'节油协同预测控制':config.coordinated?'三基线协同控制':'独立控制'):'自然漂移')+' · 边长 '+config.side_m+' m · '+config.altitude_km+' km · '+config.duration_s+' s';
@@ -1089,11 +1270,74 @@ async function jumpFrame(seq,resume=false){
  else await load(()=>meta,seq);
  if(resume&&rows[index].seq===seq)start();
 }
+function shapeMode(g){
+ const protection=({drift:'安全漂移',separate:'安全分离',avoid:'主动避让'})[g.guard_mode];
+ if(protection)return protection;
+ if(g.capture_state==='lost'){
+   const waiting=({budget:'预算受限',phase:'等待相位',minimum_pulse:'等待修正',natural:'自然回归'})[g.recovery_reason];
+   return waiting||(['approach','track'].includes(g.guard_mode)?'分步恢复':'失形待修正');
+ }
+ if(g.capture_state==='confirming')return '整轨确认中';
+ if(g.capture_state==='locked')return '已重新捕获';
+ return ({hold:g.correction?'维形修正':'保持',advance:'提前修正',recover:'恢复受限'})[g.guard_mode]||(g.correction?'预测修正':'滑行');
+}
+function captureReplay(run){
+ const h=run.recapture,box=$('captureReplay');
+ box.hidden=!h;
+ if(!h)return;
+ const hasLoss=h.first_loss_s!=null;
+ const state=!hasLoss?'未失形':h.locked?'已重新捕获':h.open_loss_s!=null?'仍失形':'确认未满一轨';
+ $('captureTitle').textContent='归档末帧 · '+state;
+ const details=$('captureSummary');
+ details.replaceChildren();
+ if(hasLoss){
+   addPair(details,'失形 / 捕获',h.loss_count+' / '+h.capture_count+' 次');
+   addPair(details,'最长连续失形',h.longest_loss_s.toLocaleString()+' s');
+ }
+ const metrics=run.geometry_result;
+ if(metrics){
+   addPair(details,'全程合格率',metrics.qualified_pct.toFixed(4)+'%');
+   addPair(details,'帧间最小星距',metrics.min_swept_m.toFixed(2)+' m');
+   // When the prefix is entirely good, all missed samples belong to the
+   // focus interval. Otherwise do not infer a window rate from a total.
+   const cut=run.focus_start_s;
+   if(cut&&!run.stop_reason&&(!hasLoss||h.first_loss_s>cut)){
+     const count=run.frame_count-1-cut/run.config.step_s;
+     const missed=run.frame_count-Math.round(metrics.qualified_pct/100*run.frame_count);
+     addPair(details,'第 52～63 天合格率',(100*(count-missed)/count).toFixed(4)+'%');
+   }
+   addPair(details,'累计耗油（g）',metrics.fuel_g.map((v,i)=>(i+1)+' 号 '+v.toFixed(3)));
+ }
+ const select=$('captureJump');
+ $('captureNav').hidden=!hasLoss;
+ select.replaceChildren(new Option('选择恢复事件',''));
+ function mark(label,time){
+   if(time!=null)select.add(new Option(label+' · '+time+' s',time/run.config.step_s));
+ }
+ mark('首次失形',h.first_loss_s);
+ mark('首次回到容差内',h.first_return_s);
+ if(h.first_confirmed_s!=null){
+   mark('首次持续合格起点',h.first_confirmed_s-h.confirm_window_s);
+   mark('首次确认捕获',h.first_confirmed_s);
+   if(h.last_confirmed_s!==h.first_confirmed_s){
+     mark('末次持续合格起点',h.last_confirmed_s-h.confirm_window_s);
+     mark('末次确认捕获',h.last_confirmed_s);
+   }
+ }
+ mark('归档末帧',(run.frame_count-1)*run.config.step_s);
+}
+$('captureJump').onchange=async e=>{
+ const value=e.target.value;
+ if(!value)return;
+ e.target.value='';
+ await jumpFrame(+value);
+ if(rows[index]?.seq===+value)history.replaceState(null,'','#'+meta.id+'@'+value);
+};
 $('agentJump').onchange=e=>{if(e.target.value!=='')jumpFrame(+e.target.value)};
 $('segment').onchange=e=>jumpFrame(+e.target.value);
 let readController;
 $('skipArchive').onclick=()=>{readController?.abort();$('skipArchive').disabled=true;note('正在停止读取…')};
-async function load(get,target=0){
+async function load(get,target=null){
  readController=new AbortController();
  pause();
  $('fleetOpen').disabled=$('create').disabled=$('history').disabled=true;
@@ -1101,9 +1345,15 @@ async function load(get,target=0){
  note('正在准备编队轨道与遥测…');
  try{
    const run=await get(),frames=[];
-   if(!run){note('暂无归档，请配置编队初态后运行仿真。');return}
+   if(!run){note('暂无仿真归档');return}
    const sameRun=meta?.id===run.id;
+   const leavingFleet=meta?.config?.scenario==='fleet' && run.config.scenario!=='fleet';
    const total=run.frame_count,step=run.config.step_s;
+   // Share the raw frame number, independent of page size and replay speed.
+   const pointer=archivePointer();
+   const linked=target==null&&run.config.safety_first&&pointer.id===run.id&&Number.isInteger(pointer.seq)&&pointer.seq<total;
+   if(linked)target=pointer.seq;
+   target??=run.focus_start_s?Math.min(total-1,run.focus_start_s/step+1):0;
    const longTriangle=run.config.scenario==='triangle'&&total>18001;
    const longFleet=run.config.scenario==='fleet'&&total>18001;
    const paged=total>48001||longTriangle||longFleet;
@@ -1157,6 +1407,8 @@ async function load(get,target=0){
      $('paired').hidden=true;
      document.querySelector('h1').textContent='多星编队';
      $('fleetTabs').hidden=!run.config.switch;
+     if(!sameRun)$('captureReplay').open=false;
+     captureReplay(run);
      $('fleetPanel').scrollTop=0;
      $('fleetTabs').querySelector('[data-pane=power]').hidden=!run.config.switch?.wheel_power;
      fleetPane(sameRun?$('fleetPanel').dataset.pane:run.config.switch?'maneuver':'measure');
@@ -1239,7 +1491,7 @@ async function load(get,target=0){
        if(radio)$('agentUsage').textContent+=' · 延迟 '+radio.delay_steps*5+' s · 丢帧率 '+radio.loss_pct+'% · 每日中断 '+radio.outage_s+' s';
        if(!sameRun)$('agentId').value=run.config.mappo==='eval'?run.config.mappo_source:run.id;
        $('agentPhase').value=run.mappo_policy.decisions?'eval':'train';
-       $('agentNote').textContent=!run.mappo_policy.decisions?'此归档未触发修正，请运行七天训练。':run.config.natural_case+' 组 · '+run.mappo_policy.decisions+' 次联合决策 · '+(run.config.mappo!=='eval'?run.mappo_policy.updates+' 次更新，已填入训练归档编号':'模型已冻结');
+       $('agentNote').textContent=!run.mappo_policy.decisions?'本次未触发修正':run.config.natural_case+' 组 · '+run.mappo_policy.decisions+' 次联合决策 · '+(run.config.mappo!=='eval'?run.mappo_policy.updates+' 次更新，已填入训练归档编号':'模型已冻结');
      }
      if(run.config.lifetime_model){
        $('lifeModel').value=run.config.lifetime_model;
@@ -1261,7 +1513,7 @@ async function load(get,target=0){
      $('fleetB').selectedIndex=run.config.maintain?0:1;
      $('fleetA').selectedIndex=run.config.maintain?1:0;
      if(keepPair)[$('fleetA').selectedIndex,$('fleetB').selectedIndex]=keepPair;
-     history.replaceState(null,'','#'+run.id);
+     history.replaceState(null,'','#'+run.id+(linked?'@'+target:''));
      $('summary').textContent=summary(run.config,run);
      $('cursor').max=count-1;$('end').textContent='共 '+run.config.duration_s+' s';
      $('console').hidden=false;
@@ -1272,7 +1524,7 @@ async function load(get,target=0){
    }
    for(const key of ['stress','degrade','retry','extended','trio']) $('study').querySelector('[value='+key+']').disabled=!run.config.hold?.hard;
    if(!run.config.hold?.hard&&$('study').selectedOptions[0].disabled)$('study').value='paired';
-   $('study').onchange();$('paired').hidden=!(run.config.hold?.scatter&&run.config.hold.navigation);
+   $('paired').hidden=!(run.config.hold?.scatter&&run.config.hold.navigation);
    const triangle=run.config.scenario==='triangle';
    document.querySelector('h1').textContent=triangle?'三星编队':'双星编队';
    $('triStatus').hidden=$('lastDeputy').hidden=!triangle;
@@ -1311,16 +1563,19 @@ async function load(get,target=0){
    }
    jump.onchange=()=>{if(jump.value){jumpFrame(+jump.value);jump.value=''}};
  }
- kind=triangle?(sameRun&&paged?kind:'e'):sameRun&&paged?kind:recon?'b':run.config.scenario==='mean'?'m':run.config.scenario?'a':run.config.hold?.enabled?'c':'r';tabs('quantity','key',kind);
+ if(!sameRun)kind=triangle?'e':recon?'b':run.config.scenario==='mean'?'m':run.config.scenario?'a':run.config.hold?.enabled?'c':'r';
+ tabs('quantity','key',kind);
    history.replaceState(null,'','#'+run.id);
    $('summary').textContent=summary(run.config,run);
    $('cursor').max=count-1;
    $('end').textContent='共 '+run.config.duration_s+' s';
    $('console').hidden=false;
    scene?.load(rows,run.earth_radius_m);
+   // A constellation can force the chief/earth view. Start the smaller formation in its own frame.
+   if(leavingFleet){guide('pair');scene?.view('pair')}
    buildCharts();seek(target-offset);
    note(scene?'':'当前设备未启用 WebGL，三维画面不可用。');
- }catch(e){note(e.name==='AbortError'?'已停止读取，可重新选择归档或配置仿真。':e.message)}
+ }catch(e){note(e.name==='AbortError'?'已停止读取':e.message)}
  finally{$('archiveLoad').hidden=true;$('skipArchive').disabled=false;$('console').inert=false;$('fleetOpen').disabled=$('create').disabled=$('history').disabled=false}
 }
 function filterRuns(){
@@ -1340,7 +1595,7 @@ async function list(){
  $('more').disabled=true;
  try{
    const runs=await api('?offset='+historyOffset+'&limit=20');
-   if(!historyOffset&&!runs.length)$('runs').textContent='暂无归档，请先配置仿真。';
+   if(!historyOffset&&!runs.length)$('runs').textContent='暂无归档';
    for(const run of runs){
      const item=document.createElement('button'),small=document.createElement('small');
      item.textContent=summary(run.config,run);
@@ -1429,7 +1684,8 @@ function buildCharts(){
      i--;
    }
    const stable=i<rows.length&&rows.at(-1).time_ns-rows[i].time_ns>=30e9;
-   $('settling').textContent=(stable?'稳定进入 '+(rows[i].time_ns/1e9).toFixed(1)+' s':'本次未稳定收敛')+' · 指向误差 ≤ 1°、'+(point?'视线横向':'本体')+'角速度误差 ≤ 0.01°/s，持续至结束且至少 30 s';
+   $('settling').textContent=stable?'稳定收敛时刻 '+(rows[i].time_ns/1e9).toFixed(1)+' s':'本次未稳定收敛';
+   helpText.settling='指向误差 ≤ 1°，'+(point?'视线横向':'本体')+'角速度误差 ≤ 0.01°/s。两项持续满足到结束且不少于 30 秒，取该段起始时刻。';
  }
  const bus=kind==='p',craft=$('craft').value;
  $('supplyBar').hidden=!bus;
@@ -1456,7 +1712,7 @@ function buildCharts(){
  const pulsed=meta.config.hold?.pulsed;
  const jointNames=fixed?['指向误差',pulsed?'1 号平均推力':'1 号推力器',pulsed?'2 号平均推力':'2 号推力器']:['指向误差','全向推力','累计耗油'];
  const key={r:'r_rtn_m',v:'v_rtn_m_s',e:'error_rtn_m'}[kind];
- $('hint').textContent=triPower?'发电为当前帧，负载为上一积分步平均值。':triHeat?'磁力矩器功耗为整组线圈功耗。':triRW?'力矩取轮对星体的步均反力矩，摩擦损耗为步均功率。':propulsion?'相对本星 RTN 的姿态误差 · 合推力按上一积分步的冲量折算，耗油按各喷口分别累计。':fleet?'各星独立原始帧 · 控制推力为上一积分步施加的惯性系合力。':terminal&&rows[0].seq?'按初始半长轴对应的名义周期分圈。':held?'从速度匹配后首次恢复惯性指向开始，包含之后所有修正。':terminal?'从第三次关机开始。速度误差已扣除目标相对运动和 RTN 坐标系转动。':maneuver?'按当前参考姿态计算。推进页查看同一时刻的 RTN 位置误差、推力与耗油。':oe?'从星减主星，扣除目标差。P、Q 为平均赤道根数的偏心率与倾角分量，无量纲。':att?(point?'主星未控。误差为从星指定轴与主星视线的夹角。':'误差为相对惯性参考的最短旋转角。')+'力矩显示矢量模，实际值对应刚结束的动力学步。':bus?'地影与保护为当前状态，负载和充放电为上一周期平均值。':wheels?(battery?(rows[0].deputy.power?'功耗仅含姿控，电量为从星整机值。':'仅统计姿控负载，不含发电。'):thermal?'三台轮通过共用安装板散热。':mag?'卸载量对应上一控制周期。':power?'功耗含待机功率，制动不回收。':'控制力矩含摩擦反作用。'):joint?'指向误差为步末本体 +X 与本步需求方向的夹角。'+(fixed?'':'理想全向无需调姿。'):control?'推力为上一积分步实际施力。':kind==='e'?'误差为实际位置减目标位置。':meta.config.scenario==='triangle'?'按所选基线方向计算，分量均投影到主星 RTN 坐标系。':'以主星为原点，';
+ helpText.hint=triPower?'发电为当前帧，负载为上一积分步平均值。':triHeat?'磁力矩器功耗为整组线圈功耗。':triRW?'力矩取轮对星体的步均反力矩，摩擦损耗为步均功率。':propulsion?'相对本星 RTN 的姿态误差 · 合推力按上一积分步的冲量折算，耗油按各喷口分别累计。':fleet?'各星独立原始帧 · 控制推力为上一积分步施加的惯性系合力。':terminal&&rows[0].seq?'按初始半长轴对应的名义周期分圈。':held?'从速度匹配后首次恢复惯性指向开始，包含之后所有修正。':terminal?'从第三次关机开始。速度误差已扣除目标相对运动和 RTN 坐标系转动。':maneuver?'按当前参考姿态计算。推进页查看同一时刻的 RTN 位置误差、推力与耗油。':oe?'从星减主星，扣除目标差。P、Q 为平均赤道根数的偏心率与倾角分量，无量纲。':att?(point?'主星未控。误差为从星指定轴与主星视线的夹角。':'误差为相对惯性参考的最短旋转角。')+'力矩显示矢量模，实际值对应刚结束的动力学步。':bus?'地影与保护为当前状态，负载和充放电为上一周期平均值。':wheels?(battery?(rows[0].deputy.power?'功耗仅含姿控，电量为从星整机值。':'仅统计姿控负载，不含发电。'):thermal?'三台轮通过共用安装板散热。':mag?'卸载量对应上一控制周期。':power?'功耗含待机功率，制动不回收。':'控制力矩含摩擦反作用。'):joint?'指向误差为步末本体 +X 与本步需求方向的夹角。'+(fixed?'':'理想全向无需调姿。'):control?'推力为上一积分步实际施力。':kind==='e'?'误差为实际位置减目标位置。':meta.config.scenario==='triangle'?'按所选基线方向计算，分量均投影到主星 RTN 坐标系。':'R 为径向，T 为沿轨方向，N 为轨道面法向。';
  $('charts').replaceChildren();
  chartList=(triPower?['太阳阵发电','总负载','荷电状态']:triHeat?['单轮功耗','磁力矩器功耗','轮体温度']:triRW?['轮速','实际力矩','摩擦损耗']:propulsion?['姿态指向误差','步均合推力','累计耗油']:fleet?['地心距离','惯性速度','控制推力']:terminal?['RTN 位置误差','相对速度误差','实际合推力']:maneuver?['姿态误差','推力轴偏差','实际控制力矩']:oe?(kind==='m'?['平均半长轴误差','平均经度误差','RTN 位置误差']:['偏心率分量差模','倾角分量差模','实际推力']):att?[point?'视线指向误差':'姿态误差',ratePlot?$('attSignal').selectedOptions[0].textContent:'指令力矩','实际控制力矩']:bus?['太阳阵发电','总负载','荷电状态']:wheels?names:joint?jointNames:control?['位置误差',pulsed?'步均推力':'实际推力','累计耗油']:['R 径向','T 沿轨','N 法向']).map((name,axis)=>{
    const series=windowRows.map(f=>triPower?((p)=>[p.solar_w,p.load_w,100*p.soc][axis])(f[$('member').value].power):triHeat?((w)=>[w.power_w[axisIndex],w.coil_w,w.wheel_c[axisIndex]][axis])(f[$('member').value].wheels):triRW?((w)=>[w.speed_rad_s[axisIndex],w.actual_nm?.[axisIndex]??0,(w.loss_j?.[axisIndex]??0)/2][axis])(f[$('member').value].wheels):propulsion?((s)=>[s.pointing_deg,Math.hypot(...s.force_n),s.fuel_used_kg][axis])(f[$('member').value]):fleet?Math.hypot(...f[$('member').value][['r_n_m','v_n_m_s','force_n'][axis]]):terminal?[f.relative.error_m,f.relative.speed_error_m_s,f.relative.thrust_n][axis]:maneuver?[f.relative.maneuver.error_deg,f.relative.pointing_deg,Math.hypot(...f.relative.actuator_nm)][axis]:oe?meanValue(f.relative,axis):att?attitudeSeries(f[subject],axis):bus?[f[craft].power.solar_w,f[craft].power.load_w,100*f[craft].power.soc][axis]:wheels?wheelValues(f)[axis]:joint?(axis===0?f.relative.pointing_deg:fixed?f.relative.jets_n[axis-1]:axis===1?f.relative.thrust_n:f.relative.fuel_used_kg):control?f.relative[['error_m','thrust_n','fuel_used_kg'][axis]]:edge(f)[key][axis]);
@@ -1486,8 +1742,7 @@ function buildCharts(){
      '<div class="axis bar"><span>'+windowRows[0].time_ns/1e9+' s</span><span>'+(high-low<(oe?1e-13:kind==='r' ? .001 : .000001)?'近似恒定':format(low)+' ～ '+format(high))+'</span><span>'+windowRows.at(-1).time_ns/1e9+' s</span></div>';
    const svg=node.querySelector('svg'),marker=svg.querySelector('circle'),line=svg.querySelector('line');
    svg.onclick=e=>{
-     const rect=svg.getBoundingClientRect();
-     pause();seek(first+Math.round(Math.min(1,Math.max(0,((e.clientX-rect.left)*400/rect.width-5)/390))*(series.length-1)));
+     pause();seek(first+chartSample(e,series.length,5/400));
    };
    $('charts').append(node);
    return seq=>{
@@ -1635,8 +1890,7 @@ function seek(i){
        return [300*u,20-18*(e[6]-w0-dw*u)/Math.max(peak,1e-8)].join(',');
      }).join(' ');
      panel.innerHTML+='<div class="bar"><b>本体 Z 轴角速度微扰</b><span>'+ (peak*1e6).toFixed(3)+' μrad/s</span></div>'+
-       '<svg viewBox="0 0 300 40" preserveAspectRatio="none" aria-label="角速度微扰"><path stroke="#647789" d="M0 20H300"/><polyline fill="none" stroke="#ffc87b" points="'+path+'"/></svg>'+
-       '<small>事件采样相对步首、步末线性趋势的最大偏差</small>';
+       '<svg viewBox="0 0 300 40" preserveAspectRatio="none" aria-label="角速度微扰"><path stroke="#647789" d="M0 20H300"/><polyline fill="none" stroke="#ffc87b" points="'+path+'"/></svg>';
    }
  }
  scene?.seek(index);
@@ -1663,15 +1917,18 @@ $('play').onclick=()=>playing?pause():start();
 $('prev').onclick=()=>{jumpFrame(rows[index].seq-1)};
 $('next').onclick=()=>{jumpFrame(rows[index].seq+1)};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+function archivePointer(){
+ const match=/^#([a-f0-9]{32})(?:@(\d{1,9}))?$/.exec(location.hash);
+ return {id:match?.[1],seq:match?.[2]===undefined?undefined:+match[2]};
+}
 window.addEventListener('hashchange',()=>{
- const requested=location.hash.slice(1);
- if(/^[a-f0-9]{32}$/.test(requested)&&requested!==meta?.id){
+ const {id:requested,seq}=archivePointer();
+ if(requested&&(requested!==meta?.id||seq!==undefined)){
    if($('history').disabled)location.reload();
    else load(()=>api('/'+requested));
  }
 });
-const id=location.hash.slice(1);
-$('study').onchange=()=>{$('studyNote').textContent=$('study').value==='trio'?'长时域复验三例，保持原安全门限。':$('study').value==='retry'?'复验原分级试验中未达标的 10 例，优先保持星间距离。':['stress','degrade','extended'].includes($('study').value)?'固定原目标，分别测试从星高度偏差（±50、±150、±300 m）、导航噪声、推力器离散性（各 1.5、2、3 倍）及三项叠加。每档 10 次，共 120 次，请保持页面打开。':'沿用本次装机和扰动幅度，共生成 60 条归档，请保持页面打开。';};
+const {id}=archivePointer();
 await load(async()=>{
  if(/^[a-f0-9]{32}$/.test(id))return api('/'+id);
  const [last]=await api('?limit=1');

@@ -36,9 +36,8 @@ article>.bar{padding:12px 18px;border-bottom:1px solid var(--line)}
 #viewport,#viewport canvas{position:absolute;inset:0;width:100%;height:100%}
 #viewport canvas{touch-action:none;cursor:grab}
 #viewport canvas:active{cursor:grabbing}
-.tag,#guide{position:absolute;pointer-events:none;background:#071522d9;font-size:13px;border-radius:5px;padding:3px 8px;white-space:nowrap}
+.tag{position:absolute;pointer-events:none;background:#071522d9;font-size:13px;border-radius:5px;padding:3px 8px;white-space:nowrap}
 .tag{transform:translate(-50%,-50%);border:1px solid #ffffff30}
-#guide{left:12px;top:12px;color:#c0d5e5;white-space:normal}
 .tools{position:absolute;right:12px;bottom:12px;gap:5px}
 .tools button{background:#0c1c29dc;font-size:13px;padding:6px 10px}
 .transport{border-top:1px solid var(--line);padding:15px 21px 18px}
@@ -93,7 +92,6 @@ article>.bar,aside,.transport,dialog{padding:12px}
 .legend,.controls,.transport>div{gap:6px}
 .legend,.tools button,#details,#seq,#end{font-size:12px}
 #stage{min-height:clamp(272px,78vw,385px)}
-#guide{font-size:11px;left:5px;top:5px}
 #play{min-width:58px}
 #next,#prev{padding:6px}
 #speed{padding:7px 2px}
@@ -154,7 +152,7 @@ aside>.bar{flex-wrap:wrap;gap:6px}
 #fleetForm .times label{flex:1 1 40%}
 #fleetPanel{gap:14px}
 #fleetState{display:grid;gap:10px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#layoutBox{padding:12px 0}#layoutHelp{display:block;margin-bottom:12px}#layoutStatus{color:var(--mint)}#pairRTN{overflow-wrap:anywhere}
+#layoutBox{padding:12px 0}#layoutStatus{color:var(--mint)}#pairRTN{overflow-wrap:anywhere}
 #fleetPlot{width:100%;background:#091c2a;border-radius:6px}
 #fleetWarning{color:var(--gold)}
 .title .actions{flex-wrap:wrap}
@@ -279,9 +277,11 @@ aside>.bar{flex-wrap:wrap;gap:6px}
 #shapeFacts div:last-child{text-align:right}
 #shapeFacts div:nth-child(2){text-align:center}
 #fleetPanel #fleetFuel,#fleetPanel #timingInfo{line-height:1.55}
-#agentReplay{border-block:1px solid var(--line);padding:8px 0}
-#agentReplay summary{color:var(--mint);font-size:14px}
-#agentReplay[open]{display:grid;gap:8px}
+#agentReplay,#captureReplay{border-block:1px solid var(--line);padding:8px 0}
+#agentReplay summary,#captureReplay summary{color:var(--mint);font-size:14px}
+#agentReplay[open],#captureReplay[open]{display:grid;gap:8px}
+#captureReplay[open]{grid-template-columns:minmax(0,1fr)}
+#captureNav select{width:100%;max-width:100%}
 #agentDetail{color:var(--ink)}
 #fleetPanel #agentMetrics:empty{display:none}
 #fleetPanel #agentUsage{font-size:12px}
@@ -326,3 +326,44 @@ aside>.bar{flex-wrap:wrap;gap:6px}
 #fleetForm:has(#naturalBox[open]) :is(#fleetRun,#fleetWarning),
 #fleetForm #naturalBox[open] ~ *{display:none}
 #fleetForm #naturalRun{margin-top:6px}
+
+/* A single keyboard- and touch-accessible help entry per active view. */
+.headingGroup{display:flex;gap:4px;align-items:center;white-space:nowrap}
+button.helpIcon{position:relative;flex:none;width:32px;height:32px;padding:0;background:none;border:0;border-radius:50%;color:var(--soft);font:600 13px/1 "Segoe UI",sans-serif}
+.helpIcon::before{content:"";position:absolute;inset:7px;border:1.5px solid currentColor;border-radius:50%}
+button.helpIcon:is(:hover,:focus-visible){color:var(--mint);background:#193747}
+main:has(#console[hidden]) #guide,#layoutStatus:empty{display:none}
+#helpPanel{width:min(410px,92vw);max-height:min(78dvh,620px);padding:0;overflow:hidden;border-color:#41637a}
+#helpPanel[open]{display:flex;flex-direction:column}
+#helpPanel::backdrop{background:#01081282;backdrop-filter:none}
+#helpPanel .bar{padding:10px 14px 10px 18px;border-bottom:1px solid var(--line)}
+#helpTitle{font-size:16px}
+#helpPanel button{padding:0;width:34px;height:34px;line-height:1;font-size:22px}
+#helpTopics{margin:0;padding:14px 18px 18px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#41637a transparent;font-size:14px;line-height:1.65}
+#helpTopics:focus-visible{outline-offset:-3px}
+#helpTopics div+div{margin-top:12px}
+#helpTopics dt{color:var(--mint);font-weight:600}
+#helpTopics dd{color:#c0d5e5;margin:2px 0 0;overflow-wrap:anywhere}
+#fleetForm #naturalBox>.times,#fleetForm #geometrySettings>.times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#fleetPanel #fleetFuel:has(span){display:flex;flex-wrap:wrap;gap:0 14px}
+#fleetFuel span{white-space:nowrap}
+#captureSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr));gap:5px 22px;margin:0;font-size:13px;color:var(--soft)}
+#captureSummary div{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+#captureSummary dd{margin:0;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+#captureSummary div:has(span){grid-column:1/-1;display:block}
+#captureSummary div:nth-last-child(2):nth-child(odd){grid-column:1/-1}
+#captureSummary dd:has(span){display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:2px 6px;text-align:left}
+#captureSummary span{white-space:nowrap}
+@media(max-width:600px){
+ #fleetForm #naturalBox>.times,#fleetForm #geometrySettings>.times{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:450px){
+ .headingGroup{gap:0}
+ #fleetForm #fleetJump{width:auto;min-width:0;flex:1}
+ #fleetForm h2{font-size:16px}
+ #captureSummary dd:has(span){grid-template-columns:1fr 1fr}
+}
+@media(pointer:coarse){
+ button.helpIcon{width:36px;height:36px}
+ .helpIcon::before{inset:8px}
+}

@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi import APIRouter, HTTPException, Query
 
 from .archive import read_archive, run_archive
-from .fleet import Fleet, Layout
+from .fleet import FOCUS_END_S, QUARTER_S, Fleet, Layout
 from .triangle import Triangle
 from .dynamics import Formation, Tutorial, MeanStudy, Reconfiguration
 
@@ -49,17 +49,22 @@ def formation_router(root: Path):
     @router.get("/natural/{case}/{span}")
     def natural(
         case: Literal["A", "B", "C", "D", "E", "F", "G", "H"],
-        span: Literal["orbit", "day", "week", "month", "quarter"],
+        span: Literal["orbit", "day", "week", "month", "focus", "quarter"],
     ):
         from .natural import preset
 
-        if span in ("month", "quarter") and case not in ("D", "E"):
+        if span in ("month", "focus", "quarter") and case not in ("D", "E"):
             raise HTTPException(422, "长期验证仅适用于 D、E 多轨节油")
         return preset(
             case,
-            dict(orbit=5680, day=86400, week=604800, month=2592000, quarter=7776000)[
-                span
-            ],
+            dict(
+                orbit=5680,
+                day=86400,
+                week=604800,
+                month=2592000,
+                focus=FOCUS_END_S,
+                quarter=QUARTER_S,
+            )[span],
         )
 
     @router.post("/life/train")
@@ -87,6 +92,7 @@ def formation_router(root: Path):
         timing_trial = (
             isinstance(config, Fleet)
             and config.safety_first
+            and not config.auto_recapture
             and (config.duration_s == 604800 or config.mappo is not None)
         )
         if timing_trial or (

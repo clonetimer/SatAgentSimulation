@@ -1,0 +1,220 @@
+{
+  "drift": {
+    "archive": "45a5d7b37ba949f49147c5ba20863a2e",
+    "trigger": "drift",
+    "trigger_s": 5151840,
+    "ledger_samples": 1261,
+    "trigger_worst_pct": 7.669688819019016,
+    "full_pct": 94.96798163067025,
+    "min_swept_m": 1302.9481078072945,
+    "worst_pct": 7.867474395703889,
+    "shots": [
+      0,
+      5565,
+      5319,
+      5419
+    ],
+    "fuel_g": [
+      0.0,
+      333.17166250006005,
+      371.8389278239538,
+      378.5007100723876
+    ],
+    "peak_week_g": [
+      0.0,
+      38.319999995371745,
+      38.320000000076696,
+      38.31999999545793
+    ],
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": 6170340,
+      "last_confirmed_s": 6221310,
+      "loss_count": 676,
+      "capture_count": 3,
+      "longest_loss_s": 1135,
+      "open_loss_s": null,
+      "locked": true
+    },
+    "last_bad_s": 6215625,
+    "days_66_90_pct": 92.25277777777777,
+    "first_recovery_decision_s": 5152320,
+    "first_recovery_pulse_end_frame_s": 5152325,
+    "initial_at_recovery": {
+      "spent_g": [
+        0.0,
+        224.46349739743465,
+        242.340085048123,
+        230.36466168440816
+      ],
+      "preceding_week_g": [
+        0.0,
+        32.70526799243578,
+        38.11095812359167,
+        27.414625334582382
+      ]
+    },
+    "end_error_pct": 2.2917068605375124,
+    "confirmed_intervals": [
+      {
+        "start_s": 6164660,
+        "confirmed_s": 6170340,
+        "last_inside_s": 6174430,
+        "open_at_end": false,
+        "max_error_pct_first_orbit": 4.997393471629863
+      },
+      {
+        "start_s": 6185910,
+        "confirmed_s": 6191590,
+        "last_inside_s": 6197090,
+        "open_at_end": false,
+        "max_error_pct_first_orbit": 4.997672647639151
+      },
+      {
+        "start_s": 6215630,
+        "confirmed_s": 6221310,
+        "last_inside_s": 7776000,
+        "open_at_end": true,
+        "max_error_pct_first_orbit": 4.997239693094602
+      }
+    ],
+    "last_48h": {
+      "spent_g": [
+        0.0,
+        7.586247675734455,
+        6.970294039735791,
+        7.629024674676657
+      ],
+      "shots": [
+        0,
+        146,
+        121,
+        127
+      ],
+      "qualified_pct": 100.0,
+      "min_week_used_g": [
+        0.0,
+        27.949988745731105,
+        22.57980744430796,
+        30.019821868322083
+      ],
+      "max_credit_ns": [
+        82.67398216,
+        22.372915590668732,
+        33.958883051781015,
+        17.907327212504235
+      ],
+      "worst_error_pct": 4.819170664504691
+    },
+    "last_burn_end_frame_s": [
+      null,
+      7772165,
+      7774565,
+      7771205
+    ]
+  },
+  "separate": {
+    "archive": "45a5d7b37ba949f49147c5ba20863a2e",
+    "trigger": "separate",
+    "trigger_s": 5357280,
+    "ledger_samples": 1261,
+    "trigger_worst_pct": 60.681614061569725,
+    "full_pct": 76.02425667164566,
+    "min_swept_m": 397.5926336932635,
+    "worst_pct": 71.88580162720015,
+    "shots": [
+      0,
+      5450,
+      4919,
+      4685
+    ],
+    "fuel_g": [
+      0.0,
+      372.7817125506798,
+      395.60450542841807,
+      383.6226987322511
+    ],
+    "peak_week_g": [
+      0.0,
+      38.319999995414584,
+      38.320000000076696,
+      38.31999999545761
+    ],
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": 7460860,
+      "last_confirmed_s": 7460860,
+      "loss_count": 1533,
+      "capture_count": 1,
+      "longest_loss_s": 190815,
+      "open_loss_s": 7775795,
+      "locked": false
+    },
+    "last_bad_s": 7776000,
+    "days_66_90_pct": 35.02337962962963,
+    "first_recovery_decision_s": 5357760,
+    "first_recovery_pulse_end_frame_s": 5357765,
+    "initial_at_recovery": {
+      "spent_g": [
+        0.0,
+        224.46349739743465,
+        242.52548799589403,
+        230.36466168440816
+      ],
+      "preceding_week_g": [
+        0.0,
+        22.28572444320443,
+        25.118215688676685,
+        20.053404553665786
+      ]
+    },
+    "end_error_pct": 5.483705830621044,
+    "confirmed_intervals": [
+      {
+        "start_s": 7455180,
+        "confirmed_s": 7460860,
+        "last_inside_s": 7579625,
+        "open_at_end": false,
+        "max_error_pct_first_orbit": 4.996053192802052
+      }
+    ],
+    "last_48h": {
+      "spent_g": [
+        0.0,
+        13.316030043802641,
+        10.913402311699883,
+        0.0
+      ],
+      "shots": [
+        0,
+        186,
+        151,
+        0
+      ],
+      "qualified_pct": 51.391782407407405,
+      "min_week_used_g": [
+        0.0,
+        24.76164891006664,
+        27.4040076734359,
+        38.31083322581952
+      ],
+      "max_credit_ns": [
+        82.67398216,
+        29.251640817540896,
+        23.550849552845964,
+        0.019776976123737466
+      ],
+      "worst_error_pct": 13.978845663092244
+    },
+    "last_burn_end_frame_s": [
+      null,
+      7775045,
+      7753925,
+      7574405
+    ]
+  }
+}

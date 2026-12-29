@@ -1,0 +1,653 @@
+{
+  "R1focus": {
+    "archive": "45a5d7b37ba949f49147c5ba20863a2e",
+    "case": "E",
+    "engine": "Basilisk",
+    "version": "2.11.0+satfix2",
+    "auto_recapture": false,
+    "streams": 5,
+    "full": {
+      "frames": 1088641,
+      "qualified": 1019256,
+      "qualified_pct": 93.62645720673758,
+      "worst_pct": 71.88580162720015,
+      "min_sample_m": 397.59480634061157,
+      "min_swept_m": 397.5926336932635,
+      "closest_step_end_s": 5357015,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5443200,
+      "longest_observed_loss_s": 264740,
+      "shots": [
+        0,
+        3249,
+        3268,
+        3290
+      ],
+      "fuel_g": [
+        0.0,
+        224.46349739743465,
+        242.52548799589403,
+        230.36466168440816
+      ],
+      "max_edge_error_pct": [
+        20.260171931777514,
+        52.40494209293374,
+        18.213587948392874,
+        71.88580162720015,
+        12.090775988083102,
+        71.10388490545402
+      ]
+    },
+    "between_samples": {
+      "max_sample_speed_m_s": 7625.994399183252,
+      "min_sample_radius_m": 6864303.05218877,
+      "max_chord_departure_m": 0.5106133771883159,
+      "min_distance_lower_bound_m": 397.0820203160752,
+      "gravity_gradient_bound_s2": 3.2121674470446116e-06
+    },
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": null,
+      "last_confirmed_s": null,
+      "loss_count": 94,
+      "capture_count": 0,
+      "longest_loss_s": 264740,
+      "open_loss_s": 5178460,
+      "locked": false
+    },
+    "confirmed_intervals": [],
+    "decision_reasons": {},
+    "prefix_sha256": {
+      "chief": "ca4a985b7a780e2d660c4aac30a8d724a94058113ce38a351a6c971571228772",
+      "sat2": "be38a4f132f28c9e4b4f49823a29478cd30f2fe91279d5d4c4fb89639a039977",
+      "sat3": "03278965d2a25d1f1930208b74a8afcd6e42338d5879a530cf3bd09526e18104",
+      "sat4": "19433a4b25604bc7f607b42404d798a89ce8d2f729840a5b1726bce53e52ef73",
+      "relative": "43556f02228f6011156e65b387ad22e4a7f084e59c4bfc5c3b07a57d34ba0c05"
+    },
+    "days_52_63": {
+      "frames": 207360,
+      "qualified": 137975,
+      "qualified_pct": 66.53886959876543,
+      "worst_pct": 71.88580162720015,
+      "min_sample_m": 397.59480634061157,
+      "min_swept_m": 397.5926336932635,
+      "closest_step_end_s": 5357015,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5443200,
+      "longest_observed_loss_s": 264740,
+      "shots": [
+        0,
+        517,
+        556,
+        475
+      ],
+      "fuel_g": [
+        0.0,
+        40.2219977632241,
+        46.24065347455164,
+        31.984704891215856
+      ],
+      "max_edge_error_pct": [
+        20.260171931777514,
+        52.40494209293374,
+        18.213587948392874,
+        71.88580162720015,
+        12.090775988083102,
+        71.10388490545402
+      ]
+    },
+    "day_count": 63,
+    "longest_loss": {
+      "begin_s": 5178460,
+      "return_s": null,
+      "open_at_end": true
+    },
+    "final_contiguous_good_s": 0
+  },
+  "Efocus": {
+    "archive": "7c898fe5e2634b479215f2faa6d41bd5",
+    "case": "E",
+    "engine": "Basilisk",
+    "version": "2.11.0+satfix2",
+    "auto_recapture": true,
+    "streams": 5,
+    "full": {
+      "frames": 1088641,
+      "qualified": 1087218,
+      "qualified_pct": 99.86928656921795,
+      "worst_pct": 5.4096108010216355,
+      "min_sample_m": 1337.7101127534472,
+      "min_swept_m": 1337.7058996339329,
+      "closest_step_end_s": 5040250,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5228580,
+      "longest_observed_loss_s": 360,
+      "shots": [
+        0,
+        3520,
+        3501,
+        3613
+      ],
+      "fuel_g": [
+        0.0,
+        233.27542264736013,
+        260.57559609853786,
+        247.69831332276837
+      ],
+      "max_edge_error_pct": [
+        5.4096108010216355,
+        5.1121400734047135,
+        5.390239047524958,
+        4.995091138021546,
+        4.8002970012998025,
+        4.993464299632555
+      ]
+    },
+    "between_samples": {
+      "max_sample_speed_m_s": 7625.994399183252,
+      "min_sample_radius_m": 6864303.05218877,
+      "max_chord_departure_m": 0.5028437266252354,
+      "min_distance_lower_bound_m": 1337.2030559073075,
+      "gravity_gradient_bound_s2": 3.2121674470446116e-06
+    },
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": 5048610,
+      "last_confirmed_s": 5234265,
+      "loss_count": 57,
+      "capture_count": 3,
+      "longest_loss_s": 360,
+      "open_loss_s": null,
+      "locked": true
+    },
+    "confirmed_intervals": [
+      {
+        "start_s": 5042930,
+        "confirmed_s": 5048610,
+        "phase_deg": 360.9309653220016,
+        "worst_pct": 4.998088483868313,
+        "between_samples_upper_pct": 4.99914270950188,
+        "following_orbit": {
+          "phase_deg": 360.9309721165995,
+          "worst_pct": 4.919975644046803,
+          "between_samples_upper_pct": 4.921337549667348
+        },
+        "next_loss_s": 5146310,
+        "last_inside_s": 5146305
+      },
+      {
+        "start_s": 5160570,
+        "confirmed_s": 5166250,
+        "phase_deg": 360.9300596318411,
+        "worst_pct": 4.998182625140357,
+        "between_samples_upper_pct": 4.9992368517189245,
+        "following_orbit": {
+          "phase_deg": 360.9300624457923,
+          "worst_pct": 5.1019466149831665,
+          "between_samples_upper_pct": 5.103199419014515
+        },
+        "next_loss_s": 5167575,
+        "last_inside_s": 5167570
+      },
+      {
+        "start_s": 5228585,
+        "confirmed_s": 5234265,
+        "phase_deg": 360.93001801339824,
+        "worst_pct": 4.99642307486674,
+        "between_samples_upper_pct": 4.997477283782903,
+        "following_orbit": {
+          "phase_deg": 360.93002118268896,
+          "worst_pct": 4.9697070687785505,
+          "between_samples_upper_pct": 4.970761009518809
+        },
+        "next_loss_s": null,
+        "last_inside_s": 5443200
+      }
+    ],
+    "decision_reasons": {
+      "minimum_pulse": 58,
+      "phase": 94,
+      "budget": 80
+    },
+    "prefix_sha256": {
+      "chief": "ca4a985b7a780e2d660c4aac30a8d724a94058113ce38a351a6c971571228772",
+      "sat2": "851e937cdcae656ee1d89ec75484a8ee20e6514236561ebae4a3f94b886ca679",
+      "sat3": "325a6456279acf530a5b7fb94536239bc56f06d78f1bf49b6ac82dd266479c08",
+      "sat4": "67ea1e317c04b0004d2e87578e5586c004a8648a9a565f676a160a8b36bcd498",
+      "relative": "ab2584dddb85ba746ee77dd55a3b5f68ad0106803dc6d7a157b549a7bf72bfb1"
+    },
+    "days_52_63": {
+      "frames": 207360,
+      "qualified": 205937,
+      "qualified_pct": 99.31375385802468,
+      "worst_pct": 5.4096108010216355,
+      "min_sample_m": 1337.7101127534472,
+      "min_swept_m": 1337.7058996339329,
+      "closest_step_end_s": 5040250,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5228580,
+      "longest_observed_loss_s": 360,
+      "shots": [
+        0,
+        788,
+        789,
+        798
+      ],
+      "fuel_g": [
+        0.0,
+        49.033923013149575,
+        64.29076157719548,
+        49.31835652957606
+      ],
+      "max_edge_error_pct": [
+        5.4096108010216355,
+        5.1121400734047135,
+        5.390239047524958,
+        4.995091138021546,
+        4.8002970012998025,
+        4.993464299632555
+      ]
+    },
+    "matching_initial_history": {
+      "archive": "45a5d7b37ba949f49147c5ba20863a2e",
+      "matched": {
+        "chief": {
+          "frames": 1008001,
+          "last_s": 5040000
+        },
+        "sat2": {
+          "frames": 1008001,
+          "last_s": 5040000
+        },
+        "sat3": {
+          "frames": 1008001,
+          "last_s": 5040000
+        },
+        "sat4": {
+          "frames": 1008001,
+          "last_s": 5040000
+        },
+        "relative": {
+          "frames": 1007944,
+          "last_s": 5039715
+        }
+      }
+    },
+    "day_count": 63,
+    "longest_loss": {
+      "begin_s": 5040070,
+      "return_s": 5040430,
+      "open_at_end": false
+    },
+    "final_contiguous_good_s": 214615
+  },
+  "D90": {
+    "archive": "d6037b424a844af1975ad2c15fe27fd7",
+    "case": "D",
+    "engine": "Basilisk",
+    "version": "2.11.0+satfix2",
+    "auto_recapture": true,
+    "streams": 5,
+    "full": {
+      "frames": 1555201,
+      "qualified": 1555201,
+      "qualified_pct": 100.0,
+      "worst_pct": 4.722612127405323,
+      "min_sample_m": 476.50673812651854,
+      "min_swept_m": 476.50463996182754,
+      "closest_step_end_s": 4558645,
+      "first_bad_s": null,
+      "last_bad_s": null,
+      "longest_observed_loss_s": 0,
+      "shots": [
+        0,
+        3983,
+        4580,
+        4264
+      ],
+      "fuel_g": [
+        0.0,
+        115.8599675617007,
+        211.80814000734216,
+        217.10568011460828
+      ],
+      "max_edge_error_pct": [
+        4.721493841605029,
+        4.672060246129561,
+        4.647069093598921,
+        4.722612127405323,
+        4.629074760841845,
+        4.64812345001453
+      ]
+    },
+    "between_samples": {
+      "max_sample_speed_m_s": 7625.578622792261,
+      "min_sample_radius_m": 6864259.041313158,
+      "max_chord_departure_m": 0.49271124220150886,
+      "min_distance_lower_bound_m": 476.01192871962604,
+      "gravity_gradient_bound_s2": 3.2121674470446116e-06
+    },
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": null,
+      "first_return_s": null,
+      "first_confirmed_s": null,
+      "last_confirmed_s": null,
+      "loss_count": 0,
+      "capture_count": 0,
+      "longest_loss_s": 0,
+      "open_loss_s": null,
+      "locked": true
+    },
+    "confirmed_intervals": [],
+    "decision_reasons": {},
+    "prefix_sha256": {
+      "chief": "02d4bd8f99df7c2dfdadaa8c6b9b654ae349648ff7d748e4c7efeb2cfc5898e5",
+      "sat2": "158a987a3741bf5b902a01498785f50f63241a0c8ff8fec18acead8814671fcd",
+      "sat3": "45ba2db5a95b88a5b6c206b7a9136a7c4dbea0f4e7d78cff9fb80a1695ea98f3",
+      "sat4": "c3717bdfdbb0b0e797224c54a5175e14693bfcf2333f9ddaba29b0218cf760b6",
+      "relative": "66edcf4da89bc0323bdac350d2787f6c0bb4544828e4751a57d431bcce3b5a7b"
+    },
+    "days_52_63": {
+      "frames": 207360,
+      "qualified": 207360,
+      "qualified_pct": 100.0,
+      "worst_pct": 4.698652374696288,
+      "min_sample_m": 476.50673812651854,
+      "min_swept_m": 476.50463996182754,
+      "closest_step_end_s": 4558645,
+      "first_bad_s": null,
+      "last_bad_s": null,
+      "longest_observed_loss_s": 0,
+      "shots": [
+        0,
+        565,
+        590,
+        640
+      ],
+      "fuel_g": [
+        0.0,
+        17.212931746606095,
+        31.271593290062462,
+        32.52529134355564
+      ],
+      "max_edge_error_pct": [
+        4.698652374696288,
+        4.5773845844921945,
+        4.631909238769949,
+        4.683550127889369,
+        4.573887902666451,
+        4.609274407576846
+      ]
+    },
+    "day_count": 90
+  },
+  "R1E90": {
+    "archive": "625ad2c12cdd49e19cf86603d90d6b6c",
+    "case": "E",
+    "engine": "Basilisk",
+    "version": "2.11.0+satfix2",
+    "auto_recapture": false,
+    "streams": 5,
+    "full": {
+      "frames": 1555201,
+      "qualified": 1019290,
+      "qualified_pct": 65.5407243179499,
+      "worst_pct": 300.1917409713935,
+      "min_sample_m": 365.5240823316775,
+      "min_swept_m": 365.48861651730357,
+      "closest_step_end_s": 6552915,
+      "first_bad_s": 5039720,
+      "last_bad_s": 7776000,
+      "longest_observed_loss_s": 2178385,
+      "shots": [
+        0,
+        3260,
+        3272,
+        3292
+      ],
+      "fuel_g": [
+        0.0,
+        226.4282028786273,
+        243.3598012608851,
+        230.73546757995024
+      ],
+      "max_edge_error_pct": [
+        194.60938762233346,
+        212.5884239672087,
+        240.9998362682953,
+        275.0868353933596,
+        101.7430669614523,
+        300.1917409713935
+      ]
+    },
+    "between_samples": {
+      "max_sample_speed_m_s": 7625.994399183252,
+      "min_sample_radius_m": 6864048.070438909,
+      "max_chord_departure_m": 0.5426871931373128,
+      "min_distance_lower_bound_m": 364.94592932416623,
+      "gravity_gradient_bound_s2": 3.2121674470446116e-06
+    },
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": null,
+      "last_confirmed_s": null,
+      "loss_count": 100,
+      "capture_count": 0,
+      "longest_loss_s": 2178385,
+      "open_loss_s": 5597615,
+      "locked": false
+    },
+    "confirmed_intervals": [],
+    "decision_reasons": {},
+    "prefix_sha256": {
+      "chief": "ca4a985b7a780e2d660c4aac30a8d724a94058113ce38a351a6c971571228772",
+      "sat2": "be38a4f132f28c9e4b4f49823a29478cd30f2fe91279d5d4c4fb89639a039977",
+      "sat3": "03278965d2a25d1f1930208b74a8afcd6e42338d5879a530cf3bd09526e18104",
+      "sat4": "19433a4b25604bc7f607b42404d798a89ce8d2f729840a5b1726bce53e52ef73",
+      "relative": "43556f02228f6011156e65b387ad22e4a7f084e59c4bfc5c3b07a57d34ba0c05"
+    },
+    "days_52_63": {
+      "frames": 207360,
+      "qualified": 137975,
+      "qualified_pct": 66.53886959876543,
+      "worst_pct": 71.88580162720015,
+      "min_sample_m": 397.59480634061157,
+      "min_swept_m": 397.5926336932635,
+      "closest_step_end_s": 5357015,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5443200,
+      "longest_observed_loss_s": 264740,
+      "shots": [
+        0,
+        517,
+        556,
+        475
+      ],
+      "fuel_g": [
+        0.0,
+        40.2219977632241,
+        46.24065347455164,
+        31.984704891215856
+      ],
+      "max_edge_error_pct": [
+        20.260171931777514,
+        52.40494209293374,
+        18.213587948392874,
+        71.88580162720015,
+        12.090775988083102,
+        71.10388490545402
+      ]
+    },
+    "matched_prefix_archive": "45a5d7b37ba949f49147c5ba20863a2e",
+    "day_count": 90,
+    "longest_loss": {
+      "begin_s": 5597615,
+      "return_s": null,
+      "open_at_end": true
+    },
+    "final_contiguous_good_s": 0
+  },
+  "E90": {
+    "archive": "f8409edadb444d73a4684df4b4d62c64",
+    "case": "E",
+    "engine": "Basilisk",
+    "version": "2.11.0+satfix2",
+    "auto_recapture": true,
+    "streams": 5,
+    "full": {
+      "frames": 1555201,
+      "qualified": 1553778,
+      "qualified_pct": 99.9085005732378,
+      "worst_pct": 5.4096108010216355,
+      "min_sample_m": 1337.7101127534472,
+      "min_swept_m": 1337.7058996339329,
+      "closest_step_end_s": 5040250,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5228580,
+      "longest_observed_loss_s": 360,
+      "shots": [
+        0,
+        5459,
+        5106,
+        5355
+      ],
+      "fuel_g": [
+        0.0,
+        320.93166244758197,
+        365.79836326045245,
+        372.2710927439017
+      ],
+      "max_edge_error_pct": [
+        5.4096108010216355,
+        5.1121400734047135,
+        5.390239047524958,
+        4.995091138021546,
+        4.812656596389986,
+        4.993464299632555
+      ]
+    },
+    "between_samples": {
+      "max_sample_speed_m_s": 7625.994399183252,
+      "min_sample_radius_m": 6863797.347723659,
+      "max_chord_departure_m": 0.5028437266252354,
+      "min_distance_lower_bound_m": 1337.2030559073075,
+      "gravity_gradient_bound_s2": 3.2121674470446116e-06
+    },
+    "capture": {
+      "confirm_window_s": 5680,
+      "first_loss_s": 5039720,
+      "first_return_s": 5040060,
+      "first_confirmed_s": 5048610,
+      "last_confirmed_s": 5234265,
+      "loss_count": 57,
+      "capture_count": 3,
+      "longest_loss_s": 360,
+      "open_loss_s": null,
+      "locked": true
+    },
+    "confirmed_intervals": [
+      {
+        "start_s": 5042930,
+        "confirmed_s": 5048610,
+        "phase_deg": 360.9309653220016,
+        "worst_pct": 4.998088483868313,
+        "between_samples_upper_pct": 4.99914270950188,
+        "following_orbit": {
+          "phase_deg": 360.9309721165995,
+          "worst_pct": 4.919975644046803,
+          "between_samples_upper_pct": 4.921337549667348
+        },
+        "next_loss_s": 5146310,
+        "last_inside_s": 5146305
+      },
+      {
+        "start_s": 5160570,
+        "confirmed_s": 5166250,
+        "phase_deg": 360.9300596318411,
+        "worst_pct": 4.998182625140357,
+        "between_samples_upper_pct": 4.9992368517189245,
+        "following_orbit": {
+          "phase_deg": 360.9300624457923,
+          "worst_pct": 5.1019466149831665,
+          "between_samples_upper_pct": 5.103199419014515
+        },
+        "next_loss_s": 5167575,
+        "last_inside_s": 5167570
+      },
+      {
+        "start_s": 5228585,
+        "confirmed_s": 5234265,
+        "phase_deg": 360.93001801339824,
+        "worst_pct": 4.99642307486674,
+        "between_samples_upper_pct": 4.997477283782903,
+        "following_orbit": {
+          "phase_deg": 360.93002118268896,
+          "worst_pct": 4.9697070687785505,
+          "between_samples_upper_pct": 4.970761009518809
+        },
+        "next_loss_s": null,
+        "last_inside_s": 7776000
+      }
+    ],
+    "decision_reasons": {
+      "minimum_pulse": 535,
+      "phase": 1056,
+      "budget": 80,
+      "natural": 2
+    },
+    "prefix_sha256": {
+      "chief": "ca4a985b7a780e2d660c4aac30a8d724a94058113ce38a351a6c971571228772",
+      "sat2": "851e937cdcae656ee1d89ec75484a8ee20e6514236561ebae4a3f94b886ca679",
+      "sat3": "325a6456279acf530a5b7fb94536239bc56f06d78f1bf49b6ac82dd266479c08",
+      "sat4": "67ea1e317c04b0004d2e87578e5586c004a8648a9a565f676a160a8b36bcd498",
+      "relative": "ab2584dddb85ba746ee77dd55a3b5f68ad0106803dc6d7a157b549a7bf72bfb1"
+    },
+    "days_52_63": {
+      "frames": 207360,
+      "qualified": 205937,
+      "qualified_pct": 99.31375385802468,
+      "worst_pct": 5.4096108010216355,
+      "min_sample_m": 1337.7101127534472,
+      "min_swept_m": 1337.7058996339329,
+      "closest_step_end_s": 5040250,
+      "first_bad_s": 5039720,
+      "last_bad_s": 5228580,
+      "longest_observed_loss_s": 360,
+      "shots": [
+        0,
+        788,
+        789,
+        798
+      ],
+      "fuel_g": [
+        0.0,
+        49.033923013149575,
+        64.29076157719548,
+        49.31835652957606
+      ],
+      "max_edge_error_pct": [
+        5.4096108010216355,
+        5.1121400734047135,
+        5.390239047524958,
+        4.995091138021546,
+        4.8002970012998025,
+        4.993464299632555
+      ]
+    },
+    "matched_prefix_archive": "7c898fe5e2634b479215f2faa6d41bd5",
+    "day_count": 90,
+    "longest_loss": {
+      "begin_s": 5040070,
+      "return_s": 5040430,
+      "open_at_end": false
+    },
+    "final_contiguous_good_s": 2547415
+  }
+}

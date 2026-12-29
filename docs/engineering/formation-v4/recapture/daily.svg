@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 506" width="1020" height="506" role="img" aria-labelledby="title desc">
+<title id="title">E 组环形编队第 52 至 90 天对照</title>
+<desc id="desc">上图为四星六边同时合格的当日帧比例，下图为三颗从星从第零天起的累计推进剂消耗。原策略在失形后停止大部分修正，自主恢复仍持续维形。</desc>
+<rect width="1020" height="506" fill="#fbfdff"/>
+<g font-family="Microsoft YaHei UI,Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" font-variant-numeric="tabular-nums">
+<text x="26.0" y="36.0" font-size="22" font-weight="700" text-anchor="start" fill="#152f46">E 组  ·  失形前后的队形与耗油</text>
+<path d="M658.0 29.0L693.0 29.0" fill="none" stroke="#a14c21" stroke-width="3" stroke-dasharray="7 4"/>
+<text x="702.0" y="34.0" font-size="15" font-weight="600" text-anchor="start" fill="#a14c21">原安全优先</text>
+<path d="M844.0 29.0L879.0 29.0" fill="none" stroke="#02756f" stroke-width="3" />
+<text x="888.0" y="34.0" font-size="15" font-weight="600" text-anchor="start" fill="#02756f">自主恢复</text>
+<text x="26.0" y="72.0" font-size="16" font-weight="600" text-anchor="start" fill="#152f46">当日队形合格率（%）</text>
+<text x="326.8" y="72.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">第 63 天复验结束</text>
+<rect x="91.0" y="90" width="235.75" height="122" fill="#e9f3fa"/>
+<path d="M91.0 212.0L870.0 212.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="216.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">0</text>
+<path d="M91.0 181.5L870.0 181.5" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="186.0" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">25</text>
+<path d="M91.0 151.0L870.0 151.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="155.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">50</text>
+<path d="M91.0 120.5L870.0 120.5" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="125.0" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">75</text>
+<path d="M91.0 90.0L870.0 90.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="94.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">100</text>
+<path d="M91.0 212.0L91.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="91.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">52</text>
+<path d="M173.0 212.0L173.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="173.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">56</text>
+<path d="M255.0 212.0L255.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="255.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">60</text>
+<path d="M316.5 212.0L316.5 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="316.5" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">63</text>
+<path d="M419.0 212.0L419.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="419.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">68</text>
+<path d="M501.0 212.0L501.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="501.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">72</text>
+<path d="M583.0 212.0L583.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="583.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">76</text>
+<path d="M665.0 212.0L665.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="665.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">80</text>
+<path d="M747.0 212.0L747.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="747.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">84</text>
+<path d="M829.0 212.0L829.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="829.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">88</text>
+<path d="M870.0 212.0L870.0 216.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="870.0" y="234.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">90</text>
+<text x="909.0" y="234.0" font-size="13" font-weight="400" text-anchor="start" fill="#455e73">仿真日</text>
+<path d="M326.8 90.0L326.8 212.0" fill="none" stroke="#98b4ca" stroke-width="1" stroke-dasharray="3 4"/>
+<polyline points="91.00,90.000 111.50,90.000 132.00,90.000 152.50,90.000 173.00,90.000 193.50,90.000 214.00,90.000 234.50,91.447 255.00,94.151 275.50,94.448 296.00,90.000 316.50,90.000 337.00,90.000 357.50,90.000 378.00,90.000 398.50,90.000 419.00,90.000 439.50,90.000 460.00,90.000 480.50,90.000 501.00,90.000 521.50,90.000 542.00,90.000 562.50,90.000 583.00,90.000 603.50,90.000 624.00,90.000 644.50,90.000 665.00,90.000 685.50,90.000 706.00,90.000 726.50,90.000 747.00,90.000 767.50,90.000 788.00,90.000 808.50,90.000 829.00,90.000 849.50,90.000 870.00,90.000" fill="none" stroke="#02756f" stroke-width="2.7" stroke-linejoin="round" />
+<circle cx="91.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="214.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="234.5" cy="91.447" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="255.0" cy="94.151" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="275.5" cy="94.448" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="296.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="316.5" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="337.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="357.5" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="378.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="870.0" cy="90.000" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<text x="882.0" y="95.0" font-size="15" font-weight="600" text-anchor="start" fill="#02756f">100.0%</text>
+<polyline points="91.00,90.000 111.50,90.000 132.00,90.000 152.50,90.000 173.00,90.000 193.50,90.000 214.00,90.000 234.50,122.999 255.00,180.872 275.50,212.000 296.00,212.000 316.50,212.000 337.00,212.000 357.50,211.760 378.00,212.000 398.50,212.000 419.00,212.000 439.50,212.000 460.00,212.000 480.50,212.000 501.00,212.000 521.50,212.000 542.00,212.000 562.50,212.000 583.00,212.000 603.50,212.000 624.00,212.000 644.50,212.000 665.00,212.000 685.50,212.000 706.00,212.000 726.50,212.000 747.00,212.000 767.50,212.000 788.00,212.000 808.50,212.000 829.00,212.000 849.50,212.000 870.00,212.000" fill="none" stroke="#a14c21" stroke-width="2.7" stroke-linejoin="round" stroke-dasharray="7 4"/>
+<circle cx="91.0" cy="90.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="214.0" cy="90.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="234.5" cy="122.999" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="255.0" cy="180.872" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="275.5" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="296.0" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="316.5" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="337.0" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="357.5" cy="211.760" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="378.0" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="870.0" cy="212.000" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<text x="882.0" y="217.0" font-size="15" font-weight="600" text-anchor="start" fill="#a14c21">0.0%</text>
+<text x="26.0" y="267.0" font-size="16" font-weight="600" text-anchor="start" fill="#152f46">三颗从星累计耗油（g）</text>
+<text x="326.8" y="267.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">第 63 天复验结束</text>
+<rect x="91.0" y="285" width="235.75" height="140" fill="#e9f3fa"/>
+<path d="M91.0 425.0L870.0 425.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="429.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">500</text>
+<path d="M91.0 405.0L870.0 405.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="409.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">600</text>
+<path d="M91.0 365.0L870.0 365.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="369.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">800</text>
+<path d="M91.0 325.0L870.0 325.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="329.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">1000</text>
+<path d="M91.0 285.0L870.0 285.0" fill="none" stroke="#dce6ef" stroke-width="1" />
+<text x="79.0" y="289.5" font-size="13" font-weight="400" text-anchor="end" fill="#455e73">1200</text>
+<path d="M91.0 425.0L91.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="91.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">52</text>
+<path d="M173.0 425.0L173.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="173.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">56</text>
+<path d="M255.0 425.0L255.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="255.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">60</text>
+<path d="M316.5 425.0L316.5 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="316.5" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">63</text>
+<path d="M419.0 425.0L419.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="419.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">68</text>
+<path d="M501.0 425.0L501.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="501.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">72</text>
+<path d="M583.0 425.0L583.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="583.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">76</text>
+<path d="M665.0 425.0L665.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="665.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">80</text>
+<path d="M747.0 425.0L747.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="747.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">84</text>
+<path d="M829.0 425.0L829.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="829.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">88</text>
+<path d="M870.0 425.0L870.0 429.0" fill="none" stroke="#455e73" stroke-width="1" />
+<text x="870.0" y="447.0" font-size="13" font-weight="400" text-anchor="middle" fill="#455e73">90</text>
+<text x="909.0" y="447.0" font-size="13" font-weight="400" text-anchor="start" fill="#455e73">仿真日</text>
+<path d="M326.8 285.0L326.8 425.0" fill="none" stroke="#98b4ca" stroke-width="1" stroke-dasharray="3 4"/>
+<polyline points="91.00,406.783 111.50,404.331 132.00,401.747 152.50,399.054 173.00,396.343 193.50,393.643 214.00,390.488 234.50,387.012 255.00,384.485 275.50,381.822 296.00,379.248 316.50,376.690 337.00,374.094 357.50,371.451 378.00,368.910 398.50,366.252 419.00,363.632 439.50,361.046 460.00,358.639 480.50,356.317 501.00,354.021 521.50,351.771 542.00,349.577 562.50,347.367 583.00,345.163 603.50,342.951 624.00,340.714 644.50,338.477 665.00,336.312 685.50,334.092 706.00,331.835 726.50,329.505 747.00,327.133 767.50,324.745 788.00,322.383 808.50,319.962 829.00,317.629 849.50,315.334 870.00,313.200" fill="none" stroke="#02756f" stroke-width="2.7" stroke-linejoin="round" />
+<circle cx="91.0" cy="406.783" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="234.5" cy="387.012" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="316.5" cy="376.690" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="460.0" cy="358.639" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="665.0" cy="336.312" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="870.0" cy="313.200" r="3.2" fill="#02756f" stroke="#fbfdff" stroke-width="1"/>
+<text x="882.0" y="318.2" font-size="15" font-weight="600" text-anchor="start" fill="#02756f">1,059.0 g</text>
+<polyline points="91.00,406.783 111.50,404.331 132.00,401.747 152.50,399.054 173.00,396.343 193.50,393.643 214.00,390.488 234.50,386.313 255.00,385.566 275.50,385.566 296.00,385.566 316.50,385.529 337.00,385.529 357.50,385.529 378.00,385.529 398.50,385.529 419.00,385.492 439.50,385.492 460.00,385.492 480.50,385.455 501.00,385.455 521.50,385.352 542.00,385.315 562.50,385.278 583.00,385.192 603.50,385.192 624.00,385.192 644.50,385.155 665.00,385.155 685.50,385.155 706.00,385.155 726.50,385.044 747.00,384.932 767.50,384.932 788.00,384.932 808.50,384.932 829.00,384.932 849.50,384.932 870.00,384.895" fill="none" stroke="#a14c21" stroke-width="2.7" stroke-linejoin="round" stroke-dasharray="7 4"/>
+<circle cx="91.0" cy="406.783" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="234.5" cy="386.313" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="316.5" cy="385.529" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="460.0" cy="385.492" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="665.0" cy="385.155" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<circle cx="870.0" cy="384.895" r="3.2" fill="#a14c21" stroke="#fbfdff" stroke-width="1"/>
+<text x="882.0" y="389.9" font-size="15" font-weight="600" text-anchor="start" fill="#a14c21">700.5 g</text>
+<text x="26.0" y="487.0" font-size="14" font-weight="400" text-anchor="start" fill="#455e73">每点代表一天。合格率按当日 17,280 个时刻计算，耗油从仿真起点累加。浅蓝区域为第 52～63 天。</text>
+</g></svg>

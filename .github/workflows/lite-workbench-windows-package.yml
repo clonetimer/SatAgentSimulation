@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "src/sat_sim/web/workbench-v2.html"
+      - "src/sat_sim/web/*tutorial*"
       - "src/sat_sim/web/workbench-v2.css"
       - "src/sat_sim/web/spacecraft-studio.css"
       - "src/sat_sim/web/spacecraft-studio.js"
@@ -68,6 +69,8 @@ jobs:
               Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
               throw "Lite EXE did not serve the responsive workbench within 60 seconds."
             }
+            $tutorial = Invoke-WebRequest "http://127.0.0.1:18765/assets/workbench-tutorial.html" -TimeoutSec 10
+            if (-not $tutorial.Content.Contains("tutorial-lessons.js")) { throw "Tutorial entry missing." }
             $css = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-studio.css" -TimeoutSec 10
             if ($css.StatusCode -ne 200 -or -not $css.Content.Contains("max-width: none;")) { throw "R1.1 responsive CSS baseline was not served by the R1.2 EXE." }
             $image = Invoke-WebRequest "http://127.0.0.1:18765/assets/spacecraft-structure.webp" -TimeoutSec 10
@@ -87,10 +90,20 @@ jobs:
           $binary = Get-ChildItem $root -Filter "*windows-x64.zip" | Select-Object -First 1
           $source = Get-ChildItem $root -Filter "*-source.zip" | Select-Object -First 1
           if (-not $binary -or -not $source) { throw "Expected binary and source archives were not produced." }
+          $offline = Get-ChildItem $root -File -Filter "*-tutorial-zh-CN.html" | Select-Object -First 1
+          if (-not $offline) { throw "Standalone tutorial missing." }
           if (-not (Test-Path "$root\SHA256SUMS.txt")) { throw "SHA256SUMS.txt is missing." }
-          Get-Content "$root\SHA256SUMS.txt"
-          Get-FileHash $binary.FullName -Algorithm SHA256
-          Get-FileHash $source.FullName -Algorithm SHA256
+          $checksums = Get-Content "$root\SHA256SUMS.txt"
+          foreach ($asset in @($binary, $source, $offline)) {
+            $digest = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($checksums -cnotcontains "$digest  $($asset.Name)") { throw "Checksum mismatch for $($asset.Name)" }
+            Write-Output "Verified $($asset.Name)"
+          }
+          $stage = Get-ChildItem $root -Directory -Filter "*windows-x64" | Select-Object -First 1
+          $embedded = Get-FileHash (Join-Path $stage.FullName "卫星仿真交互教程.html") -Algorithm SHA256
+          if ($embedded.Hash -ne (Get-FileHash $offline.FullName -Algorithm SHA256).Hash) {
+            throw "Embedded and standalone tutorials differ."
+          }
       - name: Upload Windows Lite package and source
         if: always()
         uses: actions/upload-artifact@v4
