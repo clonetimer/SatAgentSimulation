@@ -57,7 +57,7 @@ def orbit_elements(orbit):
     )
 
 
-def scenario(seed, steps, level):
+def scenario(seed, steps, level, *, pressure=None):
     """Draw only targets reachable during this pass, before choosing any actions."""
     rng = np.random.default_rng(seed)
     test = level == 3
@@ -145,7 +145,7 @@ def scenario(seed, steps, level):
                 value=(1, 3, 6)[priority - 1],
             )
         )
-    return dict(
+    case = dict(
         seed=seed,
         orbit=orbit,
         stations=stations,
@@ -160,6 +160,55 @@ def scenario(seed, steps, level):
         if test
         else "uniform",
     )
+    if pressure:
+        case["pressure"] = pressure
+        extend_sites(case, track, pressure["additional_targets"], held_out=test)
+    return case
+
+
+def extend_sites(case, track, extra, *, held_out):
+    """Append nested blocks without advancing the original mission's RNG."""
+    jobs = case["targets"]
+    rng = np.random.default_rng([case["seed"], 510])
+    is_city = case["distribution"] == "city"
+    used = {(t["lat"], t["lon"]) for t in jobs}
+    pool = []
+    # Draw a single ordered supplement for all three loads. Remain within
+    # the held-out catalog, preferring cities closest to the ground track.
+    for attempt in range(12):
+        catalog = (
+            cities(held_out)
+            if is_city
+            else sample_sites(scene.UniformTargets(420), int(rng.integers(2**31)))
+        )
+        xyz = np.stack([site.r_LP_P for site in catalog])
+        best = ((xyz / np.linalg.norm(xyz, axis=1, keepdims=True)) @ track.T).max(
+            axis=1
+        )
+        cone = min(15, 9 + attempt) if is_city else 9
+        for i in rng.permutation(np.flatnonzero(best > np.cos(np.radians(cone)))):
+            position = coordinates(xyz[i])
+            if position not in used:
+                pool.append((*position, catalog[i].name if is_city else None))
+                used.add(position)
+        if len(pool) >= 12:
+            break
+    if len(pool) < extra:
+        raise RuntimeError("Insufficient distinct supplementary targets")
+    for start in range(0, extra, 4):
+        for i, rank in enumerate(rng.permutation([1, 2, 3, 3])):
+            lat, lon, city = pool[start + i]
+            jobs.append(
+                dict(
+                    id=f"T{len(jobs) + 1}",
+                    lat=lat,
+                    lon=lon,
+                    city=city,
+                    source="city" if is_city else "uniform",
+                    priority=int(rank),
+                    value=(1, 3, 6)[rank - 1],
+                )
+            )
 
 
 class EventSatellite(sim.TargetSatellite):
@@ -179,7 +228,7 @@ class EventSatellite(sim.TargetSatellite):
         idx = self.sat_args["bufferNames"].index(target.name)
         msg = self.dynamics.storageUnit.storageUnitDataOutMsg
         before = msg.read().storedData[idx]
-        self._image_event_name = "image_" + target.name
+        self._image_event_name = "image_" + self.name + "_" + target.name
 
         def captured(simulator):
             self.imaged += 1
@@ -199,10 +248,10 @@ class EventSatellite(sim.TargetSatellite):
 class OpportunityEnv(MissionEnv):
     """A fixed number of jobs per horizon, with new sites and windows per reset."""
 
-    def __init__(self, steps, mode="learned"):
+    def __init__(self, steps, mode="learned", *, targets=None):
         super().__init__(
             None,
-            sim.target_list(steps),
+            targets if targets is not None else sim.target_list(steps),
             steps,
             sim.STATIONS,
             sim.STORAGE_MBIT,
@@ -262,6 +311,11 @@ class OpportunityEnv(MissionEnv):
             ),
         )
         state, _ = self.native.reset(seed=seed)
+        return self.bind(state), {}
+
+    def bind(self, state, *, allow_missing=False):
+        """Link a freshly reset native spacecraft to its local observations and ledger."""
+        jobs = self.targets
         sat = self.native.satellite
         windows = {
             o["object"].name: o["window"]
@@ -269,6 +323,9 @@ class OpportunityEnv(MissionEnv):
             if o["type"] == "target"
         }
         for job in jobs:
+            if allow_missing and job["id"] not in windows:
+                job.update(start_s=0, end_s=0, access_s=None)
+                continue
             start, end = windows[job["id"]]
             job.update(
                 start_s=int(np.ceil(start)),
@@ -292,7 +349,7 @@ class OpportunityEnv(MissionEnv):
         sat.dynamics.simulator.AddModelToTask(
             sat.dynamics.task_name, self.run.storage_log, ModelPriority=-1
         )
-        return self.features(), {}
+        return self.features()
 
     def features(self):
         # Avoid requesting out-of-horizon windows or padding with a duplicate
@@ -350,17 +407,17 @@ class OpportunityEnv(MissionEnv):
             mask[2 : 2 + len(ordered)] = ordered
         return mask
 
-    def step(self, action):
+    def prepare(self, action):
         i = int(action)
         if not self.action_space.contains(i) or not self.action_masks()[i]:
             raise ValueError("Unavailable opportunity")
         now = self.run.frames[-1]["seconds"]
-        self.native.simulator.max_step_duration = 60
+        interval = 60
         if not i and self.mode != "baseline":
             openings = [
                 job["start_s"] - now for job in self.targets if job["start_s"] > now
             ]
-            self.native.simulator.max_step_duration = min([60, *openings])
+            interval = min([60, *openings])
         sat = self.native.satellite
         sat._disable_image_event()
         job = self.slots()[i - 2] if i >= 2 else None
@@ -369,7 +426,16 @@ class OpportunityEnv(MissionEnv):
             # straddles closing time. Storage is updated one tick after FSW.
             sat.fsw.insControl.imagingTime = 0
             sat.fsw.insControl.timeToleranceUpper = (job["end_s"] - 1) * 10**9
-        self.run.advance((0, 2)[i] if i < 2 else 1, job)
+        return (0, 2)[i] if i < 2 else 1, job, interval
+
+    def step(self, action):
+        operation, job, interval = self.prepare(action)
+        self.native.simulator.max_step_duration = interval
+        self.run.advance(operation, job)
+        return self.finish(int(action))
+
+    def finish(self, i):
+        now = self.run.frames[-2]["seconds"]
         f = self.run.frames[-1]
         done = self.run.terminated or self.run.truncated
         f["duration_s"] = f["seconds"] - now

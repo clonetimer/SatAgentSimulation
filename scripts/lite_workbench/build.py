@@ -27,7 +27,7 @@ LITE_FILES = {
     "spacecraft-composition.css", "spacecraft-composition.js", "mission-icons.css",
     "archive-flight.css", "archive-replay.js", "archive-scene-chart.js", "configuration-preview.css",
     "lite-archive.html", "lite-archive.js", "live-scenes.js", "live-object-view.js",
-    "workbench-v5.html", "workbench-v5.js", "workbench-v5.css",
+    "workbench-v5.html", "workbench-v5.js", "workbench-v5-attitude.js", "workbench-v5-momentum.js", "workbench-v5-autonomy.js", "workbench-v5.css",
     "workbench-v4.html", "workbench-v4.js", "workbench-v4.css", "formation-scene.js",
     "workbench-v3.html", "workbench-v3.js", "workbench-v3.css", "twin-analysis.js", "twin-sample.js", "twin-compare.js",
     "telemetry-twin.js", "telemetry-twin-view.js", "telemetry-twin.css",
@@ -57,7 +57,10 @@ def copy_source(target):
         elif not path.as_posix().startswith((
             "src/", "configs/parameters/", "configs/interactive/", "examples/",
             "scripts/lite_workbench/", "docs/engineering/twin-v3/", "docs/engineering/learning-v5",
-        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "scripts/validate_v5_aeos.py", "tests/test_learning_v5.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
+            "scripts/validate_v5_", "scripts/replay_v5_", "scripts/compare_v5_cmg.py",
+            "scripts/diagnose_v5_delivery.py", "scripts/calibrate_v5_opportunities.py",
+            "scripts/evaluate_v5_intent.py", "tests/test_learning_",
+        )) and path.as_posix() not in {"scripts/validate_twin_sensitivity.py", "pyproject.toml", "requirements-lock.txt", "requirements-api.txt", "README.md"}:
             continue
         destination = target / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +131,7 @@ def copy_v5_runtime(target):
         raise RuntimeError("V5 requires 64-bit CPython 3.12")
     copy_runtime(target, [
         "bsk-rl==1.4.0", "bsk==2.12.2", "gymnasium==1.4.0",
-        "torch==2.16.0", "stable-baselines3==2.9.2", "sb3-contrib==2.9.2",
+        "torch==2.16.0", "stable-baselines3==2.9.2", "sb3-contrib==2.9.2", "scipy>=1.9",
     ])
     from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path, relpath
 
@@ -156,7 +159,11 @@ def build_v5(stage, python):
     # Verify the deployed interpreter sees its own runtime, with no activated venv.
     subprocess.run([
         str(target / "python.exe"), "-I", "-c",
-        "import bsk_rl, sb3_contrib, torch; "
+        "import bsk_rl, sb3_contrib, torch; from scipy.optimize import milp; "
+        "assert milp([-1], integrality=1, bounds=(0, 1.5)).fun == -1; "
+        "from scipy.integrate import DOP853; "
+        "from Basilisk.simulation.svIntegrators import svIntegratorRungeKutta; "
+        "assert DOP853.A.shape == (12, 12) and DOP853.B.shape == DOP853.C.shape == (12,); "
         "from importlib.metadata import version; "
         "assert version('bsk') == '2.12.2' and version('bsk-rl') == '1.4.0'",
     ], check=True, cwd=target, timeout=120)

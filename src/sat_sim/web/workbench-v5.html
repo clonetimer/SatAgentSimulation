@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>单星强化学习 · V5</title>
+<title>卫星强化学习 · V5</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23112737'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2383e5cf'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='8' transform='rotate(-35 16 16)' fill='none' stroke='%2383e5cf' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="workbench-v4.css">
 <link rel="stylesheet" href="workbench-v5.css">
 <script type="module" src="workbench-v5.js"></script>
@@ -12,21 +13,167 @@
 <a href="workbench-v2.html">单星仿真</a><a href="workbench-v3.html">数字孪生</a><a href="workbench-v4.html">卫星编队</a><a aria-current="page" href="workbench-v5.html">强化学习</a>
 </nav></header>
 <main>
-<section class="title"><div><h1>单星强化学习</h1><span id="cadence">BSK-RL · 每 60 秒决策一次</span></div>
-<label id="library" hidden>评估归档<select id="history"></select></label></section>
+<section class="title"><div><h1>卫星强化学习</h1><span id="cadence">BSK-RL · 每 60 秒决策一次</span></div>
+<div id="library" hidden>
+<div class="archiveTitle"><label for="history">评估归档</label><span id="matchCount" role="status"></span><button type="button" id="toggleSearch" aria-expanded="false" aria-controls="findArchive">查找</button></div>
+<input id="findArchive" type="search" hidden autocomplete="off" aria-label="筛选评估归档" placeholder="分组、工况、训练种子或归档编号">
+<select id="history"></select>
+</div>
+<div id="archiveTools" role="group" aria-label="归档与训练操作">
+<button hidden id="acExpand" aria-expanded="true" aria-controls="trainingPanel" type="button">收起训练</button>
+<button type="button" id="vaToReport" aria-controls="vaReport">对比结果</button>
+<button type="button" id="goRepeat" aria-controls="repeat">复评设置</button>
+</div>
+</section>
+<div id="trainingPanel">
 <form id="setup">
-<label>新训练任务<select id="task"><option value="dynamic">P4 · 动态观测与下传</option><option value="ppo">P3 · PPO 自主观测与下传</option><option value="joint">P2 · 姿态机动与观测调度</option><option value="targets">多目标观测调度</option><option value="survey">对地观测与数传调度</option><option value="pointing">对地指向与充电</option></select></label>
-<label>训练轮数<select id="episodes"><option>4</option><option selected>12</option><option>30</option><option>300</option><option>1000</option></select></label>
-<label>每轮时长<select id="steps"><option value="10">10 分钟</option><option value="30" selected>30 分钟</option><option value="60">1 小时</option></select></label>
+<label>新训练任务<select id="task"><optgroup label="卫星自主控制"><option value="autonomy">自主控制 · RL-A 至 RL-F</option></optgroup><optgroup label="姿态控制"><option value="attitude" selected>姿态机动与精稳指向</option><option value="robust_attitude">鲁棒姿态控制</option><option value="momentum">机动与动量管理（含 CMG）</option><option value="pointing">对地指向与充电</option></optgroup><optgroup label="观测与任务调度"><option value="distributed">P5.2 · 多星分布式协同</option><option value="cooperative">P5 · 双星协同观测与下传</option><option value="dynamic">P4 · 动态观测与下传</option><option value="ppo">P3 · PPO 自主观测与下传</option><option value="joint">P2 · 姿态机动与观测调度</option><option value="targets">多目标观测调度</option><option value="survey">对地观测与数传调度</option></optgroup></select></label>
+<label id="vaStageField" hidden>学习方向<select id="vaStage"></select></label>
+<label>训练轮数<select id="episodes"><option>4</option><option selected>12</option><option>30</option><option hidden disabled>60</option><option>120</option><option>300</option><option>1000</option></select></label>
+<label><span id="stepTitle">每轮时长</span><select id="steps"><option value="10">10 分钟</option><option value="30" selected>30 分钟</option><option value="60">1 小时</option></select></label>
 <label>起始种子<input id="seed" value="42" type="number" required min="0" max="1000000"></label>
 <button class="primary" id="train" disabled>训练并评估 10 组</button>
 </form>
+<section id="vaSetup" hidden>
+<p id="vaGoal"></p>
+<div class="vaRoutes">
+<a id="vaTeamLink" hidden>分层复评与协同训练</a>
+<a id="vaEnergyLink" hidden>能源受限协同训练</a>
+</div>
+<details id="vaSettings"><summary>训练与初评工况 <span></span></summary><div class="vaFields" id="vaFields"></div></details>
+</section>
+<details id="acTargetSetup" hidden>
+<summary><span id="acSetupTitle">训练目标姿态</span> <span id="acPreview"></span> <span id="acShort" hidden></span></summary>
+<div id="acAngles">
+<label>滚转（°）<input id="acRoll" form="setup" type="number" step="any" min="-180" max="180" value="60" required></label>
+<label>俯仰（°）<input id="acPitch" form="setup" type="number" step="any" min="-90" max="90" value="10" required></label>
+<label>偏航（°）<input id="acYaw" form="setup" type="number" step="any" min="-180" max="180" value="-15" required></label>
+<small>惯性系目标 · ZYX 欧拉角。训练与复评采用相同目标，初始姿态、角速度、轮速和轨道相位随种子变化。<button type="button" id="acCompareDrive">用此目标对比飞轮与 CMG</button></small>
+</div>
+<div id="acSequence" hidden>
+<div id="acTargets"></div>
+<div class="acGroup"><button type="button" id="acAdd">添加目标</button>
+<label>训练执行机构<select id="acActuators" form="setup"><option value="adaptive">CMG 对照 · 自适应限速</option><option value="reserve">CMG 对照 · 余量优先</option><option value="pair">CMG 对照 · 固定限速</option><option value="wheels">仅飞轮</option></select></label>
+<label id="acLawField">PPO 学习项<select id="acTrainingLaw" form="setup"><option value="rods">磁卸载</option><option value="joint">磁卸载与力矩分配</option><option value="rla">RL-A · 主用机构切换</option><option value="rlac">RL-A · 固定切换代价</option><option value="rlad">RL-A · 动态切换代价</option></select></label>
+<label id="acCostField" hidden><span id="acCostName">每次切换扣分</span><input id="acCost" form="setup" type="number" value="2" step="0.01" min="0.01" max="10" required disabled></label>
+<label>初评轮速<select id="acFirstWheel" form="setup"><option value="preloaded">X 轴高预载</option><option value="normal">常规轮速</option></select></label></div>
+<small id="acWindow" role="status" hidden></small>
+<small>惯性系 · ZYX 欧拉角。每轮执行 1～6 个目标，切换时保留姿态、轮速和电量。复评可多次循环。</small>
+</div></details>
+<details id="acUncertainty" hidden>
+<summary>传感器与外扰 <span id="acNoisePreview"></span></summary>
+<div id="acNoiseFields">
+<label>姿态噪声 σ（°）<input form="setup" id="acNoise" type="number" value="0.012" min="0" max="0.5" step="any" required></label>
+<label>陀螺噪声 σ（°/s）<input form="setup" id="acGyro" type="number" value="0.002" min="0" max="0.1" step="any" required></label>
+<label>扰动力矩上界（mN·m）<input form="setup" id="acLoad" type="number" value="1" min="0" max="10" step="any" required></label>
+<small>噪声为逐轴白噪声，扰动为星体系偏置叠加周期力矩。<span id="acNoiseHelp">初评采用常规轮速，独立复评时可改用高预载。</span></small>
+</div></details>
+<div id="p4Reference" hidden>
+<label id="sizeBox" hidden>卫星数量<select id="fleetSize" form="setup"><option value="2">双星</option><option value="3" selected>三星</option><option value="4">四星</option></select></label>
+<label id="courseBox">双星训练课程<select id="course" form="setup"><option value="standard">原 PPO · 常规训练</option><option value="resource">P5.1 · 资源受限课程</option><option value="feedback">P5.1 · 容量反馈与延迟奖励</option></select></label>
+<label>训练用 P4 模型<select id="p4Ref" form="setup"></select></label>
+</div>
+</div>
 <div class="bar feedback"><p id="hint"></p><p id="status" role="status"></p></div>
 <section id="result" hidden>
-<article>
+<article id="vaReplay" hidden>
+<div class="bar"><h2 id="vaTitle" tabindex="-1"></h2><select id="vaSeed" aria-label="回放种子"></select></div>
+<div id="vaCondition"></div>
+<div class="bar"><select id="vaSeries" aria-label="遥测曲线"></select><select id="vaAgainst" aria-label="对照策略"><option value="rule">对照传统规则</option><option value="prior">对照示范预训练</option></select></div>
+<p id="vaLoad" role="status"></p>
+<div id="vaTrack" hidden>
+<div id="vaNumbers"></div>
+<canvas id="vaPlot" aria-label="两组策略遥测曲线，点选跳转原始帧"></canvas>
+<div id="vaDifference"><span></span><button type="button" id="vaJump"></button></div>
+<div class="vaScrub"><button id="vaBack" type="button" aria-label="上一帧">‹</button><input id="vaSeek" type="range" value="0" min="0" max="1" aria-label="回放原始帧"><button id="vaNext" type="button" aria-label="下一帧">›</button><output for="vaSeek" id="vaNow"></output></div>
+<div class="vaBar"><button id="vaPlay" title="每秒播放 10 帧" type="button">播放</button><span id="vaClock"></span><select id="vaMarker" aria-label="跳到关键时刻"></select><button id="vaEvent" type="button">下一次变化</button></div>
+<table id="vaActions"></table>
+<p id="vaDecision" role="note" hidden></p>
+<details id="vaDetail"><summary>当前决策与奖罚明细</summary><div></div></details>
+</div>
+</article>
+<article id="acReplay" hidden>
+<div class="bar"><h2 id="acTitle">姿态机动与精稳指向</h2><div class="acGroup"><select hidden id="acAgainst" aria-label="左侧对照策略"><option value="baseline">传统姿控 · 已整定</option><option value="nominal">原 PPO</option><option value="compensated">仅补偿 · 无学习</option></select><select id="acSample" aria-label="姿控回放样本"></select></div></div>
+<div class="acTarget"><span id="acGoal"></span><span id="acScenario" hidden></span><span id="acLegend">虚线为目标姿态</span>
+<div id="acView" role="group" aria-label="机动画面" hidden><button type="button" aria-pressed="true">姿态</button><button type="button" aria-pressed="false">执行机构</button></div>
+</div>
+<div id="acPhase" hidden><select id="acLeg" aria-label="跳到机动阶段"></select><span id="acLegStatus"></span></div>
+<div id="acFetch" role="status" hidden></div>
+<div id="acHandovers" hidden><div class="acGroup"><button type="button" id="acBefore" aria-label="上一次执行机构切换">‹</button><span id="acSwitch"></span><button type="button" id="acAfter" aria-label="下一次执行机构切换">›</button></div><span id="acMode"></span></div>
+<div id="acBodies">
+<div><div class="acCaption"><strong>传统姿控</strong><span id="acFixedState"></span></div>
+<canvas width="448" height="290" id="acFixed" role="img" aria-label="固定增益下的星体朝向"></canvas></div>
+<div><div class="acCaption"><strong>PPO 调参</strong><span id="acPpoState"></span></div>
+<canvas width="448" height="290" id="acPpo" role="img" aria-label="学习策略下的星体朝向"></canvas></div>
+</div>
+<div class="acPlayback">
+<div class="bar">
+<div class="acGroup"><button type="button" id="acPrev" aria-label="上一原始帧">‹</button>
+<button type="button" id="acPlay">播放</button><button type="button" id="acNext" aria-label="下一原始帧">›</button>
+<select id="acSpeed" aria-label="回放速度"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option><option value="30">30×</option></select></div>
+<strong id="acTime"></strong>
+</div>
+<input id="acMoment" type="range" min="0" value="0" step="1" aria-label="姿控回放原始帧">
+<div class="acLine"><h3>指向误差 · 对数刻度（°）</h3><output id="acAngleText"></output></div>
+<svg id="acAngle" aria-label="指向误差对比，点击跳到最近原始帧"></svg>
+<div class="acLine"><select id="acSignal" aria-label="对照曲线"><option value="rate">角速度（°/s）</option><option value="torque">飞轮力矩（N·m）</option><option value="power">飞轮功率（W）</option><option value="energy">飞轮耗电（Wh）</option><option value="soc">荷电状态（%）</option><option value="rpm">最高轮速（r/min）</option><optgroup id="acRobustSignals" label="鲁棒姿控" hidden disabled><option value="clipped">力矩限幅（0 关 / 1 开）</option><option value="guard">轮速保护（0 关 / 1 开）</option><option value="measured">测得误差（°）</option><option value="disturbance">外扰力矩（mN·m）</option><option value="wanted">电机请求峰值（N·m）</option></optgroup><optgroup id="acRodSignals" label="动量与磁卸载" hidden disabled>
+<option value="momentum">飞轮合动量（N·m·s）</option><option value="magnetic">磁力矩（mN·m）</option>
+<option value="coil">线圈功率（W）</option><option value="dipole">磁矩（A·m²）</option>
+<option value="impulse">卸载投影冲量（N·m·s）</option><option value="scale">调姿增益系数</option></optgroup>
+<optgroup id="acPowerSignals" label="姿控用电" hidden disabled>
+<option value="allPower">姿控总功率（W）</option><option value="allEnergy">姿控累计耗电（Wh）</option>
+<option id="acLegEnergySignal" value="legEnergy" disabled hidden>段内姿控耗电（Wh）</option></optgroup>
+<optgroup id="acCmgSignals" label="控制力矩陀螺" hidden disabled>
+<option value="drive">合反力矩（N·m）</option><option value="rwReaction">飞轮反力矩（N·m）</option>
+<option value="cmgTorque">CMG 力矩（N·m）</option><option value="cmgMode">CMG 主用（0 / 1）</option><option id="acRequestSignal" hidden disabled value="cmgRequest">请求主用机构</option>
+<option id="acShareSignal" value="cmgShare" hidden disabled>飞轮增速权重请求（%）</option>
+<option id="acCruiseSignal" value="cmgCruise" hidden disabled>快速转向附加框架速率（rad/s）</option>
+<option id="acExtraSignal" value="cmgExtra" hidden disabled>附加陀螺力矩预算（N·m）</option>
+<option id="acAssistSignal" value="cmgAssist" hidden disabled>低余量增速补偿（百分点）</option>
+<option value="cmgMargin">CMG 转向余量（N·m·s）</option>
+<option id="acNullSignal" value="cmgNull" hidden disabled>框架调节指令（rad/s）</option>
+<option id="acDeflectSignal" value="cmgDeflect" hidden disabled>低余量修正指令（rad/s）</option>
+<option id="acCutSignal" value="cmgCut" hidden disabled>预测减速量（增益系数）</option>
+<option value="cmgOpposition">力矩抵消量（N·m）</option>
+<option value="cmgMotor">框架电机最大指令（N·m）</option>
+<option value="cmgH">CMG 合动量（N·m·s）</option><option value="cmgRate">最高框架速率（rad/s）</option>
+<option value="cmgPower">CMG 功率（W）</option>
+</optgroup></select><output id="acSeriesText"></output></div>
+<svg id="acSeries" aria-label="控制与能耗对比，点击跳到最近原始帧"></svg>
+<small id="acSignalHint" hidden></small>
+<div class="acAxis"><span>0 s</span><span id="acFrame"></span><span id="acEnd"></span></div>
+<details id="acTelemetry"><summary>原始帧 · 三轴遥测与控制增益</summary>
+<p id="acActuationNote" hidden>曲线浅色区为右侧方案的 CMG 主用时段。主用状态与电机指令从本帧起生效。反力矩由上一帧至本帧的惯性角动量变化计算，换算到本帧星体系。合反力矩包括飞轮和 CMG，不含磁力矩。</p>
+<table><thead><tr><th>遥测量</th><th>传统姿控</th><th>PPO 调参</th></tr></thead><tbody id="acRaw"></tbody></table></details>
+<details><summary>本步奖罚明细</summary><p id="acRewardTime"></p>
+<table><thead><tr><th>分项</th><th>传统姿控</th><th>PPO 调参</th></tr></thead><tbody id="acRewards"></tbody></table></details>
+</div>
+</article>
+<article id="missionReplay">
 <div class="bar"><h2 id="replay"></h2><select id="sample" aria-label="回放评估样本"></select></div>
 <p id="caseInfo" hidden></p>
-<label id="compareBox" hidden>对照策略 <select id="against"></select></label>
+<div id="compareBox" hidden><label for="against">对照策略</label><select id="against"></select>
+<button type="button" id="jumpChange" hidden title="定位到训练后首次改变动作的原始帧"></button>
+<span id="changeNote" hidden aria-live="polite"></span></div>
+<section id="solverReport" hidden aria-labelledby="solverTitle">
+<div class="bar"><h3 id="solverTitle">同条件优化基准</h3>
+<select id="solverScope" aria-label="基准统计范围"><option value="case">当前样本</option><option value="batch">本批均值</option></select></div>
+<p id="solverLimits"></p>
+<details id="deliveryDetail" hidden>
+<summary id="deliveryHeadline"></summary>
+<table><thead><tr><th>策略</th><th>首窗前<br>备妥</th><th>首窗内<br>交付</th><th>全程高优<br>交付</th><th>末帧积压<br>Mbit</th></tr></thead><tbody id="deliveryRows"></tbody></table>
+<p id="deliveryBasis"></p>
+<button id="jumpWindow" type="button">查看首窗结束帧</button>
+</details>
+<table id="solverTable"><thead><tr><th>调度策略</th><th>可观测<span>目标</span><br>完成率</th><th>可交付任务<br>完成率</th><th>最优收益<br>达成率</th></tr></thead><tbody id="solverRows"></tbody></table>
+<details id="lossDetail"><summary>交付缺口与计算依据</summary>
+<p id="solverEvidence"></p>
+<table id="lossTable"><thead><tr><th>策略</th><th>成像<br>项</th><th>交付<br>项</th><th>少交<br>项</th><th>净收益<br>分</th><th>少得<br>分</th></tr></thead><tbody id="lossRows"></tbody></table>
+<p id="solverExplain"></p>
+<p>可观测目标按至少一星有窗口的目标去重，成像即计入观测完成率。只有完整下传才算交付。可交付任务完成率以最大交付数为分母，收益达成率以最高净收益为分母。</p>
+<p>区间由同工况最佳实绩和整数规划上界确定。实绩计入调姿、电量和实际收发限制。两端相符才确认最优，缺少正参考值时显示“—”。</p>
+</details>
+</section>
 <div class="bar context"><div class="legend"><span>学习</span><span>基准</span></div><span id="contact"></span><strong id="clock"></strong></div>
 <div class="plot">
 <div id="deliveryPlot">
@@ -37,7 +184,7 @@
 <div class="bar"><h3>存储占用（Mbit）</h3><output id="storageValue"></output></div>
 <svg id="storage" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="存储占用"></svg>
 </div>
-<div class="bar"><h3>荷电状态（%）</h3><output id="chargeValue"></output></div>
+<div class="bar"><h3 id="chargeTitle">荷电状态（%）</h3><select id="socMember" aria-label="荷电状态对照卫星" hidden><option value="A">A 星</option><option value="B">B 星</option></select><output id="chargeValue"></output></div>
 <svg id="charge" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="荷电状态"></svg>
 <div id="pointingPlot">
 <div class="bar"><h3>径向指向误差（°）</h3><output id="angleValue"></output></div>
@@ -46,7 +193,7 @@
 <div class="bar scrub"><small>0 s</small><input id="moment" type="range" min="0" value="0" aria-label="决策时刻"><small id="endTime"></small></div>
 </div>
 <table><thead><tr id="headings"></tr></thead><tbody id="readout"></tbody></table>
-<p id="actions"></p>
+<div class="actionSummary"><p id="actions"></p><button type="button" id="nextPenalty" hidden>下次扣分</button></div>
 <details id="observations" hidden>
 <summary>环境观测与首次成像分</summary>
 <p>显示帧末状态。首次成像分单独记录，任务收益只在整幅数据传完后计入累计奖励。</p>
@@ -54,6 +201,12 @@
 <tbody id="observed"></tbody></table>
 </details>
 <details id="choices" hidden><summary id="choiceTitle">本步候选目标与预测</summary>
+<div id="coordination" hidden>
+<div class="bar"><strong id="reservation"></strong>
+<div class="coordJumps"><button type="button" id="jumpConflict" hidden>下次目标避让</button><button type="button" id="jumpRadio" hidden>下次通道竞争</button></div></div>
+<p id="radio"></p>
+<ol id="agentPlans"></ol>
+</div>
 <div id="forecast" hidden>
 <div class="bar"><strong id="selection"></strong><button type="button" id="jumpPlan" hidden>下次调整</button></div>
 <p id="reason"></p>
@@ -64,24 +217,108 @@
 <table><thead><tr><th>目标</th><th>优先级</th><th>窗口</th><th>基准</th><th>学习</th></tr></thead><tbody id="jobs"></tbody></table></details>
 </article>
 <aside>
+<div id="vaReport" hidden>
+<div class="vaBar"><h2 id="vaSummary" tabindex="-1"></h2><select id="vaScope" aria-label="对比范围"><option value="batch">本批统计</option><option value="case">当前样本</option></select></div>
+<p id="vaScopeNote" hidden></p>
+<table id="vaMetrics" aria-labelledby="vaSummary"></table>
+<button hidden type="button" id="vaMore" aria-controls="vaMetrics" aria-expanded="false">展开轨道与任务明细</button>
+<details id="vaRules"><summary>训练方法与达标判据</summary><div></div></details>
+</div>
+<div id="acReport" hidden>
+<div class="bar"><h2>同初态对比</h2><select id="acScope" aria-label="姿控评估范围"><option value="batch">本批均值</option><option value="case">当前样本</option></select></div>
+<p id="acOutcome"></p>
+<table><thead><tr><th>指标</th><th>传统姿控</th><th>PPO 调参</th></tr></thead><tbody id="acStats"></tbody></table>
+<p id="acCriterion"></p>
+<details id="acDriveDetails" hidden><summary>执行机构与耗电明细</summary>
+<p id="acIntegration"></p>
+<table><thead><tr><th>指标</th><th>对照</th><th>学习</th></tr></thead><tbody id="acDriveStats"></tbody></table></details>
+<details id="acLegDetails" hidden><summary id="acLegHeading">当前样本 · 精稳与窗口</summary>
+<div id="acLegView" role="group" aria-label="逐段对比指标" hidden>
+<button type="button" aria-pressed="true">精稳用时</button><button type="button" aria-pressed="false">姿控耗电（Wh）</button>
+</div>
+<table><thead><tr><th>目标</th><th>对照</th><th>学习</th></tr></thead><tbody id="acLegStats"></tbody></table>
+<p id="acLegTimingHint">点目标看起点，点结果看进入精稳的时刻或未达标的末帧。用时从该段开始计至最后一次进入门限，末尾须连续保持 20 秒。<span id="acLegReference">纯飞轮的时间下限根据段初角动量和电机限矩估算。</span></p>
+<p id="acLegEnergyHint" hidden>点耗电量看该段末帧，含待机。中途停止只计已运行时间。<span id="acLegDutyHint">点 CMG 主用时长看本段首次主用的指令帧。</span></p>
+<p id="acCmgBound" hidden>联合调姿按本段原始帧中各转子最高转速、框架限速及最有利转向估算角动量容量。若即使满力矩也无法在窗口内完成并保持 20 秒，标出受限轴和时间下限。该估算仅适用于本段初态与转速范围。</p></details>
+</div>
+<div id="missionReport">
 <h2 id="comparison">同初态评估</h2>
 <div id="outcome"></div>
 <table id="metrics"><thead><tr><th>指标</th><th>基准</th><th>学习</th></tr></thead><tbody id="statistics"></tbody></table>
+</div>
 <h3 id="scoreLabel">训练回报</h3><svg id="scores" viewBox="0 0 600 108" preserveAspectRatio="none" aria-label="各轮训练得分"></svg>
+<div id="courseBands" hidden></div>
 <p id="summary"></p>
 <form id="repeat" hidden>
-<label>复评种子<input id="newSeed" type="number" required min="0" max="1000000"></label>
+<div id="vaRepeatTitle" hidden><h2 tabindex="-1">复评与协同训练</h2><button type="button" id="vaToReplay" aria-controls="vaReplay">返回曲线</button></div>
+<label id="fleetComparison" hidden>复评对照<select id="fleetBaseline"><option value="v4_dispatch">P5.1 · 双星传统调度（V4）</option><option value="p4">P5 · 单星 P4</option></select></label>
+<label id="solverField" hidden>复评内容<select id="solverMode"><option value="standard">训练前后与集中式对照</option><option value="solve">优化求解器基准 · 三种调度策略</option><option value="delivery">交付优化 · 对照原分布式 PPO</option></select></label>
+<label id="resourceLevel" hidden>资源工况<select id="pressure"></select><small id="limits"></small></label>
+<label id="acProfile" hidden>复评初始轮速<select id="acWheel"><option value="normal">常规 · 各轴 ±120 r/min 内</option><option value="preloaded">高预载 · X 轴 −5960 至 −5700 r/min</option></select></label>
+<details id="acRepeatSequence" hidden><summary>复评目标与时长<span id="acRepeatTime"></span></summary>
+<label id="acSourceField">目标姿态<select id="acGoalSource"><option value="training">沿用训练目标</option><option value="custom">新机动序列</option></select></label>
+<fieldset id="acTransfer" hidden disabled>
+<legend>惯性系绝对姿态（°） · ZYX 顺序</legend>
+<div id="acRepeatTargets"></div>
+<button id="acRepeatAdd" type="button">添加目标</button>
+</fieldset>
+<div class="acRepeatGrid">
+<label>复评执行机构<select id="acRepeatDrive" aria-describedby="acBrakeHint"><option value="adaptive">CMG · 自适应</option><option value="reserve">CMG · 余量优先</option><option value="cruise">CMG · 快速转向</option><option value="pair">CMG · 固定限速</option><option value="wheels">仅飞轮</option></select></label>
+<label>每段时长<select id="acLegSteps"></select></label>
+<label>动量限速<select id="acGovernor" aria-describedby="acBrakeHint"><option value="on">常规</option><option value="brake">提前制动</option><option value="off">关闭</option></select></label>
+<label>循环次数<input type="number" id="acCycles" min="1" max="16" value="1" required></label>
+<label>每轮末尾保持（s）<input type="number" id="acRest" min="0" max="3600" step="4" value="0" required></label>
+</div>
+<small id="acBrakeHint" hidden></small>
+<small id="acOverTime" role="status" hidden></small>
+<small id="acRepeatWarning" role="status" hidden></small>
+<small>末尾保持最后一个目标。每组最多 4 小时，每批最多 8 小时。</small></details>
+<section id="vaTeam" hidden>
+<label>整星控制策略<select id="vaMode"><option value="single">原 PPO · 对照传统规则与预训练</option><option value="hierarchy">分层控制 · 对照原 PPO 与传统规则</option><option value="jointTrain">分层协同训练 · 优化调姿与耗电</option><option value="joint" hidden disabled>协同控制 · 冻结模型复评</option><option value="energyTrain" hidden disabled>能源受限 · 协同训练</option><option value="energy" hidden disabled>能源受限 · 冻结模型复评</option></select></label>
+<div id="vaJoint" class="vaFields" hidden>
+<label>协同训练种子<input id="vaJointSeed" type="number" required disabled min="0" max="999999969"></label>
+<label>训练轮数<select id="vaJointRounds" disabled><option value="4">4 轮</option><option value="12">12 轮</option><option value="30" selected>30 轮</option></select></label>
+</div>
+<details id="vaModels" hidden><summary>RL-A 至 RL-E <span></span></summary>
+<div id="vaExperts" class="vaFields"></div></details>
+</section>
+<details id="vaRepeat" hidden><summary>复评工况 <span></span></summary><div class="vaFields" id="vaTest"></div></details>
+<label><span id="vaSampleLabel">复评种子</span><input id="newSeed" type="number" required min="0" max="1000000"></label>
 <button id="evaluate" disabled>复评已存策略</button>
 <small id="repeatStatus" role="status">沿用当前归档的策略和时长，另存 10 组评估。</small>
 </form>
-<details><summary>决策规则与评分</summary>
+<details id="acRules" hidden><summary>姿控判据与奖罚</summary>
+<p id="acClassicRule">传统姿控使用固定比例增益 K = 7、阻尼增益 P = 35。PPO 每 4 秒调整这两个增益，底层均由 Basilisk 姿态反馈和三台正交反作用轮执行。每轮限幅 0.2 N·m。</p>
+<div id="acRobustRule" hidden>
+<p id="acProvenance"></p>
+<p>整定对照固定 K = 9.6882、P = 28.6556。原 PPO 沿用理想环境训练的策略。鲁棒 PPO 在飞轮动量补偿和分段增益调度上学习修正量，「仅补偿」保留相同的动量补偿和增益调度，关闭学习修正。四者均使用含噪测量，按真实姿态判定精稳。</p>
+<p>每台电机限幅 0.2 N·m，轮速上限 6000 r/min。接近上限时按下一步动量余量限矩，预留 0.5 r/min。电机限幅、轮速保护与实际达到轮速上限分开计时，任一轴触发就计入。轮速保护按触发占比每步最多扣 0.35 分，电耗惩罚平滑限制在 1.5 分以内。</p>
+<p>训练每轮独立缩放噪声与外扰至设定值的 0.5～1.5 倍，约四分之一采用高预载。初评与复评按设定值固定强度，同种子共享初始条件和各步扰动。</p>
+</div>
+<div id="acRodRule" hidden><p>连续机动共用含噪姿控内环。<span id="acUnloadRule">PPO 每 4 秒决定磁卸载强度。可对照关闭卸载、回差内全功率和按有效磁场分配电流。</span>最高轮速达 1200 r/min 开启，降至 600 r/min 关闭。线圈总功率上限 2 W。</p><p>每段单独判定精稳。卸载奖励按反向投影磁力矩与轮速紧迫度计算，线圈耗电另扣分。投影冲量用于衡量磁卸载贡献，飞轮净动量变化还包括机动及外扰。初评只跑起始种子，复评另选 1～10 组。</p></div>
+<div id="acCmgRule" hidden>
+<p id="acCmgTraining"></p><p id="acSteeringRule" hidden></p>
+<p id="acShareRule" hidden>联合策略每 4 秒给出磁卸载强度和飞轮增速权重。常规分配取 100%，节能规则取 0%。该权重只在 CMG 主用时调节飞轮主动增速，制动与安全余量优先。CMG 合动量从 11 增至 17 N·m·s 时逐步恢复常规分配。实际出力见反力矩曲线。</p><p id="acCmgEnvelope"></p>
+<p>四台控制力矩陀螺（CMG）按金字塔布局。<span id="acGateRule">实测误差达到 25° 时切入 CMG，降至 5° 以内交还飞轮。</span>起始 10 秒为飞轮主用，每次切换后至少保持 10 秒。CMG 主用时飞轮仍会分担剩余力矩。</p>
+<p>每台转子初始动量 10 N·m·s，框架限速 1 rad/s。CMG 力矩由相邻原始帧的惯性动量变化得到，曲线显示上一时间段的平均值。电耗以电机正功、50% 效率和每台 0.4 W 基耗估算，已计入电池。</p></div>
+<p>每 0.5 秒检查姿态误差和角速度。每个决策周期内按达标时间占比计分，全部达标得 0.85 分，全部超限扣 0.75 分。角差过大、接近目标仍快速转动、力矩开销和额外电耗分别扣分。结束时满足精稳判据加 4 分，否则扣 4 分。</p>
+<p>飞轮力矩取三轴电机反力矩的模。飞轮耗电含每轮 0.4 W 待机功率。荷电状态还受太阳阵和平台用电影响。末段误差取最后 20 秒的均方根。</p>
+<p id="acSingleRule">训练从起始种子的下一个种子逐轮递增。初评取起始种子及其后第 1001 至 1009 个种子。复评只加载冻结权重，沿用归档目标与时长。</p></details>
+<details id="missionRules"><summary>决策规则与评分</summary>
+<p id="distributedRules" hidden>每颗星独立选择充电、观测或下传，共用一组策略权重。各星预装相同的目标目录和过站计划。每步先广播 16 字节状态，再按预约顺序各发 3 字节意图，同步执行。当前假设消息可靠、无延迟，未计星间通信耗电。集中式对照使用全部星的观测。</p>
+<p id="priorityRules" hidden>交付优化沿用冻结权重，每星每步广播 19 字节。按调姿时间和接收时段选择目标，优先传完高价值任务。后续容量足够时允许先观测再下传。容量足以覆盖全部目标时沿用原策略。求解器仅用于事后核对。</p>
+<p id="distributedScore" hidden>地面一次只接收一颗星的数据。训练时按观测时长分配 60% 收益，按发送量分配 40%。曲线显示全队下传量和积压，电量按所选卫星显示。两种策略都取不晚于游标的最近原始帧。</p>
+<p id="dispatchRules" hidden>两组使用相同的双星初态与过站窗口。传统调度沿用 V4 的优先级、窗口紧迫度和任务进度排序，PPO 使用冻结权重。分派排序分不计入任务奖励。曲线显示两星合计数据量，切换 A 星、B 星可对比同一颗星的荷电状态。</p>
+<p id="courseRules" hidden>课程 PPO 合并两星可用的接收时段，重叠部分只算一次。共享余量是决策前按满速估算的上限。容量紧张时为高价值任务预留空间，下传时先选收益高的图像，同收益先传剩余数据少的图像。展开「协同分派与下传预约」可核对本步选中的分区和实传量。</p>
+<p id="feedbackRules" hidden>反馈 PPO 用已结束的过站修正后续预测，允许在可用容量内借用未成像任务的预留。每幅图传完后，训练时按调姿与成像时长分配 60% 收益，按实际发送量分配 40%。回放中的得分仍在整幅交付时计入一次。</p>
+<p id="teamRules" hidden>双星共享任务进度，B 星同轨落后 4°。每个目标只分派给一颗星，地面通道一次只接收一颗星的下传。每幅 160 Mbit 完整传完后计一次收益，两星各自承担低电、满存和空传扣分。重复率为重复成像次数占实际成像次数的比例。两组决策时刻不同，显示不晚于游标的最近一帧。</p>
 <p id="extendedRules" hidden>先跟随 P2 专家学习，再独立训练。整幅数据传完后，训练时将该任务收益的一半均分给该目标的观测步骤。回放单步分仍在传完时计入。未传完的任务不获得这项收益。</p>
 <p id="reserveRules" hidden>预留策略与原 P4 共用 PPO 权重。按单台发射机合并各站预计可见时段。剩余总容量为连续发射的上限，实际下传须有可见站。按积压数据预留电量，必要时提前充电或下传。观测机会成本按可能错过的目标和来不及传完的积压任务估算，仅用于决策。实际收益仍按完整下传计算。</p>
 <p id="dynamicRules" hidden>课程从随机目标开始，逐步加入城市目标和轨道、初始电量、地面站扰动。独立评估使用更高轨道、不同倾角、保留城市和两簇随机目标。每组策略共用相同轨道、站点和任务。P3 原策略每 60 秒决策，P3 事件版共用原权重。P4 按窗口关闭时间排列剩余机会。事件版最长执行 60 秒，成像、关窗、下传清空或充电时新窗口开启可提前决策。游标显示不晚于所选时刻的最近一帧，调姿耗时按观测时误差超出成像门限的秒数统计。</p>
 <p id="ppoRules" hidden>P3 每分钟从充电、下传和窗口内尚未拍摄的目标中选择。低于 35% 电量只能充电，无可见站或无数据时不能下传。训练按概率采样，复评选概率最高的可用动作。首次成像分不参与训练。</p>
 <p id="jointRules" hidden>P2 每分钟逐目标估计调姿代价、剩余窗口和下传机会。调姿统计观测期间超出成像姿态门限的秒数及同期飞轮电耗。胜负和分差随所选对照策略更新。</p>
 <div id="targetRules" hidden>
-<p><span id="fixedCatalog">每批 4 个定点目标。</span>窗口内成像写入 160 Mbit，发射机读空该目标分区才算完成，不含地面确认。窗口只约束成像。阴影表示决策时地面站可见。</p>
+<p><span id="fixedCatalog">每批 4 个定点目标。</span>窗口内成像写入 160 Mbit，发射机读空该目标分区才算完成，不含地面确认。窗口只约束成像。<span id="shadeRule"></span></p>
 <p>低、中、高优先级完成分别得 1、3、6 分。错过窗口扣任务分值的 25%，结束时已拍未传完扣 10%，无效下传扣 0.25 分。</p>
 <p><span id="fixedBaseline">基准先拍最早截止的目标，有站就下传。</span><span id="batchRule">P1 按批次和电量分档，学习选择截止优先或高价值优先、即时或集中下传。</span>电量低于 35% 时优先充电。</p></div>
 <div id="surveyRules">
@@ -94,7 +331,7 @@
 <p>选择对地指向且末态角差不超过 5° 时得 1 分。</p>
 </div>
 <p>每步末电量低于 35% 时，每少 1 个百分点扣 0.1 分。提前失效扣 10 分。总分为全轮累计。</p>
-<p>策略使用首次训练时所填种子之后的连续种子训练。复评仅更换评估样本，禁止使用原训练样本。P4 及 P3 长训练初评使用起始种子和其后第 1001 至 1009 个种子。其他短训练和独立复评使用所填种子及其后第 31 至 39 个种子，各策略从相同初态出发。分差为学习策略得分减对照策略得分。</p>
+<p>训练使用起始种子之后的连续种子。P4、P5 系列及 P3 长训练初评使用起始种子和其后第 1001 至 1009 个种子。其他短训练和单种子独立复评使用所填种子及其后第 31 至 39 个种子。复评冻结策略，样本须避开训练种子。各策略从相同初态出发，分差为学习策略得分减对照策略得分。</p>
 </details>
 <a id="download" download="evaluation.json">导出评估与原始帧（JSON）</a>
 </aside>

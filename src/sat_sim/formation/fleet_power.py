@@ -1,6 +1,7 @@
 """Event-resolved wheel/magnetic actuation on independently powered fleet hubs."""
 
 import numpy as np
+from . import dispatch_rules
 from .wheels import WheelSet
 from .dynamics import Hold, Supply, body_matrix, limited
 
@@ -151,13 +152,7 @@ class Dispatch:
                 next_high_s=next_high, energy_wh=guard, held=key in self.limited
             )
 
-        for j in ordered:
-            left = j["left_s"]
-            slack = max(0, j["deadline_s"] - t - left)
-            progress = 1 - left / req.job_s
-            urgency = req.job_s / (req.job_s + slack)
-            j["score"] = (1, 1.4, 4)[j["priority"] - 1] + urgency + 4 * progress
-        ordered.sort(key=lambda j: -j["score"])
+        dispatch_rules.prioritize(ordered, t, req.job_s)
 
     def path_to(self, src, dst, excluded, size, low, stop):
         """Shortest visible store-and-forward route; reserve full relay slots."""
@@ -187,16 +182,7 @@ class Dispatch:
 
     def roll(self, ordered, t):
         """Rebuild non-overlapping processor calendars on each control tick."""
-        req = self.config.switch
-        for j in ordered:
-            j.pop("slot", None)
-            j.pop("conflict", None)
-            weight = (1, 2, 4)[j["priority"] - 1]
-            j["weight"] = weight
-            progress = 1 - j["left_s"] / req.job_s
-            slack = max(0, j["deadline_s"] - t - j["left_s"])
-            j["utility"] = weight + 7 * progress + req.job_s / (slack + req.job_s)
-        ordered.sort(key=lambda j: -j["utility"])
+        dispatch_rules.roll(ordered, t, self.config.switch.job_s)
 
     def calendar_update(self, ordered, t, dt):
         before = {s["id"]: s for slots in self.calendar.values() for s in slots}

@@ -15,7 +15,7 @@
 
 | 入口文件 | 什么时候看 |
 |---|---|
-| [V5 单星强化学习](engineering/learning-v5.md) | 训练观测、数传与充电策略，用新种子复评和回放。 |
+| [V5 卫星强化学习](engineering/learning-v5.md) | [RL-A 至 RL-F 自主控制](engineering/learning-v5-autonomy.md)、[整星分层控制与原始帧复验](engineering/learning-v5-hierarchy.md)、[RL-F 分层协同训练与四策略对照](engineering/learning-v5-joint.md)、[RL-F 能源受限协同与连续地影复评](engineering/learning-v5-energy.md)、[三轴姿态机动与精稳指向](engineering/learning-v5-attitude.md)、[鲁棒姿控](engineering/learning-v5-robust-attitude.md)、[大角度机动与 CMG](engineering/learning-v5-momentum.md)、[RL-A 主用机构切换](engineering/learning-v5-switching.md)、[固定切换代价与三组对照](engineering/learning-v5-switching-cost.md)、[动态切换代价与四组复评](engineering/learning-v5-switching-benefit.md)、[飞轮与 CMG 在不同转角下的对照](engineering/learning-v5-cmg-accuracy.md)、单星任务、双星容量反馈与延迟奖励、[P5.2 多星分布式协同](engineering/learning-v5-p52.md)、[同条件优化基准与分档复评](engineering/learning-v5-solver.md)、逐星回放与[漏拍原因及文献对照](engineering/learning-v5-p52-study.md)。 |
 | [软实时交互仿真指南](guides_zh/11_软实时交互仿真指南.md) | 服务端开放实时能力后，使用会话控制、遥控和遥测。 |
 | [持续卫星仿真指南](guides_zh/13_持续卫星仿真指南.md) | 持续推进、停止归档，以及不能跨进程续算的边界。 |
 | [目标实验工作台使用指南](guides_zh/12_目标实验工作台使用指南.md) | 在参数白名单和预算内做多轮目标实验。 |
