@@ -12,6 +12,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -148,6 +149,29 @@ def copy_v5_runtime(target):
     (target / "SUPPORT-DATA.json").write_text(json.dumps(support, indent=2), encoding="utf-8")
 
 
+def configure_v5_spice(target):
+    # Basilisk passes UTF-8 filenames to the Windows CRT. Python UTF-8 mode
+    # alone does not change how CSPICE opens those files. Only the isolated
+    # V5 interpreter (including spawned workers) should change LC_CTYPE.
+    (target / "Lib" / "sitecustomize.py").write_text(
+        '# Read UTF-8 paths passed by Basilisk to CSPICE on Windows.\n'
+        'import locale\n'
+        'locale.setlocale(locale.LC_CTYPE, ".UTF8")\n',
+        encoding="ascii",
+    )
+    # Test a real native read even when the build directory is ASCII-only.
+    kernel = target / "supportData" / "EphemerisData" / "naif0012.tls"
+    with tempfile.TemporaryDirectory(prefix="星历 校验 ") as folder:
+        shutil.copy2(kernel, folder)
+        subprocess.run([
+            str(target / "python.exe"), "-I", "-c",
+            "import os, sys; from Basilisk.simulation import spiceInterface; "
+            "spice = spiceInterface.SpiceInterface(); "
+            "sys.exit(spice.loadSpiceKernel(sys.argv[2], sys.argv[1] + os.sep))",
+            folder, kernel.name,
+        ], check=True, cwd=target, timeout=120)
+
+
 def build_v5(stage, python):
     target = stage / "v5"
     subprocess.run([
@@ -156,6 +180,7 @@ def build_v5(stage, python):
         "runpy.run_path(sys.argv[1])['copy_v5_runtime'](Path(sys.argv[2]))",
         str(Path(__file__).resolve()), str(target),
     ], check=True)
+    configure_v5_spice(target)
     # Verify the deployed interpreter sees its own runtime, with no activated venv.
     subprocess.run([
         str(target / "python.exe"), "-I", "-c",
