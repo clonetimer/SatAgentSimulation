@@ -28,6 +28,10 @@ def test_disabled_and_limits(tmp_path, monkeypatch):
         {"episodes": 10},
         {"task": "joint", "episodes": 300},
         {"task": "ppo", "episodes": 500},
+        {"task": "cooperative", "episodes": 300},
+        {"task": "cooperative", "episodes": 1000, "feedback_course": True},
+        {"task": "cooperative", "resource_course": True, "feedback_course": True},
+        {"task": "dynamic", "feedback_course": True},
         {"python": "override"},
     ]:
         assert api.post("/learning-v5", json=spec).status_code == 422
@@ -98,12 +102,52 @@ def test_archive_without_training_environment(tmp_path, monkeypatch):
     assert len(history) == 1
     assert history[0]["task"] == "pointing"
     assert history[0]["episodes"] == 2
-    assert api.get("/learning-v5/archives/" + record["id"]).json() == record
+    assert api.get("/learning-v5").json()["latest"] == record
+    assert api.get("/learning-v5?include_latest=false").json() == {
+        "enabled": False,
+        "latest": None,
+    }
+    download = api.get("/learning-v5/archives/" + record["id"])
+    assert download.headers["content-type"] == "application/json"
+    assert download.content == (tmp_path / (record["id"] + ".json")).read_bytes()
+    assert download.json() == record
     assert api.get("/learning-v5/archives/" + "b" * 32).status_code == 404
     assert api.get("/learning-v5/archives/not-an-id").status_code == 404
     path = "/learning-v5/archives/" + record["id"] + "/evaluate"
     assert api.post(path, json={"seed": 10}).status_code == 422
     assert api.post(path, json={"seed": 12, "policy": {}}).status_code == 422
+
+
+def test_archive_listing_reuses_only_unchanged_files(tmp_path, monkeypatch):
+    key = "c" * 32
+    path = tmp_path / (key + ".json")
+    record = {"id": key, "training": [1.0], "seed": 42, "steps": 10}
+    path.write_text(json.dumps(record))
+    url = "/learning-v5/archives"
+    expected = client(tmp_path).get(url).json()
+    assert len(expected) == 1
+    index = tmp_path / ".v5-list-v1.cache"
+    assert index.is_file()
+    reads = []
+    read = type(path).read_text
+
+    def count_reads(file, *args, **kwargs):
+        if file == path:
+            reads.append(file)
+        return read(file, *args, **kwargs)
+
+    monkeypatch.setattr(type(path), "read_text", count_reads)
+    # A new router has an empty in-memory cache.
+    api = client(tmp_path)
+    assert api.get(url).json() == expected and not reads
+    path.write_text(json.dumps(dict(record, seed=12345)))
+    assert api.get(url).json()[0]["seed"] == 12345 and reads == [path]
+    index.write_text("{")
+    assert client(tmp_path).get(url).json()[0]["seed"] == 12345
+    assert reads == [path, path]
+    path.unlink()
+    assert api.get(url).json() == []
+    assert api.get(url + "/" + key).status_code == 404
 
 
 @pytest.mark.skipif(
@@ -763,3 +807,562 @@ def test_p4_pass_reservation_and_opportunity_cost():
         [f], targets, [True, False, True, True, False], 2
     )
     assert i == 0 and plan["reason"] == "reserve"
+
+
+def check_receiver_service(sats, jobs, record, i):
+    """Rebuild shared capacity and the chosen partition from pre-action frames."""
+    service = record["frames"][i]["decision"]["service"]
+    prior = {n: m["frames"][i - 1] for n, m in sats.items()}
+    start = int(prior["A"]["seconds"])
+    assert service["at_s"] == start
+    queued = sum(f["storage_mbit"] for f in prior.values())
+    assert service["queued_mbit"] == queued
+    seconds, later = set(), set()
+    transmitters = []
+    for n, m in sats.items():
+        frame = m["frames"][i]
+        ready = start + frame["decision"]["forecast"]["pass_s"]
+        for a, b in m["pass_budget"]["windows"]:
+            seconds.update(range(max(start, a), b))
+            later.update(range(int(max(ready, a)), b))
+        buffers = prior[n]["buffers"]
+        key = min(
+            (k for k, size in buffers.items() if size),
+            key=lambda k: (-jobs[k]["value"], buffers[k], k),
+            default=None,
+        )
+        assert service["next_partition"][n] == key
+        if frame["action"] == 2:
+            transmitters.append(n)
+            assert key == service["target"] == frame["decision"]["partition"]
+            assert buffers[key] - frame["buffers"][key] == frame["downlinked_mbit"]
+    assert transmitters == ([service["sender"]] if "sender" in service else [])
+    assert service["remaining_mbit"] == len(seconds) * 16
+    assert service["after_pass_mbit"] == len(later) * 16
+    assert service["limited"] == (service["demand_mbit"] > len(seconds) * 16)
+    reserve = service["high_reserve_mbit"]
+    assert 0 <= reserve <= max(0, len(seconds) * 16 - queued) and reserve % 160 == 0
+
+
+def check_cooperative_pair(pair, horizon):
+    """Audit the native store, timestamps and unique credit independently of the summary."""
+    jobs = {t["id"]: t for t in pair["case"]["targets"]}
+    urgent = {n for n, t in jobs.items() if t["priority"] == 3}
+    fleet = pair["learned"]
+    limits = pair["case"].get("pressure")
+    a, b = (fleet["members"][k] for k in ("A", "B"))
+    assert a["targets"] == pair["case"]["targets"]
+    comparison = pair["baseline"]
+    if "members" in comparison:
+        initial = dict(fleet["frames"][0])
+        assert initial.pop("training_credit", 0) == 0
+        assert comparison["frames"][0] == initial
+        assert comparison["deadlines"] == fleet["deadlines"]
+        for n, member in fleet["members"].items():
+            other = comparison["members"][n]
+            for field in ("targets", "orbit", "pass_budget"):
+                assert member[field] == other[field]
+            assert member["frames"][0] == other["frames"][0]
+    else:
+        assert a["frames"][0] == comparison["frames"][0]
+    assert a["frames"][0]["position"] != b["frames"][0]["position"]
+    assert a["frames"][0]["soc"] == b["frames"][0]["soc"]
+    assert a["orbit"]["phase_deg"] - b["orbit"]["phase_deg"] == pytest.approx(4)
+    for branch in ("baseline", "learned"):
+        r = pair[branch]
+        sats = r.get(
+            "members", {"A": dict(targets=list(jobs.values()), frames=r["frames"])}
+        )
+        if limits:
+            from math import ceil
+
+            slots = limits["slots_s"]
+            assert sum(b - a for a, b in slots) == limits["receiver_s"]
+            edges = {s for slot in slots for s in slot}
+            assert edges <= {f["seconds"] for f in r["frames"]}
+            for sat in sats.values():
+                for a, b in sat["pass_budget"]["windows"]:
+                    assert any(c <= a < b <= d for c, d in slots)
+                for job in sat["targets"]:
+                    physical = job["physical_access_s"]
+                    if physical is None:
+                        assert job["access_s"] is None
+                        continue
+                    a, b = physical
+                    x, y = job["access_s"]
+                    assert x + y == pytest.approx(a + b)
+                    assert y - x == pytest.approx((b - a) * limits["window_fraction"])
+                    assert (job["start_s"], job["end_s"]) == (ceil(x), ceil(y))
+                for f in sat["frames"]:
+                    assert f["receiver_open"] == any(
+                        a <= f["seconds"] < b for a, b in slots
+                    )
+        deadlines = {
+            k: max(sat["targets"][i]["end_s"] for sat in sats.values())
+            for i, k in enumerate(jobs)
+        }
+        owners, done, total, points = {}, set(), 0, 0.0
+        for i, frame in enumerate(r["frames"]):
+            local = [sat["frames"][i] for sat in sats.values()]
+            now = frame["seconds"]
+            assert all(f["seconds"] == now for f in local)
+            assert all(
+                f["soc"] == f["observation"]["battery_charge_fraction"] for f in local
+            )
+            assert frame["soc"] == min(f["soc"] for f in local)
+            assert frame["storage_mbit"] == sum(f["storage_mbit"] for f in local)
+            if i == 0:
+                assert now == frame["storage_mbit"] == 0
+                continue
+            assert sum(f["action"] == 2 for f in local) <= 1
+            active = [f["target"] for f in local if f["target"]]
+            assert len(active) == len(set(active))
+            start = r["frames"][i - 1]["seconds"]
+            assert 0 < now - start <= 60
+            if "members" in r:
+                assert frame["decision"]["pair"] == [
+                    f["decision"]["index"] for f in local
+                ]
+                link = frame["decision"]["protected_link"]
+                if link:
+                    assert sats[link]["frames"][i]["action"] == 2
+                if "service" in frame["decision"]:
+                    check_receiver_service(sats, jobs, r, i)
+                if branch == "baseline":
+                    assert "probability" not in frame["decision"]
+                    assert frame["decision"]["utility"] == pytest.approx(
+                        sum(
+                            j["utility"]
+                            for f in local
+                            for j in f["decision"]["queue"]
+                            if j["index"] == f["decision"]["index"]
+                        )
+                    )
+            reward = 0.0
+            for name, sat in sats.items():
+                f = sat["frames"][i]
+                prev = sat["frames"][i - 1]
+                d = f["decision"]
+                assert d["valid"][d["index"]]
+                if limits:
+                    if not prev["receiver_open"]:
+                        assert not d["valid"][1] and f["action"] != 2
+                    if f["action"] == 2:
+                        assert any(a <= start < now <= b for a, b in slots)
+                    if branch == "learned":
+                        probs = d["probabilities"]
+                        assert len(probs) == len(d["valid"]) == len(jobs) + 2
+                        assert sum(probs) == pytest.approx(1)
+                        assert all(p == 0 for p, v in zip(probs, d["valid"]) if not v)
+                if branch == "baseline" and "members" in r:
+                    assert (
+                        "probabilities" not in d and d["forecast"]["proposal"] is None
+                    )
+                    if f["target"]:
+                        assert any(j["id"] == f["target"] for j in d["queue"])
+                    for j in d["queue"]:
+                        p = jobs[j["id"]]["priority"]
+                        left, duration = j["left_s"], j["duration_s"]
+                        slack = max(0, j["deadline_s"] - start - left)
+                        assert j["utility"] == pytest.approx(
+                            (1, 2, 4)[p - 1]
+                            + 7 * (1 - left / duration)
+                            + duration / (duration + slack)
+                        )
+                if f["target"]:
+                    assert prev["opportunities"][d["index"] - 2]["id"] == f["target"]
+                    assert f["target"] not in owners
+                else:
+                    assert d["index"] == int(f["action"] == 2)
+                if prev["soc"] < 0.35:
+                    assert f["action"] == 0
+                if f["action"] == 2:
+                    assert prev["visible"] and prev["storage_mbit"] > 0
+                samples = f["storage_samples_mbit"]
+                assert f["storage_start_s"] == start + 1 and len(samples) == now - start
+                assert samples[-1] == f["storage_mbit"] == sum(f["buffers"].values())
+                assert f["storage_mbit"] == f["observation"]["storage_level"] / 1e6
+                changes = [
+                    v - u for u, v in zip([prev["storage_mbit"], *samples], samples)
+                ]
+                assert all(-16 <= delta <= 0 or delta == 160 for delta in changes)
+                assert sum(max(v, 0) for v in changes) == f["collected_mbit"]
+                sent = sum(max(-v, 0) for v in changes)
+                assert sent == f["downlinked_mbit"] and (not sent or f["action"] == 2)
+                assert (
+                    f["total_downlinked_mbit"] == prev["total_downlinked_mbit"] + sent
+                )
+                total += sent
+                for task in sat["targets"]:
+                    key = task["id"]
+                    left, right = prev["buffers"][key], f["buffers"][key]
+                    if right > left:
+                        assert key == f["target"] and key not in owners
+                        assert (
+                            right - left == 160
+                            and task["start_s"]
+                            <= start
+                            < f["capture_s"]
+                            <= task["end_s"]
+                        )
+                        assert start + 1 + changes.index(160) == f["capture_s"]
+                        owners[key] = name
+                    if left > right:
+                        assert owners[key] == name
+                        if not right:
+                            assert key not in done
+                            done.add(key)
+                            reward += jobs[key]["value"]
+                reward -= 10 * max(0, 0.35 - f["soc"])
+                reward -= 0.25 * int(f["action"] == 2 and not sent)
+                reward -= 0.1 * int(f["storage_mbit"] >= 2400)
+            assert set(frame["captured"]) == owners.keys()
+            assert set(frame["completed"]) == done
+            assert total == frame["total_downlinked_mbit"]
+            assert total + frame["storage_mbit"] == 160 * len(owners)
+            if "members" in r:
+                assert frame["owners"] == owners
+            for key, t in jobs.items():
+                if key not in owners and start < deadlines[key] <= now:
+                    reward -= t["value"] * 0.25
+                if now == horizon and key in owners and key not in done:
+                    reward -= t["value"] * 0.1
+            assert reward == pytest.approx(frame["reward"])
+            points += reward
+        assert all(len(x["frames"]) == len(r["frames"]) for x in sats.values())
+        assert r["frames"][-1]["seconds"] == horizon and not r["terminated"]
+        assert points == pytest.approx(r["score"])
+        assert (
+            len(owners) == r["images"]
+            and r["duplicate_images"] == r["duplicate_rate"] == 0
+        )
+        assert len(done) / len(jobs) == r["completion"]
+        assert len(done & urgent) / len(urgent) == r["high_completion"]
+
+
+def test_shared_capacity_and_priority():
+    from types import SimpleNamespace
+
+    from sat_sim.learning_delivery import capacity, queue, reserve_high
+    from sat_sim.learning_pressure import course
+
+    def budget(a, b):
+        return SimpleNamespace(
+            windows=[(a, b)],
+            rate_mbit_s=16,
+            packet_mbit=4,
+            capacity=lambda t: 16 * max(0, b - max(a, t)),
+        )
+
+    passes = dict(A=budget(10, 40), B=budget(20, 50))
+    assert capacity(passes, dict(A=0, B=0)) == 640
+    assert capacity(passes, dict(A=30, B=45)) == 240
+    assert capacity(passes, dict(A=40, B=50)) == 0
+    values = dict(X=6, Y=6, Z=1)
+    assert queue({"buffers": dict(X=160, Y=32, Z=4)}, values) == ["Y", "X", "Z"]
+    frames = dict.fromkeys(
+        "AB",
+        dict(
+            seconds=0,
+            opportunities=[dict(id=k, opens_in_s=20, closes_in_s=60) for k in values],
+        ),
+    )
+    assert reserve_high(frames, passes, set(values), values, 640, 160) == 160
+    assert reserve_high(frames, passes, set(values), values, 159, 160) == 0
+    assert [course(i, 30) for i in range(30)] == (
+        ["normal"] * 3 + ["light"] * 6 + ["medium"] * 9 + ["heavy"] * 12
+    )
+
+
+def test_p5_duplicate_credit_and_joint_deadline():
+    from sat_sim.learning_team import team_frame
+
+    jobs = [dict(id="T1", value=6), dict(id="T2", value=1)]
+    deadlines = dict(T1=30, T2=90)
+
+    def pair(t, delivered):
+        frame = dict(
+            seconds=t,
+            soc=0.5,
+            visible=[],
+            captured=["T1"],
+            completed=["T1"] if delivered else [],
+            event="interval",
+            reward_terms=dict(low_soc=0, full=0, idle_transmission=0, failure=0),
+        )
+        return dict(A=frame, B=frame)
+
+    a = team_frame(pair(50, False), jobs, deadlines, dict(seconds=0, completed=[]))
+    assert a["duplicates"] == 1 and a["reward"] == 0
+    b = team_frame(pair(80, True), jobs, deadlines, a)
+    assert b["reward"] == 6
+    assert team_frame(pair(100, True), jobs, deadlines, b)["reward"] == -0.25
+
+
+def test_p5_invalid_reference_and_seed_overlap(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setenv("SAT_SIM_RL_PYTHON", sys.executable)
+    api = client(tmp_path)
+    key = "0" * 32
+    stub = dict(
+        id=key,
+        task="cooperative",
+        steps=30,
+        training=[0] * 4,
+        seed=42,
+        policy={"p4": {"episodes": 300}},
+    )
+    (tmp_path / (key + ".json")).write_text(json.dumps(stub))
+    url = "/learning-v5"
+    for task in ("dynamic", "cooperative"):
+        assert api.post(url, json=dict(task=task, p4_id=key)).status_code == 422
+    for value in (
+        dict(seed=42),
+        dict(seed=133),
+        dict(seed=1044),
+        dict(seed=34000, samples=[34000, 200]),
+    ):
+        assert (
+            api.post(url + "/archives/" + key + "/evaluate", json=value).status_code
+            == 422
+        )
+    assert api.get(url + "/progress").json()["busy"] is False
+    endpoint = url + "/archives/" + key + "/evaluate"
+    for pressure, comparison in [
+        ("medium", None),
+        ("heavy", "p4"),
+        ("bogus", "v4_dispatch"),
+    ]:
+        assert (
+            api.post(
+                endpoint,
+                json=dict(seed=34000, comparison=comparison, pressure=pressure),
+            ).status_code
+            == 422
+        )
+    assert (
+        api.post(endpoint, json=dict(seed=34000, comparison="unknown")).status_code
+        == 422
+    )
+    stub["task"] = "dynamic"
+    (tmp_path / (key + ".json")).write_text(json.dumps(stub))
+    assert (
+        api.post(endpoint, json=dict(seed=34000, comparison="v4_dispatch")).status_code
+        == 422
+    )
+
+
+def test_v4_dispatch_variable_duration_and_progress():
+    from types import SimpleNamespace
+    from sat_sim.learning_dispatch import imaging_queue
+
+    view = SimpleNamespace(
+        targets=[dict(id="T1", priority=1), dict(id="T2", priority=3)],
+        run=SimpleNamespace(
+            frames=[
+                dict(target=None),
+                dict(
+                    target="T1",
+                    duration_s=35,
+                    opportunities=[dict(closes_in_s=130), dict(closes_in_s=150)],
+                ),
+            ]
+        ),
+    )
+    forecast = dict(
+        at_s=35,
+        candidates=[
+            dict(target="T1", index=2, duration_s=10),
+            dict(target="T2", index=3, duration_s=20),
+        ],
+    )
+    first, second = imaging_queue(view, forecast, {2, 3})
+    assert first["id"] == "T1" and first["duration_s"] == 45 and first["left_s"] == 10
+    assert second["id"] == "T2" and second["duration_s"] == 20
+    view.run.frames[-1]["target"] = None
+    assert imaging_queue(view, forecast, {2, 3})[0]["id"] == "T2"
+    assert [j["id"] for j in imaging_queue(view, forecast, {2})] == ["T1"]
+
+
+def test_receiver_booking_edges_and_station_gaps():
+    from sat_sim import learning_pressure as limits
+
+    slots = limits.constraints("heavy", 1800)["slots_s"]
+    assert slots == [[399, 429], [1011, 1041], [1659, 1689]]
+    assert limits.booked_passes(
+        [[20, 410], [417, 600], [800, 1011], [1650, 1800]], slots
+    ) == [[399, 410], [417, 429], [1659, 1689]]
+    assert limits.next_boundary(slots, 380, 60) == 19
+    assert limits.next_boundary(slots, 399, 60) == 30
+    assert limits.next_boundary(slots, 400, 5) == 5
+    assert limits.receiver_open(slots, 399) and not limits.receiver_open(slots, 429)
+
+
+@pytest.mark.skipif(not os.getenv("SAT_SIM_RL_PYTHON"), reason="opt-in native BSK-RL")
+def test_cooperative_native_and_frozen(tmp_path):
+    import subprocess
+
+    if subprocess.run(
+        [
+            os.environ["SAT_SIM_RL_PYTHON"],
+            "-I",
+            "-c",
+            "import importlib.util as u; exit(u.find_spec('sb3_contrib') is None)",
+        ]
+    ).returncode:
+        pytest.skip("P5 requires sb3-contrib")
+    api = client(tmp_path)
+    url = "/learning-v5"
+    spec = dict(task="cooperative", episodes=4, steps=10, seed=42)
+    response = api.post(url, json=spec)
+    assert response.status_code == 200, response.text[:160]
+    data = response.json()
+    assert data["mission"]["framework"]["environment"] == "ConstellationTasking"
+    assert data["policy"]["p4"]["episodes"] == len(data["training"]) == 4
+    for pair in [data, *data["holdouts"]]:
+        check_cooperative_pair(pair, 600)
+    selected = [34031, 44031, 54038]
+    path = url + "/archives/" + data["id"]
+    frozen = api.post(
+        path + "/evaluate", json=dict(seed=selected[0], samples=selected)
+    ).json()
+    assert data["policy"] == frozen["policy"]
+    assert data["training"] == frozen["training"]
+    assert frozen["policy_source"] == data["id"]
+    assert api.get(url + "/archives/" + frozen["id"]).json() == frozen
+    for seed, pair in zip(selected, [frozen, *frozen["holdouts"]], strict=True):
+        assert pair["seed"] == seed
+        check_cooperative_pair(pair, 600)
+    response = api.post(
+        path + "/evaluate",
+        json=dict(seed=selected[0], samples=selected, comparison="v4_dispatch"),
+    )
+    assert response.status_code == 200, response.text[:150]
+    paired = response.json()
+    assert paired["policy"] == data["policy"] and paired["training"] == data["training"]
+    assert paired["comparison"] == "v4_dispatch"
+    assert paired["policy_source"] == data["id"]
+    assert api.get(url + "/archives/" + paired["id"]).json() == paired
+    assert api.get(url + "/archives").json()[0]["comparison"] == "v4_dispatch"
+    for old, new in zip(
+        [frozen, *frozen["holdouts"]], [paired, *paired["holdouts"]], strict=True
+    ):
+        assert old["case"] == new["case"] and old["learned"] == new["learned"]
+        assert set(new["baseline"]["members"]) == {"A", "B"}
+        check_cooperative_pair(new, 600)
+    original = paired["case"]
+    previous = original["targets"]
+    for level, count, fraction, seconds in [
+        ("light", 8, 0.75, 240),
+        ("medium", 12, 0.5, 150),
+        ("heavy", 16, 0.25, 90),
+    ]:
+        response = api.post(
+            path + "/evaluate",
+            json=dict(
+                seed=selected[0],
+                samples=selected[:1],
+                comparison="v4_dispatch",
+                pressure=level,
+            ),
+        )
+        assert response.status_code == 200, response.text[:150]
+        result = response.json()
+        assert (
+            result["pressure"]
+            == api.get(url + "/archives").json()[0]["pressure"]
+            == level
+        )
+        assert (
+            result["policy"] == data["policy"]
+            and result["training"] == data["training"]
+        )
+        assert api.get(url + "/archives/" + result["id"]).json() == result
+        case = result["case"]
+        for key in ("orbit", "stations", "initial_soc", "seed"):
+            assert case[key] == original[key]
+        assert case["pressure"]["window_fraction"] == fraction
+        assert case["pressure"]["receiver_s"] == seconds
+        assert len({(t["lat"], t["lon"]) for t in case["targets"]}) == count
+        for t, old in zip(case["targets"], previous):
+            assert all(
+                t[k] == old[k] for k in ("id", "lat", "lon", "priority", "value")
+            )
+            assert t["physical_access_s"] == old.get(
+                "physical_access_s", old["access_s"]
+            )
+        previous = case["targets"]
+        check_cooperative_pair(result, 600)
+    response = api.post(url, json=dict(spec, resource_course=True))
+    assert response.status_code == 200, response.text[:150]
+    trained = response.json()
+    assert trained["policy"]["format"] == "v5-cooperative-2"
+    assert [r["profile"] for r in trained["policy"]["curriculum"]] == [
+        "normal",
+        "light",
+        "medium",
+        "heavy",
+    ]
+    assert trained["policy"]["p4"] == data["policy"]["p4"]
+    response = api.post(
+        url + "/archives/" + trained["id"] + "/evaluate",
+        json=dict(
+            seed=selected[0],
+            samples=selected[:1],
+            comparison="v4_dispatch",
+            pressure="heavy",
+        ),
+    )
+    assert response.status_code == 200, response.text[:150]
+    new = response.json()
+    assert new["policy"] == trained["policy"]
+    assert new["training"] == trained["training"]
+    assert new["benchmark_id"] == result["id"]
+    assert (
+        new["previous"] == result["learned"] and new["baseline"] == result["baseline"]
+    )
+    assert new["evaluation"]["previous"] == result["evaluation"]["learned"]
+    assert new == api.get(url + "/archives/" + new["id"]).json()
+    check_cooperative_pair(new, 600)
+    response = api.post(url, json=dict(spec, feedback_course=True))
+    assert response.status_code == 200, response.text[:150]
+    learned = response.json()
+    policy = learned["policy"]
+    assert policy["format"] == "v5-cooperative-3"
+    assert policy["p4"] == data["policy"]["p4"]
+    assert policy["weights"] != policy["initial_weights"]
+    for index, row in enumerate(policy["curriculum"]):
+        assert row["credit"]["total"] == pytest.approx(learned["training"][index])
+        assert 0 <= row["borrowed"] <= row["offered"] <= row["decisions"]
+    response = api.post(
+        url + "/archives/" + learned["id"] + "/evaluate",
+        json=dict(
+            seed=selected[0],
+            samples=selected[:1],
+            comparison="v4_dispatch",
+            pressure="heavy",
+        ),
+    )
+    assert response.status_code == 200, response.text[:150]
+    rerun = response.json()
+    assert rerun["benchmark_id"] == new["id"]
+    assert rerun["policy_source"] == learned["id"]
+    assert rerun["previous"] == new["learned"]
+    assert rerun["baseline"] == new["baseline"]
+    assert rerun["policy"] == policy
+    assert rerun["training"] == learned["training"]
+    assert rerun == api.get(url + "/archives/" + rerun["id"]).json()
+    assert api.get(url + "/archives").json()[0]["feedback"]
+    for branch in ("initial", "learned"):
+        check_cooperative_pair(dict(rerun, learned=rerun[branch]), 600)
+        branch_data = rerun[branch]
+        assert sum(
+            f["training_credit"] for f in branch_data["frames"]
+        ) == pytest.approx(branch_data["score"])
+        assert branch_data["frames"][1]["decision"]["service"]["outlook"]["bias"] == 0
+        assert all(
+            c["at_s"] <= c["begin_s"] < c["end_s"] <= f["seconds"]
+            for f in branch_data["frames"]
+            for c in f.get("contacts_closed", [])
+        )

@@ -3,7 +3,13 @@
 #setup{grid-template-columns:1.6fr repeat(3,1fr) auto;align-items:end}
 form label,#library{display:grid;gap:5px;min-width:0;color:var(--soft)}
 form :is(input,select),#history{color:var(--ink);width:100%}
-#library{font-size:14px;max-width:100%}
+#library{font-size:14px;width:380px;max-width:100%}
+.archiveTitle{display:flex;align-items:center;gap:8px}
+#matchCount{margin-left:auto}
+#toggleSearch{font-size:14px;color:var(--mint);border:none;background:transparent;padding:3px 6px;min-height:28px}
+#toggleSearch:hover{text-decoration:underline}
+#findArchive{color:var(--ink);width:100%;min-width:0}
+#findArchive::placeholder{color:var(--soft)}
 #history{max-width:380px;text-overflow:ellipsis}
 .feedback{flex-wrap:wrap;gap:5px;margin:14px 0 20px;font-size:14px;color:var(--soft)}
 #status,#outcome,#download{color:var(--mint)}
@@ -11,6 +17,43 @@ form :is(input,select),#history{color:var(--ink);width:100%}
 #sample{max-width:100%}
 #repeat{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin-top:12px}
 #repeat small{grid-column:1/-1}
+#fleetComparison,#resourceLevel,#solverField,#acProfile{grid-column:1/-1}
+#solverReport{padding:12px 18px;background:#0b1a29;color:var(--soft);font-size:13px;border-block:1px solid var(--line)}
+#solverReport .bar{padding:0;flex-wrap:wrap}
+#solverTitle{font-size:15px;font-weight:600;color:var(--ink)}
+#solverScope{font-size:13px;min-height:32px;padding:3px 8px}
+#solverLimits{display:flex;gap:2px 16px;flex-wrap:wrap}
+#solverLimits span{white-space:nowrap}
+#solverReport table{font-variant-numeric:tabular-nums}
+#solverReport p{margin-block:7px;line-height:1.65}
+#solverReport :is(th,td){padding:6px 4px;text-align:right;font-size:13px;line-height:1.35}
+#solverReport td{color:var(--ink)}
+#solverReport tr.local td{color:var(--mint)}
+#solverReport :is(th,td):first-child{text-align:left}
+#solverReport details{padding:8px 0 0;margin-top:6px}
+#solverReport summary{font-size:13px}
+#deliveryDetail{margin-bottom:10px}
+#deliveryHeadline{color:var(--mint);font-variant-numeric:tabular-nums}
+#ledger .completionTime{background:none;color:var(--mint);text-decoration:underline;text-underline-offset:3px;font:inherit;border:0;min-height:30px;padding:2px 0;white-space:nowrap}
+#jumpWindow{font-size:13px;padding:5px 10px;min-height:34px}
+#ledger .completionTime:hover,#ledger .completionTime:focus-visible{color:var(--ink)}
+@media(max-width:560px){
+ #solverReport{padding:10px}
+ #solverReport .bar{gap:5px}
+ #solverReport table{table-layout:fixed}
+ #solverReport :is(td,th){padding:6px 2px;font-size:12px;overflow-wrap:anywhere}
+ #solverReport #solverTable :is(td,th):first-child{width:21%}
+ #solverReport #solverTable :is(td,th):nth-child(2){width:21%}
+ #solverReport #solverTable td span{display:block}
+ #solverReport #lossTable :is(td,th):first-child{width:18%}
+ #solverReport #lossTable :is(td,th):is(:nth-child(2),:nth-child(3)){width:14%}
+ #solverReport #lossTable :is(td,th):nth-child(5){width:20%}
+}
+@media(max-width:365px){
+ #solverTable th span{display:none}
+ #solverReport #lossTable :is(td,th){padding-inline:1px}
+}
+#socMember{padding:3px 8px;min-height:32px;font-size:14px}
 #repeat button{padding-inline:10px;color:var(--mint)}
 #repeat label{font-size:14px}
 article>.bar{flex-wrap:wrap;gap:6px}
@@ -23,6 +66,8 @@ output{display:flex;gap:16px;font-size:14px}
 .legend span+span,output span+span,#readout tr:first-child,#metrics td:nth-child(2){color:var(--gold)}
 svg{display:block;height:clamp(68px,9vh,106px);width:100%;background:linear-gradient(#091929,#11273a);border-radius:5px;margin:6px 0 14px;cursor:crosshair}
 #scores{cursor:default;margin-bottom:0}
+#courseBands{display:flex;margin:0 1%;font-size:12px;color:var(--soft);text-align:center}
+#courseBands span+span{border-left:1px solid var(--line)}
 .scrub{margin-top:-8px}
 .scrub small{white-space:nowrap}
 input[type=range]{width:100%;accent-color:var(--mint);padding:0;cursor:pointer;min-height:30px}
@@ -45,8 +90,7 @@ summary{cursor:pointer}
  #setup{grid-template-columns:1fr 1fr 1fr;gap:10px}
  #setup label:first-child{grid-column:span 2}
  #result{grid-template-columns:1fr}
- #library{margin-top:10px}
- .title{flex-wrap:wrap}
+ .title{gap:8px}
 }
 @media(max-width:600px){
  #history{max-width:100%}
@@ -72,6 +116,9 @@ summary{cursor:pointer}
 #caseInfo{padding:10px 14px 0;color:var(--soft);font-size:14px}
 #compareBox{display:flex;align-items:center;gap:10px}
 #compareBox select{min-width:0;max-width:68%}
+.distributed #compareBox{flex-wrap:wrap;row-gap:6px}
+#jumpChange{font-size:13px;min-height:34px;padding:5px 10px}
+#changeNote{font-size:13px;line-height:1.6;color:var(--ink)}
 #ledger td:nth-child(3){overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:600px){
   #ledger th:nth-child(3){width:29%}
@@ -99,4 +146,479 @@ summary{cursor:pointer}
  #ledger th:nth-last-child(-n+2){width:18%}
  #ledger th:nth-child(2){width:15%}
  #selection{font-size:13px}
+}
+
+#p4Reference{display:flex;flex-wrap:wrap;align-items:center;gap:12px;color:var(--soft);margin-top:10px;font-size:14px}
+#p4Reference label{display:flex;align-items:center;gap:8px;max-width:100%}
+#p4Reference select{min-width:0;max-width:100%;text-overflow:ellipsis;color:var(--ink)}
+.team #ledger td:nth-child(3){white-space:pre-line}
+.team #readout tr:nth-child(2){color:var(--mint)}
+.team #readout td{font-variant-numeric:tabular-nums}
+.team #options{line-height:1.8}
+.team.paired #readout tr:nth-child(-n+2),.team.paired #chargeValue span:nth-child(2){color:var(--gold)}
+.team.paired #readout tr:nth-child(n+3),.team.paired #chargeValue span:first-child{color:var(--mint)}
+.paired .actionSummary{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+#nextPenalty{margin:0 12px 4px auto;font-size:13px;padding:5px 10px;min-height:32px}
+@media(max-width:600px){
+ #p4Reference,#p4Reference label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+ #p4Reference select{width:100%}
+ .team #readout,.team #headings,.team #ledger table{font-size:12px}
+ .team :is(th,td){padding-inline:2px;overflow-wrap:anywhere}
+ .team #ledger th:nth-child(3){width:30%}
+ .team #ledger th:nth-last-child(-n+2){width:19%}
+}
+
+.team #chargeValue span:nth-child(1){color:var(--gold)}
+.team #chargeValue span:nth-child(2){color:var(--mint)}
+.team #chargeValue span:nth-child(3){color:#bdaaff}
+.team.distributed #readout td:first-child{color:var(--ink);font-weight:600}
+.distributed #readout td span{display:block;color:var(--mint);line-height:1.45}
+.distributed #readout td span+span{color:var(--gold)}
+#coordination{margin:10px 0;border-block:1px solid var(--line);padding:10px 0}
+#coordination .bar{flex-wrap:wrap;gap:8px}
+#reservation{color:var(--ink);font-weight:500}
+.coordJumps{display:flex;flex-wrap:wrap;gap:6px}
+.coordJumps button{font-size:13px;padding:5px 10px;min-height:34px}
+#radio{margin:6px 0;font-size:13px}
+#agentPlans{margin:0;padding:0;list-style:none;font-size:13px;font-variant-numeric:tabular-nums}
+#agentPlans li{padding:4px 0 4px 44px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+#agentPlans strong{display:inline-block;width:44px;margin-left:-44px;color:var(--mint)}
+#agentPlans small{display:block;color:var(--soft);font-size:12px;word-break:keep-all;text-wrap:balance}
+@media(max-width:600px){
+ .team #ledger td:last-child,.paired #ledger td:nth-last-child(2){white-space:pre-line}
+ .team #chargeValue{font-size:12px;gap:8px;flex-wrap:wrap}
+ .team #actions{font-size:12px}
+ .distributed #headings th:first-child{width:11%}
+ .distributed #headings th:last-child{width:20%}
+ .distributed #ledger th:nth-last-child(2){white-space:normal}
+ .distributed #ledger th{text-wrap:balance;padding-inline:1px}
+ #coordination{font-size:13px}
+}
+
+/* V5 inertial attitude training and native-frame comparison. */
+:is(#acTargetSetup,#acUncertainty){border:none;padding:0;margin:12px 0 0}
+:is(#acTargetSetup,#acUncertainty) summary,:is(#acTargetSetup,#acUncertainty) small{font-size:14px;color:var(--soft)}
+:is(#acPreview,#acNoisePreview){color:var(--ink);margin-left:10px}
+:is(#acAngles,#acNoiseFields){margin-top:10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(240px,2fr);gap:12px;align-items:end}
+:is(#acAngles,#acNoiseFields) label{color:var(--soft);font-size:14px}
+:is(#acAngles,#acNoiseFields) input{display:block;color:var(--ink);width:100%;margin-top:4px}
+#acSample,#acAgainst,#acScope,#acSignal,#acSpeed,#vaScope{font-size:14px;min-height:34px;padding:5px 9px;max-width:100%}
+.acTarget,.acAxis,.acLine,.acGroup,.acCaption{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}
+.acTarget,.acAxis,.acCaption{font-size:13px;color:var(--soft)}
+.acTarget{padding:9px 18px;background:#0b1b2c}
+#acBodies{display:grid;grid-template-columns:1fr 1fr;background:radial-gradient(ellipse at center,#182f49,#091625)}
+#acBodies>div+div{border-left:1px solid var(--line)}
+.acCaption{padding:10px 18px 0}
+.acCaption strong{font-size:15px}
+#acBodies>div:first-child strong,#acReport td:nth-child(2),.acPlayback td:nth-child(2),#acReplay output span:first-child{color:var(--gold)}
+#acBodies>div+div strong,#acReport td:last-child,.acPlayback td:last-child,#acReplay output span:last-child{color:var(--mint)}
+#acBodies canvas{display:block;width:100%;height:clamp(115px,17vh,180px);object-fit:contain;margin:auto}
+.acPlayback{padding:12px 18px 0;border-top:1px solid var(--line)}
+.acPlayback .bar{gap:6px;flex-wrap:wrap}
+.acGroup button{padding:4px 10px;min-width:36px;min-height:36px}
+#acPrev,#acNext{line-height:1;font-size:22px}
+#acPlay{color:var(--mint)}
+#acTime{font-size:18px}
+#acMoment{margin:0 0 5px}
+#acReplay svg{height:110px;touch-action:pan-y;margin-bottom:10px}
+#acReplay output{font-variant-numeric:tabular-nums;gap:12px}
+#acReplay output span{white-space:nowrap}
+.acAxis{margin:0 6px 12px 48px}
+.acPlayback details{margin:0;padding:12px 0}
+#acRaw td{white-space:pre-line}
+#acReport .bar{flex-wrap:wrap}
+#acReport p,.acPlayback p{font-size:13px;line-height:1.6}
+#acReport table,.acPlayback table{margin-top:10px}
+:is(#acReport,.acPlayback) :is(th,td){padding:7px 3px;text-align:right;font-size:13px}
+:is(#acReport,.acPlayback) :is(th,td):first-child{text-align:left}
+#acReport button{border:none;min-height:26px;text-decoration:underline;text-underline-offset:3px;background:none;color:inherit;padding:0 3px}
+#acOutcome{color:var(--mint)}
+#acReport table.acTriple{font-variant-numeric:tabular-nums}
+#acReport table.acTriple tr>:not(:first-child){white-space:nowrap;color:var(--soft)}
+#acReport table.acTriple[data-left="cmg_cadence"] tr>:nth-child(2),
+#acReport table.acTriple[data-left="cmg_rla"] tr>:nth-child(3){color:var(--gold,#ffce81)}
+#acReport table.acTriple[data-right="cmg_rla"] tr>:nth-child(3),
+#acReport table.acTriple[data-right="cmg_cost"] tr>:nth-child(4){color:var(--mint)}
+#acReport table.acTriple tbody tr:last-child{font-weight:600}
+#acReport:has(table.acFour){container-type:inline-size}
+#acReport table.acFour[data-left="cmg_cost"] tr>:nth-child(4){color:var(--gold,#ffce81)}
+#acReport table.acFour[data-right="cmg_dynamic"] tr>:nth-child(5){color:var(--mint)}
+#acReport:has(.acFour) table.acFour{table-layout:auto}
+#acReport table.acFour tr.acKind td{font-size:12px;color:var(--soft);padding-block:5px}
+#acReport table.acFour tr.acKind td:first-child{padding-inline-start:10px}
+@container (min-width:345px){
+ #acReport:has(.acFour) table.acFour :is(td,th){padding-inline:2px}
+ #acReport:has(.acFour) table.acFour :is(td,th):first-child{width:auto}
+}
+@container (max-width:344px){
+ #acReport table.acFour .acUnpaired{display:none}
+}
+@media(max-width:520px){
+ #acReport:has(#acLegDetails) table.acTriple{table-layout:auto}
+ #acReport:has(#acLegDetails) table.acTriple th:first-child{width:auto}
+ #acReport table.acTriple :is(td,th){padding-inline:2px}
+}
+#acReport #acEnergyCase,#acReport #acSwitchDiff{min-height:32px;color:var(--mint);font-size:inherit;max-width:100%}
+#acOutcome>span{display:block;color:var(--soft);font-variant-numeric:tabular-nums;text-wrap:pretty}
+#acReport #acWheelLimit{display:block;max-width:100%;min-height:32px;color:var(--gold,#ffce81);text-align:left;text-wrap:pretty;overflow-wrap:anywhere;font-size:inherit;padding:3px 0;line-height:1.6}
+#result:has(#acReplay:not([hidden])) #scores{height:66px}
+@media(max-width:900px){
+ :is(#acAngles,#acNoiseFields){grid-template-columns:repeat(3,minmax(0,1fr))}
+ :is(#acAngles,#acNoiseFields) small{grid-column:1/-1}
+}
+@media(max-width:600px){
+ #acReplay>.bar,.acTarget,.acCaption,.acPlayback{padding-inline:10px}
+ #acReplay h2{font-size:16px}
+ :is(#acAngles,#acNoiseFields){gap:6px}
+ :is(#acAngles,#acNoiseFields) input{padding-inline:6px}
+ :is(#acPreview,#acNoisePreview){display:block;margin:3px 0 0 18px}
+ .acCaption{gap:2px 5px;font-size:12px}
+ .acCaption strong{font-size:13px}
+ #acBodies canvas{height:clamp(86px,30vw,140px)}
+ #acReplay output{font-size:13px;gap:8px}
+ .acLine{gap:3px}
+ #acTime{font-size:15px}
+ .acAxis{margin-left:28px}
+ #acReplay :is(th,td), #acReport :is(th,td){font-size:12px;overflow-wrap:anywhere}
+ #acReplay table{table-layout:fixed}
+ #acReplay td:first-child{width:30%}
+ #acSignal{font-size:13px}
+}
+#acCompareDrive{display:block;background:transparent;border:none;min-height:28px;color:var(--mint);text-decoration:underline;text-underline-offset:3px;font-size:14px;padding:0;text-align:left}
+/* Keep a new training draft separate from the archived scenario on every screen. */
+#archiveTools{display:flex;gap:8px;align-self:end;min-width:0}
+#archiveTools button{font-size:14px;color:var(--mint);min-height:40px;padding-inline:12px}
+#archiveTools:has(#acExpand[hidden]),.title:has(#acExpand[aria-expanded=false]) + #trainingPanel,
+main:has(#repeat[hidden],#result[hidden]) #goRepeat,#vaToReport{display:none}
+#acExpand[aria-expanded=true]{background:#17383b;border-color:var(--mint)}
+#library{margin-left:auto}
+#archiveTools:not(:has(#acExpand[hidden])){flex-shrink:0}
+.title:has(#acExpand[aria-expanded=false]) ~ .feedback{margin:6px 0 12px}
+.title:has(#acExpand[aria-expanded=false]) ~ .feedback #status{font-size:13px}
+#trainingPanel:has(#vaSetup:not([hidden])) #train{white-space:nowrap}
+main :is(a,button,select,input,summary):focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+@media(min-width:901px) and (max-width:1100px){
+ #setup:has(#vaStageField:not([hidden])){grid-template-columns:1.3fr 1.15fr .72fr .8fr auto}
+}
+@media(min-width:701px) and (max-width:960px){
+ .title{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:center}
+ #library{margin-top:0}
+ #archiveTools{grid-column:1/-1;justify-content:end}
+}
+@media(max-width:900px){
+ main:has(#result:not([hidden]) #vaReport:not([hidden])) #vaToReport{display:block}
+}
+@media(max-width:700px){
+ #library{width:100%;max-width:none}
+ #history{max-width:100%}
+ #archiveTools{width:100%;gap:6px}
+ #archiveTools button{flex:1;min-height:36px;font-size:13px;padding-inline:4px}
+ .title:has(#acExpand[aria-expanded=false]) ~ .feedback #hint{display:none}
+}
+@media(max-width:600px){
+ #train{grid-column:1/-1;min-height:40px;font-size:14px}
+}
+
+#acReplay>.bar{flex-wrap:wrap;gap:8px}
+#acAgainst{color:var(--gold)}
+#acScenario{line-height:1.55}
+#acRobustRule,#acProfile select,#acNoisePreview{overflow-wrap:anywhere}
+#acProfile select{min-width:0;text-overflow:ellipsis}
+#acReplay .acGroup{max-width:100%}
+#acNoiseFields{align-items:end}
+@media(max-width:640px){
+  #acNoiseFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #acNoiseFields label:nth-child(3){grid-column:1/-1}
+  #acNoiseFields label{font-size:13px}
+  #acReplay>.bar:has(#acAgainst:not([hidden])) .acGroup{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,auto);width:100%}
+  #acAgainst,#acSample{min-width:0;text-overflow:ellipsis}
+  #acNoisePreview{display:block;margin:3px 0}
+  #acScenario,#acNoisePreview{font-size:12px;text-wrap:balance}
+  #acReplay .acCaption{padding-inline:8px}
+}
+:is(#acTargets,#acRepeatTargets){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:12px;margin:12px 0}
+:is(#acTargets,#acRepeatTargets) fieldset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:6px;align-items:end;border:1px solid var(--line);margin:0;padding:10px;min-width:0;border-radius:8px}
+:is(#acTargets,#acRepeatTargets) legend,#acPhase,#acSequence label,#acLegStats small,#acRepeatTime{color:var(--soft);font-size:13px}
+:is(#acTargets,#acRepeatTargets) :is(input,button){padding-inline:6px;font-size:14px;min-width:0;width:100%}
+#acSequence .acGroup{gap:14px;margin-bottom:8px}
+#acSequence .acGroup label:not([hidden]){display:flex;align-items:center;gap:8px}
+#acLawField[hidden],#acCostField[hidden]{display:none}
+#acCost{width:6.1rem}
+#acLawField select{max-width:100%;min-width:0;text-overflow:ellipsis}
+#acShort,#acWindow{color:#ffca80}
+#acSignalHint:not([hidden]){display:block;font-size:.8rem;color:#b4c8da;line-height:1.6;margin:4px 0 6px}
+#acWindow:not([hidden]){display:block;line-height:1.6;margin:8px 0}
+#acTargetSetup[open] #acShort{display:none}
+#acSequence .acGroup select{width:auto}
+#acPhase,#acFetch{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 16px}
+#acPhase select{font-size:14px}
+#acLegStats small{display:block;line-height:1.5}
+#acLegStats .acSwitchTimes{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:2px 8px}
+#acLegStats .acSwitchTimes button{font-variant-numeric:tabular-nums}
+#acSequence :is(select,input):enabled{color:var(--ink)}
+#acRepeatSequence,#acProfile:not([hidden]){grid-column:1/-1;padding:0;margin:0;border:0;min-width:0}
+#acRepeatSequence summary{font-size:14px;color:var(--mint)}
+#acOrigin[href]{color:var(--mint);text-underline-offset:3px}
+#acSourceField{margin-top:8px}
+#acTransfer{margin:8px 0 0;min-width:0;padding:0;border:0}
+#acTransfer legend{font-size:13px;color:var(--soft);padding:0}
+#repeat #acRepeatTargets{margin:4px 0 8px;gap:6px}
+#repeat #acRepeatTargets fieldset{padding:6px}
+#repeat #acRepeatTargets :is(button,label){font-size:13px;padding-inline:0}
+#repeat #acRepeatTargets button{min-width:40px}
+#repeat #acRepeatTargets input{padding-inline:4px;appearance:textfield}
+#repeat #acRepeatTargets input::-webkit-inner-spin-button{appearance:none}
+#acRepeatAdd{width:100%;font-size:14px}
+#acBrakeHint:not([hidden]){display:block;line-height:1.55;margin-bottom:6px;text-wrap:pretty}
+#acOverTime:not([hidden]),#acRepeatWarning:not([hidden]){display:block;color:#ffca80;line-height:1.55;margin-bottom:5px}
+.acRepeatGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.acRepeatGrid :is(input,select){min-width:0;width:100%}
+#acLegDetails{margin-top:8px}
+@media(max-width:520px){
+ :is(#acTargets,#acRepeatTargets) fieldset{padding:6px}
+ :is(#acTargets,#acRepeatTargets) label{font-size:12px}
+ :is(#acTargets,#acRepeatTargets) button{font-size:12px}
+ #acPhase{padding:6px 10px}
+ #acPhase select{max-width:100%}
+ #acSequence .acGroup{gap:6px;flex-wrap:wrap}
+ #acReport:has(#acLegDetails:not([hidden])) table{table-layout:fixed;width:100%}
+ #acLegStats small{font-size:11px}
+}
+
+/* Alternative actuator view in the same two comparison panes. */
+:is(#acView,#acLegView){display:flex;gap:2px;padding:2px;border-radius:7px;border:1px solid var(--line);background:#0a1826}
+:is(#acView,#acLegView) button{background:none;border:none;font-size:13px;padding:3px 10px;min-height:28px;color:var(--soft);text-decoration:none}
+:is(#acView,#acLegView) button[aria-pressed=true]{background:#204449;color:var(--mint);border-radius:5px}
+#acLegView{margin-top:10px}
+#acLegView button{flex:1;min-height:34px}
+#acLegStats small button{font-size:inherit}
+#acMode{font-variant-numeric:tabular-nums}
+#acBodies>div{min-width:0;--accent:var(--gold)}
+#acBodies>div+div{--accent:var(--mint)}
+.acHardware{display:grid;gap:3px;align-content:center;min-height:clamp(144px,17vh,180px);padding:6px 18px 12px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--soft)}
+.acRpm{display:grid;grid-template-columns:12px 1fr 8ch;gap:6px;align-items:center}
+.acRpmScale{background:#31485e;border-radius:2px;position:relative;height:5px}
+.acRpmScale:after{content:"";position:absolute;left:50%;top:-2px;height:9px;border-left:1px solid var(--soft)}
+.acRpmFill{background:var(--accent);height:100%;position:absolute}
+.acRpmValue{white-space:nowrap;text-align:right;color:var(--ink)}
+.acGimbals,.acNoCluster{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
+.acNoCluster{grid-template-columns:1fr;text-align:center;min-height:53px;align-items:center}
+.acGimbal{display:grid;place-items:center;gap:2px;color:var(--ink)}
+.acDial{width:34px;height:34px;display:grid;place-items:center;border:2px solid #496576;border-radius:50%;position:relative;font-size:12px;color:var(--soft)}
+.acDial:before,.acDial:after{content:"";position:absolute;top:-3px;width:2px;height:6px;border-radius:1px;background:var(--soft)}
+.acDial:after{background:var(--accent);width:4px;height:9px;transform:rotate(var(--angle));transform-origin:center 18px}
+@media(max-width:1060px){
+ .acTarget:has(#acView:not([hidden])){display:grid;grid-template-columns:1fr auto}
+ .acTarget:has(#acView:not([hidden])) #acScenario{grid-column:1}
+ #acView{grid-area:1/2/3/3}
+ #acLegend:has(+ #acView:not([hidden])){grid-column:1/-1}
+}
+@media(max-width:600px){
+ .acHardware{padding:6px 7px 10px;font-size:12px}
+ .acRpm{grid-template-columns:9px 1fr 8ch;gap:4px}
+ .acGimbals,.acNoCluster{min-height:75px}
+ .acGimbals{grid-template-columns:1fr 1fr;gap:5px 1px}
+ .acGimbal{grid-template-columns:auto auto;justify-content:center;gap:3px}
+ .acDial{width:27px;height:27px;font-size:11px}
+ .acDial:after{height:7px;transform-origin:center 14.5px}
+ #acMode{font-size:12px}
+ .acTarget:has(#acView:not([hidden])) :is(#acScenario,#acGoal){grid-column:1/-1}
+ #acLegend:has(+ #acView:not([hidden])){grid-column:1;font-size:12px}
+ #acView{grid-area:auto}
+ #acView button{padding-inline:7px}
+}
+
+#acHandovers{display:flex;gap:4px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:0 16px 8px;color:var(--soft);font-size:13px}
+#acHandovers button{padding:3px 10px;min-height:30px}
+#acHandovers>.acGroup{min-width:0;flex-wrap:nowrap}
+#acBefore,#acAfter{flex:none}
+#acSwitch{min-width:0;overflow-wrap:anywhere;text-wrap:balance;color:var(--mint);font-variant-numeric:tabular-nums}
+#acHandovers #acSwitch button{border:0;background:none;font:inherit;color:inherit;text-align:left;padding:2px 0;text-decoration:underline;text-underline-offset:3px}
+#acSequence .acGroup{flex-wrap:wrap}
+#acRepeatDrive{font-size:14px;text-overflow:ellipsis}
+#acRepeatSequence .acRepeatGrid label:first-child{grid-column:1/-1}
+@media(max-width:379px){
+  #repeat:has(#acRepeatSequence:not([hidden]))>:is(label:has(#newSeed),#evaluate){grid-column:1/-1}
+}
+@media(max-width:520px){
+ #acReplay>.bar:has(#acAgainst:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto}
+ #acReplay>.bar:has(#acAgainst:not([hidden])) .acGroup{display:contents}
+ #acSample{grid-row:1;grid-column:2;max-width:46vw}
+ #acAgainst{grid-row:2;grid-column:1/-1;width:100%}
+ #acSequence .acGroup label{width:100%;justify-content:space-between}
+ #acHandovers{padding:0 10px 8px}
+ #acHandovers>.acGroup:has(#acBefore:not([hidden])){width:100%;text-align:center}
+ #acHandovers :is(#acBefore,#acAfter){min-height:36px}
+ #acMode{font-size:12px;flex-basis:100%}
+ #acReplay:has(#acHandovers:not([hidden])) .acCaption{display:grid;gap:2px;justify-items:start;justify-content:start}
+ #acReplay:has(#acHandovers:not([hidden])) .acLine select{flex:1 1 auto;width:auto;min-width:min(100%,218px)}
+ #acReplay:has(#acHandovers:not([hidden])) .acLine output{margin-inline-start:auto}
+ #acPreview{text-wrap:balance}
+ #acLegStats small{overflow-wrap:anywhere}
+}
+@media(max-width:379px){
+ #acReplay:has(#acHandovers:not([hidden])) .acLine select{flex-basis:100%}
+ #acReplay>.bar:has(#acAgainst:not([hidden])) h2{font-size:14px}
+ #acReport:has(#acLegDetails:not([hidden])) th:first-child{width:40%}
+}
+/* Independent control curriculum, raw-frame comparison */
+#vaSetup,#vaReplay,#vaReport,#vaRepeat{min-width:0}
+#vaSetup{margin-top:16px;padding:14px 18px;background:#112737;border-left:3px solid var(--mint)}
+#vaGoal{margin:0 0 10px;color:var(--ink);font-size:15px}
+.vaRoutes{display:flex;flex-wrap:wrap;gap:8px}
+.vaRoutes a{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:6px 12px;border:1px solid #406579;border-radius:7px;font-size:14px;color:var(--mint)}
+.vaRoutes a:hover{border-color:currentColor;background:#17383b}
+#vaSetup details{margin:10px 0 0;padding-top:10px}
+#vaSetup details[open] .vaFields{padding-bottom:0}
+#vaSetup:has(.vaRoutes a:not([hidden])) #vaGoal{margin-bottom:12px}
+#vaTest label[hidden]{display:none}
+#vaTeam{grid-column:1/-1;min-width:0}
+#vaTeam :is(label,select){min-width:0;width:100%}
+#vaTeam select{font-size:13px}
+#vaModels summary{font-size:14px;color:var(--mint);cursor:pointer;margin-top:8px}
+#vaModels summary span{font-size:13px;color:var(--soft);margin-left:6px}
+#vaModels .vaFields{grid-template-columns:1fr;gap:6px}
+#vaJoint{grid-template-columns:1.2fr 1fr;gap:8px;padding-bottom:0}
+#repeat:has(#vaTeam:not([hidden]))>label:has(#newSeed){min-width:0}
+#vaModels .vaFields label{grid-template-columns:minmax(86px,38%) minmax(0,1fr);align-items:center;font-size:13px}
+#vaDecision{color:var(--mint);font-variant-numeric:tabular-nums;font-size:13px;line-height:1.6;margin:10px 0 0}
+#vaRules a{overflow-wrap:anywhere}
+#vaReport .vaSources{display:flex;flex-wrap:wrap;gap:5px 12px}
+#vaSetup summary,#vaRepeat summary,#vaRules summary,#vaDetail summary{cursor:pointer;color:var(--mint)}
+#vaSetup summary span,#vaRepeat summary span{font-size:13px;color:var(--soft);margin-left:8px}
+.vaFields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr));padding:12px 0}
+.vaFields label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+.vaFields :is(input,select,label){width:100%;min-width:0;max-width:100%}
+.vaFields :is(p,.vaBar,.vaTargets),#vaRepeat{grid-column:1/-1}
+.vaFields p{font-size:13px;color:var(--soft)}
+.vaBar,#vaNumbers{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.vaTargets{display:grid;gap:8px}
+.vaTargets>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;align-items:end}
+.vaFields button,.vaBar button{font-size:13px;color:var(--mint);padding:6px 10px;min-height:34px}
+#vaRepeat .vaTargets>div{grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:4px}
+#vaRepeat .vaTargets input{padding-inline:4px;appearance:textfield}
+#vaRepeat .vaTargets input::-webkit-inner-spin-button{appearance:none}
+#vaReplay>.bar{flex-wrap:wrap;gap:8px;padding-block:12px}
+#vaReplay :is(select,input){max-width:100%;min-width:0}
+#vaCondition,#vaLoad{padding:10px 18px;color:var(--soft);background:#0c1e2b;font-size:14px;overflow-wrap:anywhere}
+#vaTrack{padding:8px 18px 16px}
+#vaPlot{display:block;cursor:crosshair;width:100%;height:clamp(155px,24vh,250px);margin-block:6px}
+#vaNumbers span:first-child{color:#ffca80}
+#vaNumbers span:last-child{color:var(--mint)}
+#vaDifference{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;color:var(--soft);font-size:13px;min-height:32px;margin-bottom:6px}
+#vaDifference.active span::before{content:"";display:inline-block;vertical-align:middle;margin-right:6px;width:10px;height:10px;background:#7395e046;border:1px solid #87aaff66}
+#vaJump{color:var(--mint);padding:2px 0 2px 6px;border:0;background:none;font-size:13px;min-height:32px;text-decoration:underline;text-underline-offset:3px}
+#vaCondition{font-variant-numeric:tabular-nums}
+#vaSeek{padding:0}
+#vaClock{font-size:13px;font-variant-numeric:tabular-nums;margin-right:auto}
+#vaMarker{width:108px;min-height:34px;padding:5px 8px;font-size:13px}
+#vaTrack{container-type:inline-size}
+@container (max-width:415px){
+ #vaTrack>.vaBar #vaClock{order:-1;flex:1 0 100%;text-align:center}
+ #vaTrack>.vaBar #vaMarker{width:auto;flex:1 1 82px}
+ #vaTrack>.vaBar button{padding-inline:6px}
+}
+#vaReplay .vaBar button#vaPlay{min-width:56px}
+#vaTrack .vaScrub output{text-align:right;min-width:60px}
+.vaScrub{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px}
+.vaScrub button{font-size:20px;padding:4px 12px}
+.vaScrub output{font-variant-numeric:tabular-nums;color:var(--mint)}
+#vaTrack>.vaBar{color:var(--soft);margin-top:8px}
+#vaReplay table,#vaReport table{table-layout:fixed;font-variant-numeric:tabular-nums;width:100%}
+#vaReplay :is(th,td),#vaReport :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:7px 3px;font-size:13px}
+#vaReport>.vaBar{margin-bottom:8px}
+#vaReport,#vaReplay,#repeat{scroll-margin-top:12px}
+#vaScopeNote{line-height:1.6;margin:6px 0 10px;color:var(--soft);font-size:13px}
+#vaMore{display:block;width:100%;color:var(--mint);min-height:36px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:7px 0;text-align:left;font-size:13px}
+#vaMore::before{content:"▸";margin-right:6px}
+#vaMore[aria-expanded=true]::before{content:"▾"}
+#vaMore:hover{text-decoration:underline;text-underline-offset:3px}
+#vaReport:has(#vaMore:not([hidden])) #vaRules{margin:0;padding:8px 0}
+#vaMetrics tr.vaSecondary th,#vaMetrics thead th:first-child,#vaMetrics tbody th{text-align:left}
+#vaMetrics tr.vaSecondary{background:#0d2030}
+#vaMetrics tr.vaSecondary:first-of-type{border-top:1px solid var(--line)}
+#vaReport h2{font-size:16px;line-height:1.5;margin:0;min-width:0;flex:1 1 160px;text-wrap:balance}
+#vaReport tr>:first-child{width:43%}
+#vaReport table.vaCompare tr>:first-child{width:26%;text-align:left}
+#vaReport table.vaCompare :is(th,td){padding-inline:2px;font-size:12px}
+#vaReport table.vaCompare td{white-space:nowrap;letter-spacing:-.02em}
+@media(max-width:359px){
+ #vaReport table.vaCompare :is(th,td){padding-inline:1px}
+ #vaReport table.vaCompare td{font-size:11px}
+}
+#vaReplay tr>:first-child{width:24%}
+#vaReplay tr>:not(:first-child),#vaReport tr>:not(:first-child){text-align:right}
+#vaActions td:last-child,#vaReport td:last-child{color:var(--mint)}
+#vaRules,#vaDetail{font-size:13px;color:var(--soft);margin-top:12px}
+#vaDetail .vaContrast{padding-inline-start:9px;border-inline-start:2px solid var(--mint);line-height:1.65;overflow-wrap:anywhere}
+#result:has(#vaReport:not([hidden])) #scores{height:54px}
+@media(max-width:600px){
+ #vaStageField:not([hidden]){grid-column:1/-1}
+ #vaSetup{padding:12px}
+ .vaTargets>div{gap:4px}
+ .vaTargets input{padding-inline:3px;appearance:textfield}
+ .vaTargets input::-webkit-inner-spin-button{appearance:none}
+ .vaFields button{padding-inline:6px}
+ #vaTrack,#vaCondition,#vaLoad{padding-inline:10px}
+ #vaReplay .bar select{flex:auto;font-size:13px}
+ #vaTrack :is(output,button),#vaNumbers{font-size:13px}
+ #vaTrack .vaScrub button{font-size:18px}
+ #vaReport tr>:first-child{width:39%}
+ #vaReplay :is(th,td),#vaReport :is(th,td){font-size:12px}
+}
+@media(max-width:379px){
+ #repeat:has(#vaRepeat:not([hidden]))>:is(label:has(#newSeed),#evaluate){grid-column:1/-1}
+}
+@media(max-width:600px){
+ #vaReplay>.bar{padding-block:9px}
+ #vaCondition{font-size:13px}
+ /* Size the two selectors to the selected labels. Longer telemetry names
+    can use their own row without truncation on narrow handsets. */
+ @supports(field-sizing:content){
+  #vaCondition+.bar select{field-sizing:content;flex:1 0 auto;padding-inline:6px}
+ }
+}
+/* RL-F uses the full row, so a long scenario does not stretch the report column. */
+#result > #repeat{grid-column:1/-1;margin:0;padding:16px 18px;gap:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;min-width:0}
+#vaRepeatTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;grid-column:1/-1}
+#vaRepeatTitle button{background:transparent;border:0;font-size:14px;padding:6px 0;min-height:34px}
+#result > #repeat :is(#vaModels,#vaRepeat){margin:0;padding-top:10px}
+#result > #repeat #vaTeam{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:10px 14px}
+#result > #repeat #vaTeam>label{max-width:450px}
+#result > #repeat #vaTeam select{font-size:14px}
+#result > #repeat #vaJoint{padding:0}
+#result > #repeat #vaModels{grid-column:1/-1}
+#result > #repeat #vaModels summary{margin:0}
+#result > #repeat #vaExperts{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px}
+#result > #repeat #vaExperts label{grid-template-columns:1fr}
+#result > #repeat #vaRepeat[open] summary span{display:none}
+#result > #repeat #vaRepeat .vaFields{padding-bottom:4px}
+#result > #repeat .energyFields{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
+#result > #repeat .energyFields fieldset{display:grid;align-content:start;min-width:0;margin:0;padding:0;border:0;gap:8px}
+#result > #repeat .energyFields legend{font-weight:600;padding:0;margin-bottom:8px;color:var(--ink);font-size:14px}
+#result > #repeat .energyFields select{padding-inline:8px}
+#result > #repeat .vaFields p{line-height:1.6}
+#result > #repeat > label:has(#newSeed){max-width:520px}
+#result > #repeat #evaluate{min-height:40px;background:var(--mint);font-weight:600;color:#0b2831;padding-inline:18px}
+#result > #repeat #evaluate:hover:enabled{background:#a4f2e3}
+@media(max-width:899px){
+ #result > #repeat{padding:12px}
+ #result > #repeat #vaTeam,#result > #repeat .energyFields{grid-template-columns:1fr}
+ #result > #repeat #vaTeam>label{max-width:none}
+ #result > #repeat .energyFields label{grid-template-columns:minmax(135px,36%) minmax(0,1fr);align-items:center}
+ #result > #repeat .energyFields fieldset+fieldset{margin-top:4px}
+}
+@media(max-width:490px){
+ #result > #repeat .energyFields label{grid-template-columns:1fr}
+ #result > #repeat .energyFields fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #result > #repeat .energyFields label:has(select),#result > #repeat .energyFields fieldset:first-child label{grid-column:1/-1}
+ #result > #repeat .energyFields fieldset:first-child label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:13px}
+ #result > #repeat .energyFields fieldset:first-child :is(input,select){width:53%;padding-inline:5px}
+ #result > #repeat .energyFields fieldset:first-child select{font-size:13px}
+ #result > #repeat #vaRepeat summary span{display:block;margin:5px 0 0}
+ #result > #repeat #vaRepeat[open] summary span{display:none}
+ #result > #repeat .energyFields label:has(#vaTest-lead){grid-column:1/-1}
+ #result > #repeat :is(#vaExperts,#vaTeam) select{padding-inline:6px;font-size:13px}
+ #vaRepeatTitle h2{font-size:16px}
+ .vaRoutes a{flex:1 0 auto;padding-inline:6px;font-size:13px}
 }

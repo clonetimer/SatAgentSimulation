@@ -6,6 +6,44 @@
 
 | 脚本 | 类别 | 状态 | 处理结论 |
 |---|---|---|---|
+| `calibrate_v5_opportunities.py` | V5 强化学习 | active | 用途为校准观测窗口的可靠性估计。参数包括高优先级观测尝试记录与结果路径。输出为分组校准误差对比。 |
+| `compare_v5_cmg.py` | V5 强化学习 | active | 用途为对照相同姿态机动中的执行机构表现。参数包括两组归档、训练目录和策略名称。输出为逐次机动对比表。 |
+| `diagnose_v5_delivery.py` | V5 强化学习 | active | 用途为追查多星任务未完整交付的环节。参数包括归档目录、样本分组与观测尝试路径。输出为交付诊断和观测尝试明细。 |
+| `evaluate_v5_intent.py` | V5 强化学习 | active | 用途为复算保留任务意图对协同调度的影响。参数包括归档目录、独立样本清单与复算选项。输出为消融统计和样本示例。 |
+| `replay_v5_autonomy_controls.py` | V5 强化学习 | active | 用途为分离冻结策略中控制环节对结果的影响。参数包括策略归档和任务输入复验选项。输出为逐组复算对照表。 |
+| `replay_v5_hierarchy_checks.py` | V5 强化学习 | active | 用途为独立复评整星分层控制的补充样本。参数包括归档目录、样本组与输出目录。输出为逐项检查结果和汇总表。 |
+| `replay_v5_joint_effects.py` | V5 强化学习 | active | 用途为分离整星协同策略中两个学习决策的贡献。参数包括冻结模型归档和样本索引。输出为独立复评的配对差异表。 |
+| `replay_v5_joint_training.py` | V5 强化学习 | active | 用途为复现整星协同训练的 PPO 更新。参数包括训练归档路径。输出为模型更新一致性检查结果。 |
+| `replay_v5_switching_omissions.py` | V5 强化学习 | active | 用途为检验省去同一目标下单次往返切换的效果。参数包括动态切换归档、复算目录与检查时段。输出为切换前后轨迹核对结果和差异表。 |
+| `validate_v5_attitude.py` | V5 强化学习 | active | 用途为独立核对惯性指向控制和姿态轨迹。参数包括姿态归档与可选结果路径。输出为逐样本姿态和动作核对结果。 |
+| `validate_v5_attitude_sensitivity.py` | V5 强化学习 | active | 用途为复核冻结姿控策略的积分步长和固定反馈敏感性。参数包括策略归档与结果路径。输出为多组步长及反馈对比。 |
+| `validate_v5_autonomy.py` | V5 强化学习 | active | 用途为从原始帧复算 RL-A 至 RL-F 的训练与复评结果。参数包括归档文件或清单、训练目录与分组选项。输出为策略核验结果、样本表和归档索引。 |
+| `validate_v5_autonomy_history.py` | V5 强化学习 | active | 用途为把飞轮功耗实验与早期四策略实验配对。参数包括归档根目录和历史实验清单。输出为同工况控制结果对比表。 |
+| `validate_v5_autonomy_stability.py` | V5 强化学习 | active | 用途为诊断整星策略训练后的动作与收益稳定性。参数包括策略归档和抽样或均值复评选项。输出为逐例稳定性检查结果。 |
+| `validate_v5_cmg_conservation.py` | V5 强化学习 | active | 用途为复算控制力矩陀螺机动的数值误差。参数包括归档、积分子步和电机做功检查选项。输出为动量与能量一致性统计。 |
+| `validate_v5_cmg_sweep.py` | V5 强化学习 | active | 用途为核对不同机动角度的单轴配对实验。参数包括角度扫描归档、训练目录和基准样本。输出为交接及制动差异表。 |
+| `validate_v5_credit.py` | V5 强化学习 | active | 用途为对照延迟奖励归因对下传策略的影响。参数包括训练归档、复评目录与结果路径。输出为独立对照轨迹和配对结果。 |
+| `validate_v5_distributed.py` | V5 强化学习 | active | 用途为核对分布式策略对共享接收资源的使用。参数包括样本表及可选的归档与动作清单。输出为配对统计和动作一致性结论。 |
+| `validate_v5_energy.py` | V5 强化学习 | active | 用途为复算整星能源调度和日照几何。参数包括批量核验脚本传入的归档字段与运行配置。输出为能源、轨道事件和训练一致性校验结果。 |
+| `validate_v5_energy_batch.py` | V5 强化学习 | active | 用途为按种子配对核验整星能源协同实验。参数包括归档根目录、样本索引及并行度。输出为训练和独立复评对照表。 |
+| `validate_v5_energy_turn.py` | V5 强化学习 | active | 用途为核验对日回转预留、提前起转和飞轮限幅实验。参数包括归档根目录和各版实验索引。输出为回转阶段、观测窗口与耗电对照表。 |
+| `validate_v5_feedback.py` | V5 强化学习 | active | 用途为检验过站剩余容量反馈对冻结策略的作用。参数包括样本表和归档目录。输出为反馈开关复算与配对统计。 |
+| `validate_v5_hierarchy.py` | V5 强化学习 | active | 用途为独立核验整星分层控制器的模型来源与决策。参数包括调用方传入的模型权重、状态与动作记录。输出为分层决策和控制量校验结果。 |
+| `validate_v5_hierarchy_batch.py` | V5 强化学习 | active | 用途为配对核验整星分层试验及独立样本。参数包括归档目录、基准清单和复评索引。输出为试验样本与分组统计。 |
+| `validate_v5_joint.py` | V5 强化学习 | active | 用途为根据全频遥测重建整星协同训练。参数包括批量核验传入的训练归档和策略记录。输出为耗电、任务表现与训练一致性结果。 |
+| `validate_v5_joint_batch.py` | V5 强化学习 | active | 用途为核对整星协同训练及四策略复评。参数包括归档根目录和复评索引。输出为训练核验和逐例配对差异表。 |
+| `validate_v5_momentum.py` | V5 强化学习 | active | 用途为核对连续机动中的动量管理和控制授权。参数包括姿态归档、训练目录和严格检查选项。输出为逐次运行和分段核验结果。 |
+| `validate_v5_momentum_dynamics.py` | V5 强化学习 | active | 用途为独立积分反作用轮、磁力矩器和控制力矩陀螺动力学。参数包括调用方提供的姿态、执行机构状态与控制指令。输出为积分参考状态和物理量核对结果。 |
+| `validate_v5_pressure.py` | V5 强化学习 | active | 用途为复核接收资源受限时的双星调度对照。参数包括分档测试表与可选的原始归档目录。输出为策略配对统计和动作核对结果。 |
+| `validate_v5_priority.py` | V5 强化学习 | active | 用途为核查高价值任务的完整交付和策略执行。参数包括样本清单、归档目录和策略复算选项。输出为逐样本结果及策略配对表。 |
+| `validate_v5_priority_stages.py` | V5 强化学习 | active | 用途为累计复算不同交付优先策略的影响。参数包括冻结工况清单、归档目录和窗口划分选项。输出为分阶段策略对照和轨迹检查结果。 |
+| `validate_v5_robust_attitude.py` | V5 强化学习 | active | 用途为核验含噪声和外扰的鲁棒姿态控制。参数包括鲁棒姿控归档与可选结果路径。输出为逐样本测量、动力学和耗电核对结果。 |
+| `validate_v5_service.py` | V5 强化学习 | active | 用途为独立核验下传授权和完整交付顺序。参数包括调用方提供的任务、过站与分包记录。输出为交付选择和首次过站检查结果。 |
+| `validate_v5_solver.py` | V5 强化学习 | active | 用途为从遥测核对资源约束下的优化求解基准。参数包括工况清单、归档目录与汇总选项。输出为逐模型收益及任务可交付性核验结果。 |
+| `validate_v5_switching.py` | V5 强化学习 | active | 用途为配对比较执行机构切换策略。参数包括复评归档、训练目录与结果路径。输出为交接、调姿与用电差异统计。 |
+| `validate_v5_switching_benefit.py` | V5 强化学习 | active | 用途为将动态切换代价复评与固定代价实验逐帧配对。参数包括归档根目录和历史样本索引。输出为控制结果对比和切换事件明细。 |
+| `validate_v5_switching_controls.py` | V5 强化学习 | active | 用途为冻结执行机构选择模型进行独立对照。参数包括已核验的切换归档和结果目录。输出为控制轨迹压缩包和对照表。 |
+| `validate_v5_switching_history.py` | V5 强化学习 | active | 用途为对照三策略实验与历史执行机构选择轨迹。参数包括复评归档、历史清单和对照目录。输出为跨实验匹配与逐帧一致性结果。 |
 | `audit_v4_geometry.py` | V4 编队 | active | 用途：Audit the D/E geometry replays independently of the controller. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
 | `audit_v4_natural.py` | V4 编队 | active | 用途：Independent checks of the V4 natural flight archive, in SI units. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |
 | `audit_v4_pulses.py` | V4 编队 | active | 用途：Inspect V4 six-nozzle telemetry from a read-only formation archive. 参数：按脚本说明提供仿真数据或参考路径。输出：编队验证结果。 |

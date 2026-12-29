@@ -148,7 +148,7 @@ class TargetSatellite(sats.ImagingSatellite):
                 prop="access",
                 fn=lambda s: np.array(
                     [
-                        g.accessOutMsgs[0].read().hasAccess
+                        g.accessOutMsgs[getattr(s, "station_index", 0)].read().hasAccess
                         for g in s.dynamics.world.groundStations
                     ]
                 ),
@@ -246,15 +246,18 @@ class MissionRun:
         ]
 
     def advance(self, action, active=None, plan=None, candidates=None, group=0):
+        result = self.env.step(self.sites[active["id"]] if active else action)
+        return self.record(result, action, active, plan, candidates, group)
+
+    def record(self, result, action, active=None, plan=None, candidates=None, group=0):
+        """Record one spacecraft after a single native step, including joint steps."""
         env, targets, steps = self.env, self.targets, self.steps
         sites = self.sites
         ids = list(sites)
         current = self.frames[-1]
         now = current["seconds"]
         ready = self.ready
-        observation, image_reward, terminated, truncated, info = env.step(
-            sites[active["id"]] if active else action
-        )
+        observation, image_reward, terminated, truncated, info = result
         after = mission_frame(observation)
         after["image_reward"] = float(image_reward)
         seconds = round(now + info["d_ts"], 6)
@@ -838,16 +841,78 @@ if __name__ == "__main__":
     seed, episodes, steps = map(int, sys.argv[1:4])
     task = sys.argv[4] if len(sys.argv) > 4 else "pointing"
     policy = json.load(sys.stdin.buffer) if episodes == 0 else None
-    if task == "dynamic":
+    if task == "robust_attitude":
         from pathlib import Path
 
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from learning_opportunities import dynamic_experiment
+        from learning_attitude_robust import robust_experiment
+
+        params = json.load(sys.stdin.buffer) if episodes else policy
+        if episodes:
+            params["target"] = list(map(float, sys.argv[5:]))
+        else:
+            params["samples"] = list(map(int, sys.argv[5:])) or None
+        result = robust_experiment(seed, episodes, steps, **params)
+    elif task == "attitude":
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from learning_attitude import attitude_experiment
+
+        extra = {}
+        if policy is not None:
+            extra["samples"] = list(map(int, sys.argv[5:])) or None
+        elif len(sys.argv) > 5:
+            extra["target"] = list(map(float, sys.argv[5:]))
+        result = attitude_experiment(seed, episodes, steps, frozen=policy, **extra)
+    elif task in ("dynamic", "cooperative", "distributed"):
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        extra = {}
+        if task == "distributed":
+            from learning_multisat import distributed_experiment as run_experiment
+
+            if sys.argv[5:6] == ["--fleet-size"]:
+                extra["fleet_size"] = int(sys.argv[6])
+                del sys.argv[5:7]
+            if sys.argv[5:6] == ["--pressure"]:
+                extra["pressure"] = sys.argv[6]
+                del sys.argv[5:7]
+            if sys.argv[5:6] == ["--solver"]:
+                extra["with_solver"] = True
+                extra["solver_references"] = policy["references"]
+                policy = policy["policy"]
+                del sys.argv[5]
+                if sys.argv[5:6] == ["--delivery"]:
+                    extra["with_delivery"] = True
+                    del sys.argv[5]
+        elif task == "cooperative":
+            from learning_constellation import cooperative_experiment as run_experiment
+
+            if sys.argv[5:6] == ["--resource-course"]:
+                extra["resource_course"] = True
+                del sys.argv[5]
+            if sys.argv[5:6] == ["--feedback-course"]:
+                extra["feedback_course"] = True
+                del sys.argv[5]
+            if sys.argv[5:6] == ["--benchmarks"]:
+                extra["benchmarks"] = policy["benchmarks"]
+                policy = policy["policy"]
+                del sys.argv[5]
+            if sys.argv[5:6] == ["--v4-dispatch"]:
+                extra["comparison"] = "v4_dispatch"
+                del sys.argv[5]
+                if sys.argv[5:6] == ["--pressure"]:
+                    extra["pressure"] = sys.argv[6]
+                    del sys.argv[5:7]
+        else:
+            from learning_opportunities import dynamic_experiment as run_experiment
 
         reference = (
             json.load(sys.stdin.buffer) if episodes and len(sys.argv) > 5 else None
         )
-        result = dynamic_experiment(
+        result = run_experiment(
             seed,
             episodes,
             steps,
@@ -856,6 +921,7 @@ if __name__ == "__main__":
             samples=list(map(int, sys.argv[5:]))
             if policy and len(sys.argv) > 5
             else None,
+            **extra,
         )
     else:
         result = experiment(seed, episodes, steps, task, policy)

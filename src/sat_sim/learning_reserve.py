@@ -153,6 +153,10 @@ class PassBudget:
             return take(0, "low_soc")
         if mask[1] and self.capacity(now + wait) < stored:
             return take(1, "last_pass")
+        # A rule-based dispatcher needs only the physical estimates and gates.
+        if proposal is None:
+            info["reason"] = "dispatch"
+            return None, info
         choices = info["candidates"]
 
         def budget(n):
